@@ -84,6 +84,8 @@ ru:
       language: Язык
       choose_language: Выберите язык панели
       all_apps: Все приложения (%{count})
+    workflow:
+      unverified: "не подтверждено"
     banners:
       credentials:
         label: 'Предупреждение безопасности:'
@@ -565,6 +567,7 @@ ru:
       modals:
         cancel: Отмена
         name_placeholder: например, Иван Иванов
+        actor_recorded: "Записывается вошедший пользователь."
         resolve:
           title: Отметить ошибку как решённую
           name_label: Ваше имя

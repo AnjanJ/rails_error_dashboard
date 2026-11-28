@@ -84,6 +84,8 @@ es:
       language: Idioma
       choose_language: Elegir el idioma del panel
       all_apps: Todas las aplicaciones (%{count})
+    workflow:
+      unverified: "sin verificar"
     banners:
       credentials:
         label: 'Advertencia de seguridad:'
@@ -560,6 +562,7 @@ es:
       modals:
         cancel: Cancelar
         name_placeholder: p. ej., Ana García
+        actor_recorded: "Se registra el usuario que ha iniciado sesión."
         resolve:
           title: Marcar el error como resuelto
           name_label: Su nombre

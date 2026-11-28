@@ -10,11 +10,16 @@
           <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="<%= red_t("red.common.close") %>"></button>
         </div>
         <div class="modal-body">
-          <div class="mb-3">
-            <label for="resolved_by_name" class="form-label"><%= red_t("red.errors.modals.resolve.name_label") %> <span class="text-danger">*</span></label>
-            <%= text_field_tag :resolved_by_name, nil, class: "form-control", placeholder: red_t("red.errors.modals.name_placeholder"), required: true %>
-            <small class="text-muted"><%= red_t("red.errors.modals.resolve.name_hint") %></small>
-          </div>
+          <%# With config.dashboard_actor set, the controller records the signed-in user and would ignore a typed name. Only the setting's presence is checked: the host's lambda never runs while rendering. %>
+          <% if RailsErrorDashboard.configuration.dashboard_actor %>
+            <p class="text-muted mb-3"><i class="bi bi-person-check"></i> <%= red_t("red.errors.modals.actor_recorded") %></p>
+          <% else %>
+            <div class="mb-3">
+              <label for="resolved_by_name" class="form-label"><%= red_t("red.errors.modals.resolve.name_label") %> <span class="text-danger">*</span></label>
+              <%= text_field_tag :resolved_by_name, nil, class: "form-control", placeholder: red_t("red.errors.modals.name_placeholder"), required: true %>
+              <small class="text-muted"><%= red_t("red.errors.modals.resolve.name_hint") %></small>
+            </div>
+          <% end %>
 
           <div class="mb-3">
             <label for="resolution_reference" class="form-label"><%= red_t("red.errors.modals.resolve.reference_label") %></label>
@@ -162,10 +167,14 @@
           <p class="text-muted">
             <%= red_t("red.errors.modals.mute.description") %>
           </p>
-          <div class="mb-3">
-            <label for="muted_by" class="form-label"><%= red_t("red.errors.modals.mute.name_label") %></label>
-            <%= text_field_tag :muted_by, nil, class: "form-control", placeholder: red_t("red.errors.modals.name_placeholder") %>
-          </div>
+          <% if RailsErrorDashboard.configuration.dashboard_actor %>
+            <p class="text-muted mb-3"><i class="bi bi-person-check"></i> <%= red_t("red.errors.modals.actor_recorded") %></p>
+          <% else %>
+            <div class="mb-3">
+              <label for="muted_by" class="form-label"><%= red_t("red.errors.modals.mute.name_label") %></label>
+              <%= text_field_tag :muted_by, nil, class: "form-control", placeholder: red_t("red.errors.modals.name_placeholder") %>
+            </div>
+          <% end %>
           <div class="mb-3">
             <label for="reason" class="form-label"><%= red_t("red.errors.modals.mute.reason_label") %></label>
             <%= text_area_tag :reason, nil, class: "form-control", rows: 3, placeholder: red_t("red.errors.modals.mute.reason_placeholder") %>

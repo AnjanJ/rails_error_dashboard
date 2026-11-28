@@ -84,6 +84,8 @@ pl:
       language: Język
       choose_language: Wybierz język panelu
       all_apps: Wszystkie aplikacje (%{count})
+    workflow:
+      unverified: "niezweryfikowane"
     banners:
       credentials:
         label: 'Ostrzeżenie bezpieczeństwa:'
@@ -562,6 +564,7 @@ pl:
       modals:
         cancel: Anuluj
         name_placeholder: np. Jan Kowalski
+        actor_recorded: "Zostanie zapisany zalogowany użytkownik."
         resolve:
           title: Oznacz błąd jako rozwiązany
           name_label: Twoje imię

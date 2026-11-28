@@ -148,6 +148,9 @@ en:
       # %{count} is the number of applications being aggregated.
       all_apps: "All Apps (%{count})"
 
+    # The mark after a resolver's or a muter's name that config.dashboard_actor didn't give.
+    workflow:
+      unverified: "unverified"
     banners:
       credentials:
         # Rendered as "<strong>Security Warning:</strong> You are using…", so
@@ -755,6 +758,7 @@ en:
         # The placeholder is an example name. Translators should substitute a
         # name that reads as a placeholder in their language.
         name_placeholder: "e.g., John Doe"
+        actor_recorded: "Recorded as the signed-in user."
         # Marks a required field. The asterisk is separate markup, so this is
         # only the label text.
         resolve:

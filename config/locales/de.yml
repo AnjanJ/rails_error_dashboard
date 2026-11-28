@@ -84,6 +84,8 @@ de:
       language: Sprache
       choose_language: Sprache des Dashboards wählen
       all_apps: Alle Anwendungen (%{count})
+    workflow:
+      unverified: "nicht bestätigt"
     banners:
       credentials:
         label: 'Sicherheitswarnung:'
@@ -538,6 +540,7 @@ de:
       modals:
         cancel: Abbrechen
         name_placeholder: z. B. Erika Mustermann
+        actor_recorded: "Der angemeldete Benutzer wird erfasst."
         resolve:
           title: Fehler als behoben markieren
           name_label: Ihr Name

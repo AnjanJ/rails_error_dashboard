@@ -84,6 +84,8 @@ it:
       language: Lingua
       choose_language: Scegli la lingua del pannello
       all_apps: Tutte le app (%{count})
+    workflow:
+      unverified: "non verificato"
     banners:
       credentials:
         label: 'Avviso di sicurezza:'
@@ -554,6 +556,7 @@ it:
       modals:
         cancel: Annulla
         name_placeholder: es. Mario Rossi
+        actor_recorded: "Viene registrato l'utente che ha effettuato l'accesso."
         resolve:
           title: Segna l'errore come risolto
           name_label: Il tuo nome
