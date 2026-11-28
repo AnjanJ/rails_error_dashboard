@@ -585,6 +585,41 @@ works.
 fourth action's actor.
 **Fired-if.** manual
 
+**Amendment (2026-11-28, before T20, with the maintainer's yes): resolving and muting only.** (→ REQ-36 to
+REQ-39, REQ-67 to REQ-69)
+- **Context.** Read on `4af038d2`.
+  - `assigned_to` names the assignee. The form says "Assign To" and "Who should investigate this error?"
+    (`_modals.html.erb:53-55`, `en.yml` `red.errors.modals.assign`), the sidebar says "Assigned To", and
+    snooze and status comments are written in the assignee's name. Recording the signed-in user in it would
+    let users assign errors only to themselves.
+  - The resolve form's name is required (`_modals.html.erb:15`) and the mute form's optional (`:167`). With
+    the setting on, the typed name is ignored. The batch toolbar has Resolve and Delete, with no name field
+    (`index.html.erb:267-279`); batch mute has no button.
+  - The name goes further than the row: `MuteError` and `BatchMuteErrors` write a comment in its name, and
+    `ResolveError` and `BatchResolveErrors` pass it to `Services::ResolutionCallbacks`. `CloseLinkedIssueJob`
+    and `AuditLogPlugin` read `resolved_by_name` from the row. `UnmuteError` and `BatchUnmuteErrors` clear
+    `muted_by`.
+- **Alternatives for assigning.**
+  1. Leave it out: the assignee stays as typed and carries no mark.
+  2. Keep the assignee as typed and add `assigned_by` and `assigned_by_verified` for who assigned.
+- **Case for 1.** The user story names resolving and muting. A record of who assigned is a new feature,
+  which decision 0002 keeps until after 1.0.
+- **Case against 1.** Who assigned an error stays unrecorded.
+- **Decision.** Option 1.
+  - Two columns: `resolved_by_verified` and `muted_by_verified`. The sidebar marks `:242-243` and
+    `:263-266`, not the assignee at `:167-174`.
+  - The controller runs the setting once per action, in a private method, with `instance_exec`, as
+    `authenticate_with` runs. A blank answer counts as nil. A raise writes one line, as `authenticate_with`'s
+    does, and the typed name is kept, unverified. The name is cut to 255 characters, MySQL's limit for the
+    column.
+  - With the setting on, the resolve and mute modals show "Recorded as the signed-in user" instead of the
+    name field (REQ-67). The view checks only that the setting is set; it never runs the host's lambda.
+  - The mute comment's author and the callbacks' `resolved_by` are the recorded name (REQ-68). Unmuting
+    clears `muted_by_verified` with `muted_by` (REQ-69).
+- **Falsifiability (amended).** We would replace the columns with an audit table if a 1.x feature needs to
+  record a third action's actor.
+  **Fired-if.** manual
+
 ## Decision: The dashboard's own content security policy   (→ REQ-42, REQ-43)
 
 **Context.**
@@ -968,8 +1003,9 @@ alternative worth a record:
 - **Jobs:** `ApplicationJob#retry_job` rescues `NotImplementedError` and calls `retry_unschedulable(error)`, which
   `TransientDelivery` overrides (internal) → REQ-63.
 - **Jobs:** `log_arguments = false` on `AsyncErrorLoggingJob` and `StormFlushJob` → REQ-60.
-- **Migration:** three nullable booleans on `rails_error_dashboard_error_logs`: `resolved_by_verified`,
-  `assigned_to_verified`, `muted_by_verified` → REQ-37.
+- **Migration:** two nullable booleans on `rails_error_dashboard_error_logs`: `resolved_by_verified` and
+  `muted_by_verified` → REQ-37 (three until 2026-11-28; the audit actor amendment took out
+  `assigned_to_verified`).
 - **Migration:** the PostgreSQL-only repair of `index_error_logs_on_group_identity` → REQ-48.
 - **Complete-schema migration:** `user_id` defaults to `:bigint` for fresh installs → REQ-16.
   `spec/dummy/db/schema.rb` follows, checked by `bin/check-schema-parity`.

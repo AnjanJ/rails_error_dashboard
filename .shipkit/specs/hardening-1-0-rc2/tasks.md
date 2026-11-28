@@ -256,19 +256,34 @@ Each pull request merges before the next branch starts from main. Rules for ever
   - Done when: `rspec spec/commands` → 0 failures
 
 ## Audit actor
-- [ ] **T20** `dashboard_actor` records who acted, and marks typed names unverified → REQ-36, REQ-37, REQ-38
-  - Files: db/migrate/20261121000001_add_actor_verified_to_error_logs.rb, spec/dummy/db/schema.rb, lib/rails_error_dashboard/configuration.rb, docs/guides/CONFIGURATION.md, docs/PUBLIC_API.md, app/controllers/rails_error_dashboard/errors_controller.rb, app/controllers/rails_error_dashboard/webhooks_controller.rb, lib/rails_error_dashboard/commands/resolve_error.rb, lib/rails_error_dashboard/commands/batch_resolve_errors.rb, lib/rails_error_dashboard/commands/assign_error.rb, lib/rails_error_dashboard/commands/mute_error.rb, lib/rails_error_dashboard/commands/batch_mute_errors.rb, spec/requests/audit_actor_spec.rb
-  - Test: spec/requests/audit_actor_spec.rb, for resolve, assign, mute, batch resolve and batch mute:
+- [ ] **T20** `dashboard_actor` records who acted, and marks typed names unverified → REQ-36, REQ-37, REQ-38, REQ-68, REQ-69
+  - Files: db/migrate/20261121000001_add_actor_verified_to_error_logs.rb, spec/dummy/db/schema.rb, lib/rails_error_dashboard/configuration.rb, docs/guides/CONFIGURATION.md, docs/PUBLIC_API.md, app/controllers/rails_error_dashboard/errors_controller.rb, app/controllers/rails_error_dashboard/webhooks_controller.rb, lib/rails_error_dashboard/commands/resolve_error.rb, lib/rails_error_dashboard/commands/batch_resolve_errors.rb, lib/rails_error_dashboard/commands/mute_error.rb, lib/rails_error_dashboard/commands/batch_mute_errors.rb, spec/requests/audit_actor_spec.rb, _guides/configuration.md, lib/generators/rails_error_dashboard/install/templates/initializer.rb, lib/rails_error_dashboard/commands/unmute_error.rb, lib/rails_error_dashboard/commands/batch_unmute_errors.rb, spec/migrations/add_actor_verified_spec.rb
+    Amended 2026-11-28, with the maintainer's yes: assigning is out (spec.md REQ-36's note; design.md, the audit
+    actor decision's amendment), so `assign_error.rb` is too, and the migration adds two columns. In: the
+    unmute commands (REQ-69), the guide's Jekyll copy and the template, which every new setting gets, and a
+    migration spec like `add_capture_source_spec.rb`.
+  - Test: spec/requests/audit_actor_spec.rb, for resolve, mute, batch resolve and batch mute:
     - with the setting returning "a@x", "a@x" is recorded and verified;
     - unset or nil, the typed name is recorded unverified;
     - raising, the typed name is recorded unverified and the response is a redirect, not a 500;
-    - the issue webhook's "Webhook" is verified.
+    - the issue webhook's "Webhook" is verified;
+    - assigning keeps the typed assignee whatever the setting returns;
+    - the mute comment's author and the resolution callbacks' `resolved_by` are the recorded name (REQ-68);
+    - unmuting, one or in a batch, clears `muted_by_verified` with `muted_by` (REQ-69).
+
+    spec/migrations/add_actor_verified_spec.rb: the two columns are nullable booleans, and a second run does
+    nothing.
   - After: T12, T17, T18
     T18 is a file overlap only (`docs/guides/CONFIGURATION.md`), added 2026-11-28; PR 7 follows PR 6 anyway.
-  - Done when: `rspec spec/requests spec/commands spec/migrations` → 0 failures; `bin/check-schema-parity` passes; the migration's `down` removes the three columns
-- [ ] **T21** The error page marks an unverified name → REQ-39
-  - Files: app/views/rails_error_dashboard/errors/_sidebar_metadata.html.erb, config/locales/, spec/requests/audit_actor_display_spec.rb
-  - Test: spec/requests/audit_actor_display_spec.rb: an unverified name renders `red-actor-unverified`, and a verified one doesn't
+  - Done when: `rspec spec/requests spec/commands spec/migrations` → 0 failures; `bin/check-schema-parity` passes; the migration's `down` removes the two columns, checked on SQLite, PostgreSQL and MySQL
+- [ ] **T21** The error page marks an unverified name → REQ-39, REQ-67
+  - Files: app/views/rails_error_dashboard/errors/_sidebar_metadata.html.erb, config/locales/, spec/requests/audit_actor_display_spec.rb, app/views/rails_error_dashboard/errors/_modals.html.erb
+    Amended 2026-11-28, with the maintainer's yes: the resolve and mute modals (REQ-67).
+  - Test: spec/requests/audit_actor_display_spec.rb:
+    - an unverified resolver or muter renders `red-actor-unverified`, and a verified one doesn't;
+    - the assignee never does;
+    - with the setting on, the resolve and mute modals show "Recorded as the signed-in user" and no name
+      field; with it off, the field is there.
   - After: T18, T20
   - Done when: `rspec spec/requests` → 0 failures; the i18n check passes on every locale
 
