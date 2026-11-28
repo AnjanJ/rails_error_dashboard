@@ -257,11 +257,14 @@ Each pull request merges before the next branch starts from main. Rules for ever
 
 ## Audit actor
 - [ ] **T20** `dashboard_actor` records who acted, and marks typed names unverified → REQ-36, REQ-37, REQ-38, REQ-68, REQ-69
-  - Files: db/migrate/20261121000001_add_actor_verified_to_error_logs.rb, spec/dummy/db/schema.rb, lib/rails_error_dashboard/configuration.rb, docs/guides/CONFIGURATION.md, docs/PUBLIC_API.md, app/controllers/rails_error_dashboard/errors_controller.rb, app/controllers/rails_error_dashboard/webhooks_controller.rb, lib/rails_error_dashboard/commands/resolve_error.rb, lib/rails_error_dashboard/commands/batch_resolve_errors.rb, lib/rails_error_dashboard/commands/mute_error.rb, lib/rails_error_dashboard/commands/batch_mute_errors.rb, spec/requests/audit_actor_spec.rb, _guides/configuration.md, lib/generators/rails_error_dashboard/install/templates/initializer.rb, lib/rails_error_dashboard/commands/unmute_error.rb, lib/rails_error_dashboard/commands/batch_unmute_errors.rb, spec/migrations/add_actor_verified_spec.rb
+  - Files: db/migrate/20261121000001_add_actor_verified_to_error_logs.rb, spec/dummy/db/schema.rb, lib/rails_error_dashboard/configuration.rb, docs/guides/CONFIGURATION.md, docs/PUBLIC_API.md, app/controllers/rails_error_dashboard/errors_controller.rb, app/controllers/rails_error_dashboard/webhooks_controller.rb, lib/rails_error_dashboard/commands/resolve_error.rb, lib/rails_error_dashboard/commands/batch_resolve_errors.rb, lib/rails_error_dashboard/commands/mute_error.rb, lib/rails_error_dashboard/commands/batch_mute_errors.rb, spec/requests/audit_actor_spec.rb, _guides/configuration.md, lib/generators/rails_error_dashboard/install/templates/initializer.rb, lib/rails_error_dashboard/commands/unmute_error.rb, lib/rails_error_dashboard/commands/batch_unmute_errors.rb, spec/migrations/add_actor_verified_spec.rb, docs/UPGRADING.md, _getting_started/upgrading.md, spec/db/migrations/round_trip_spec.rb
     Amended 2026-11-28, with the maintainer's yes: assigning is out (spec.md REQ-36's note; design.md, the audit
     actor decision's amendment), so `assign_error.rb` is too, and the migration adds two columns. In: the
     unmute commands (REQ-69), the guide's Jekyll copy and the template, which every new setting gets, and a
     migration spec like `add_capture_source_spec.rb`.
+    Amended 2026-11-28, during T20: an UPGRADING bullet and its copy (names recorded before the upgrade show as
+    unverified; the setting records the signed-in user), and the guide row describes T21's forms as well.
+    And the migration round-trip registry (`round_trip_spec.rb`), which lists every guarded migration.
   - Test: spec/requests/audit_actor_spec.rb, for resolve, mute, batch resolve and batch mute:
     - with the setting returning "a@x", "a@x" is recorded and verified;
     - unset or nil, the typed name is recorded unverified;

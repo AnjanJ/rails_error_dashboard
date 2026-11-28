@@ -78,6 +78,10 @@ module RailsErrorDashboard
     attr_accessor :retention_days
     attr_accessor :occurrence_retention_days  # Days a live error's occurrences are kept (default: nil, kept as long as the error)
 
+    # Who resolves or mutes an error, from the host's own login: a lambda run in
+    # the dashboard controller, as authenticate_with is, returning a name or nil
+    attr_accessor :dashboard_actor
+
     # Enable/disable error catching middleware
     attr_accessor :enable_middleware
 
@@ -371,6 +375,11 @@ module RailsErrorDashboard
       # of an error that is still live are kept. nil keeps them as long as the
       # error. The same job deletes them, and their events stay in the counts.
       @occurrence_retention_days = nil
+
+      # Audit actor - the name the dashboard records for whoever resolves or mutes
+      # an error, e.g. -> { current_user&.email }. nil (the default) records the name
+      # typed in the form, marked unverified on the error page.
+      @dashboard_actor = nil
 
       @enable_middleware = true
       @enable_error_subscriber = true

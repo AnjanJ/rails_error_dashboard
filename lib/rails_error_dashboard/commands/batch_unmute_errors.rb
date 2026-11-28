@@ -18,6 +18,8 @@ module RailsErrorDashboard
         return { success: false, count: 0, errors: [ red_t("red.commands.no_error_ids") ] } if @error_ids.empty?
 
         errors = ErrorLog.where(id: @error_ids)
+        # The name's verified mark goes with the name.
+        mark = ErrorLog.column_names.include?("muted_by_verified") ? { muted_by_verified: nil } : {}
 
         unmuted_count = 0
         failed_ids = []
@@ -30,7 +32,8 @@ module RailsErrorDashboard
               muted: false,
               muted_at: nil,
               muted_by: nil,
-              muted_reason: nil
+              muted_reason: nil,
+              **mark
             )
             unmuted_count += 1
             unmuted_errors << error

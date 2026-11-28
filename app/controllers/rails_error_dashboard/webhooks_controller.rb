@@ -300,9 +300,11 @@ module RailsErrorDashboard
     def resolve_error(error, message)
       return if error.resolved?
 
+      # Verified: the request is signed by the issue tracker.
       Commands::ResolveError.call(
         error.id,
         resolved_by_name: "Webhook",
+        resolved_by_verified: true,
         resolution_comment: message
       )
     end

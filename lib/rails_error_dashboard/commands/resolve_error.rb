@@ -17,14 +17,20 @@ module RailsErrorDashboard
       def call
         error = ErrorLog.find(@error_id)
 
-        error.update!(
+        attributes = {
           resolved: true,
           resolved_at: Time.current,
           resolved_by_name: @resolution_data[:resolved_by_name],
           resolution_comment: @resolution_data[:resolution_comment],
           resolution_reference: @resolution_data[:resolution_reference],
           status: "resolved"
-        )
+        }
+        # true only when the name came from config.dashboard_actor (or a signed
+        # webhook). Skipped on an app that updated the gem but hasn't migrated.
+        if ErrorLog.column_names.include?("resolved_by_verified")
+          attributes[:resolved_by_verified] = @resolution_data[:resolved_by_verified] == true
+        end
+        error.update!(attributes)
         # The stat cards are cached; a user action must show up at once.
         Services::AnalyticsCacheManager.clear
 
