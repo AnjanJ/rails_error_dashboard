@@ -38,6 +38,7 @@ context_sampling_threshold_per_day
 crash_capture_path
 custom_fingerprint
 custom_severity_rules
+dashboard_actor
 dashboard_base_url
 dashboard_locale
 dashboard_password

@@ -62,7 +62,8 @@ RSpec.describe "Migration round trips", type: :migration do
     20260908220001 => "add_missing_postgresql_indexes_to_error_logs",
     20260915000002 => "add_issue_repo_identity_to_error_logs",
     20260917000001 => "add_last_notified_at_to_error_logs",
-    20261015000002 => "add_capture_source_to_error_occurrences_and_error_logs"
+    20261015000002 => "add_capture_source_to_error_occurrences_and_error_logs",
+    20261121000001 => "add_actor_verified_to_error_logs"
   }
 
   # Guarded too, but left out, as REQ-6 says. The complete schema has its own

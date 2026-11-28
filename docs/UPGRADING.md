@@ -147,6 +147,13 @@ Nothing in [docs/PUBLIC_API.md](PUBLIC_API.md) is removed.
   [Schedule the periodic jobs](PRODUCTION.md#2-schedule-the-periodic-jobs), or set
   `config.retention_days = nil` to keep every error. The check is cached for an hour, and clears as soon
   as the job has deleted something.
+- **The error page marks a typed name as unverified** (from 1.0.0-rc.2). The name recorded when an error is
+  resolved or muted came from a text box, so anyone could type anyone's. With `config.dashboard_actor`
+  set to a lambda that returns the signed-in user, for example `-> { current_user&.email }`, RED records
+  that name instead. Without it, the typed name is kept and marked unverified. Names recorded before the
+  upgrade were typed, so they show as unverified too. The assignee isn't marked: it is who should
+  investigate, not who acted. The upgrade adds two columns; see
+  [`dashboard_actor`](guides/CONFIGURATION.md#authentication--access).
 
 ### The steps
 

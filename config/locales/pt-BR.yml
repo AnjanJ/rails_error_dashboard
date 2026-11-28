@@ -84,6 +84,8 @@ pt-BR:
       language: Idioma
       choose_language: Escolher o idioma do painel
       all_apps: Todas as aplicações (%{count})
+    workflow:
+      unverified: "não verificado"
     banners:
       credentials:
         label: 'Aviso de segurança:'
@@ -560,6 +562,7 @@ pt-BR:
       modals:
         cancel: Cancelar
         name_placeholder: 'ex.: João Silva'
+        actor_recorded: "O usuário conectado é registrado."
         resolve:
           title: Marcar o erro como resolvido
           name_label: Seu nome

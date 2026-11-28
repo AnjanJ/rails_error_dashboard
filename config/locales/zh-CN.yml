@@ -84,6 +84,8 @@ zh-CN:
       language: 语言
       choose_language: 选择面板语言
       all_apps: 全部应用 (%{count})
+    workflow:
+      unverified: "未验证"
     banners:
       credentials:
         label: 安全警告：
@@ -490,6 +492,7 @@ zh-CN:
       modals:
         cancel: 取消
         name_placeholder: 例如：张三
+        actor_recorded: "将记录为当前登录的用户。"
         resolve:
           title: 将错误标记为已解决
           name_label: 你的姓名

@@ -240,7 +240,8 @@
                   <i class="bi bi-bell-slash"></i>
                   <strong><%= red_t("red.errors.sidebar.muted") %></strong><br>
                   <% if error.muted_by.present? %>
-                    <small><%= red_t("red.errors.sidebar.muted_by", name: error.muted_by) %></small><br>
+                    <%# Not from config.dashboard_actor: typed in the form, or recorded before the column existed %>
+                    <small><%= red_t("red.errors.sidebar.muted_by", name: error.muted_by) %><% unless error.has_attribute?(:muted_by_verified) && error.muted_by_verified %> <span class="badge red-actor-unverified" style="background: var(--surface-secondary); color: var(--text-secondary); margin-left: 4px;"><%= red_t("red.workflow.unverified") %></span><% end %></small><br>
                   <% end %>
                   <% if error.muted_reason.present? %>
                     <small><em><%= error.muted_reason %></em></small><br>
@@ -263,7 +264,8 @@
           <% if error.resolved? && error.resolved_by_name.present? %>
             <div class="mb-3">
               <small class="metadata-label d-block mb-1"><%= red_t("red.errors.sidebar.resolved_by") %></small>
-              <strong><%= error.resolved_by_name %></strong>
+              <%# Not from config.dashboard_actor: typed in the form, or recorded before the column existed %>
+              <div><strong><%= error.resolved_by_name %></strong><% unless error.has_attribute?(:resolved_by_verified) && error.resolved_by_verified %> <span class="badge red-actor-unverified" style="background: var(--surface-secondary); color: var(--text-secondary); margin-left: 4px;"><%= red_t("red.workflow.unverified") %></span><% end %></div>
             </div>
           <% end %>
 

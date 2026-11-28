@@ -84,6 +84,8 @@ fr:
       language: Langue
       choose_language: Choisir la langue du tableau de bord
       all_apps: Toutes les applications (%{count})
+    workflow:
+      unverified: "non vérifié"
     banners:
       credentials:
         label: 'Avertissement de sécurité :'
@@ -560,6 +562,7 @@ fr:
       modals:
         cancel: Annuler
         name_placeholder: ex. Jean Dupont
+        actor_recorded: "L'utilisateur connecté est enregistré."
         resolve:
           title: Marquer l'erreur comme résolue
           name_label: Votre nom

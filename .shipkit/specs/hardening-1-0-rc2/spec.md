@@ -200,13 +200,25 @@ was last seen less than `retention_days` ago (`RetentionCleanupJob.expired_scope
   tracking is not configured, the job shall not retry, in any locale.
 
 ### Audit actor
-- **REQ-36.** Where the actor setting is configured, resolving, assigning, muting and their batch forms
-  shall record the name the setting returns and ignore a name typed in the form.
+- **REQ-36.** Where the actor setting is configured, resolving, muting and their batch forms shall record
+  the name the setting returns and ignore a name typed in the form.
 - **REQ-37.** While the actor setting is not configured, or returns nil, those actions shall record the
   typed name and mark it as unverified.
 - **REQ-38.** If the actor setting raises, then the action shall complete with the typed name marked as
   unverified.
 - **REQ-39.** The error page shall show an unverified name marked as unverified.
+- **REQ-67.** Where the actor setting is configured, the resolve and mute forms shall say that the signed-in
+  user is recorded, and shall not ask for a name.
+- **REQ-68.** When resolving or muting records a name, the comment the action writes and the resolution
+  callbacks it calls shall carry that same name.
+- **REQ-69.** When an error is unmuted, RED shall clear the muting name's verified mark with the name.
+
+  Amended 2026-11-28, before T20, with the maintainer's yes. Assigning is out of REQ-36 to REQ-39: the
+  assign form's name is who should investigate ("Assign To", "Who should investigate this error?",
+  `_modals.html.erb:53-55`), not who acted, so recording the signed-in user there would let users assign
+  errors only to themselves. The user story names resolving and muting. REQ-67 to REQ-69 were added at the
+  same time: with the setting on, the resolve form required a name it then ignored, and the name reached
+  comments and callbacks by another path. See design.md, the audit actor decision's amendment.
 
 ### Dashboard and queries
 - **REQ-40.** The keyboard shortcuts shall ignore a key pressed with Ctrl, Cmd or Alt.

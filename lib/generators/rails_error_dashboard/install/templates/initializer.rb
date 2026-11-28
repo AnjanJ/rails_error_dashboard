@@ -66,6 +66,13 @@ RailsErrorDashboard.configure do |config|
   # When nil (default), HTTP Basic Auth above is used instead.
   # config.authenticate_with = nil
 
+  # === Who resolved or muted an error (optional) ===
+  # A lambda run like authenticate_with, returning the signed-in user's name.
+  # RED records it when someone resolves or mutes an error, instead of the name
+  # typed in the form, which the error page otherwise marks unverified.
+  #   config.dashboard_actor = -> { current_user&.email }
+  # config.dashboard_actor = nil
+
   # ============================================================================
   # CORE FEATURES (Always Enabled)
   # ============================================================================

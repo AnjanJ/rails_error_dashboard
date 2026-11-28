@@ -84,6 +84,8 @@ ja:
       language: 言語
       choose_language: ダッシュボードの言語を選択
       all_apps: すべてのアプリ (%{count})
+    workflow:
+      unverified: "未確認"
     banners:
       credentials:
         label: 'セキュリティ警告:'
@@ -493,6 +495,7 @@ ja:
       modals:
         cancel: キャンセル
         name_placeholder: '例: 山田太郎'
+        actor_recorded: "サインイン中のユーザーとして記録されます。"
         resolve:
           title: エラーを解決済みにする
           name_label: お名前

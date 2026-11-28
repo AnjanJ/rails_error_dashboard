@@ -84,6 +84,8 @@ uk:
       language: Мова
       choose_language: Оберіть мову панелі
       all_apps: Усі застосунки (%{count})
+    workflow:
+      unverified: "не підтверджено"
     banners:
       credentials:
         label: 'Попередження безпеки:'
@@ -562,6 +564,7 @@ uk:
       modals:
         cancel: Скасувати
         name_placeholder: напр., Іван Ковальчук
+        actor_recorded: "Записується користувач, який увійшов."
         resolve:
           title: Позначити помилку як вирішену
           name_label: Ваше імʼя
