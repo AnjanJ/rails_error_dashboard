@@ -841,6 +841,13 @@ can't rely on another migration's class.
 REQ-49 is a spec. For migrations with a timestamp after the last one in rc.1, it scans `db/migrate/` and
 requires `algorithm: :concurrently` and `disable_ddl_transaction!` when a migration calls `add_index` on
 a table it doesn't create.
+- **Amended 2026-11-29, in T29, with the maintainer's yes:** the scan also reads raw SQL, and it accepts
+  an `algorithm:` whose value has `:concurrently` in it. Raw `CREATE INDEX` builds indexes in 6 migration
+  files, 5 of them without `CONCURRENTLY`. `algorithm: :concurrently` raises `ArgumentError` on SQLite and
+  MySQL (Rails 8.1.4.1, `schema_statements.rb:1537-1541`), so a migration for all three databases writes
+  `algorithm: (:concurrently if postgresql?)`. A plain `add_index` in the other branch of an `if`, the
+  shape of `20260915000001`, fails the scan on purpose. `add_reference` isn't read: no migration adds one
+  to an existing table. Run over every migration, the scan flags 17 from before rc.1.
 
 **Falsifiability.** No clear reversal condition identified: option 2 cannot reach the hosts that need it.
 **Fired-if.** manual
