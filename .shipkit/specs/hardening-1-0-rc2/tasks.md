@@ -550,7 +550,7 @@ Each pull request merges before the next branch starts from main. Rules for ever
     - without an open twin, both commands and the webhook reopen as before.
   - After: T21, T38
   - Done when: `rspec spec/commands/assign_error_spec.rb spec/commands/update_error_status_spec.rb spec/requests/open_duplicate_refusal_spec.rb` → 0 failures on SQLite, PostgreSQL and MySQL
-- [ ] **T47** New index migrations build online on MySQL too → REQ-49
+- [x] **T47** New index migrations build online on MySQL too → REQ-49
   - Files: spec/migrations/concurrent_index_spec.rb
   - Test: spec/migrations/concurrent_index_spec.rb:
     - a raw `ALTER TABLE ... ADD [UNIQUE] INDEX` on a table the file doesn't create needs `ALGORITHM=INPLACE`
