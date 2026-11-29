@@ -610,9 +610,10 @@ Each pull request merges before the next branch starts from main. Rules for ever
   - Done when: `rspec spec/commands/backfill_environments_spec.rb` → 0 failures on SQLite, PostgreSQL and MySQL
 
 ## Added to PR 8 under the No Known Gaps rule (2026-11-29)
-- [ ] **T39** A status change to resolved records the resolver → REQ-72
-  - Files: lib/rails_error_dashboard/commands/update_error_status.rb, app/controllers/rails_error_dashboard/errors_controller.rb, spec/commands/update_error_status_spec.rb, spec/requests/audit_actor_spec.rb, lib/rails_error_dashboard/commands/snooze_error.rb, spec/commands/snooze_error_spec.rb
+- [x] **T39** A status change to resolved records the resolver → REQ-72
+  - Files: lib/rails_error_dashboard/commands/update_error_status.rb, app/controllers/rails_error_dashboard/errors_controller.rb, spec/commands/update_error_status_spec.rb, spec/requests/audit_actor_spec.rb, lib/rails_error_dashboard/commands/snooze_error.rb, spec/commands/snooze_error_spec.rb, spec/system/query_integration_spec.rb
     Amended 2026-11-29, with the maintainer's yes: the status and snooze comments (REQ-72 amended).
+    Amended 2026-11-30, in T39: a system example that expected the snooze comment under the assignee's name.
   - Test: spec/requests/audit_actor_spec.rb and spec/commands/update_error_status_spec.rb:
     - with `dashboard_actor` set, a status change to resolved records its name, verified;
     - without it, no name is recorded, because the status form asks for none;

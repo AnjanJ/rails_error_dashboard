@@ -193,7 +193,8 @@ module RailsErrorDashboard
     def snooze
       # The raw value, not to_i: "abc".to_i is 0 and a nested parameter has no
       # to_i at all. The command decides what a number of hours is.
-      result = Commands::SnoozeError.call(params[:id], hours: params[:hours], reason: params[:reason])
+      result = Commands::SnoozeError.call(params[:id], hours: params[:hours], reason: params[:reason],
+                                                        actor_name: dashboard_actor_name)
       unless result[:success]
         flash[:alert] = red_t("red.flash.snooze.invalid_hours", max: Commands::SnoozeError::MAX_SNOOZE_HOURS)
       end
@@ -217,7 +218,10 @@ module RailsErrorDashboard
     end
 
     def update_status
-      result = Commands::UpdateErrorStatus.call(params[:id], status: params[:status], comment: params[:comment])
+      # The status form asks for no name: only dashboard_actor's is recorded.
+      name, verified = recorded_actor(nil)
+      result = Commands::UpdateErrorStatus.call(params[:id], status: params[:status], comment: params[:comment],
+                                                actor_name: name, actor_verified: verified)
       error = result[:error]
 
       # The command refuses some transitions; saying nothing made a refused
@@ -945,7 +949,7 @@ module RailsErrorDashboard
     # Longest name the actor columns take: MySQL's limit for a string column.
     ACTOR_NAME_LIMIT = 255
 
-    # The name to record for a resolve or a mute, and whether it is verified:
+    # The name to record for a resolve, a mute or a status change, and whether it is verified:
     # config.dashboard_actor's answer for whoever is signed in when it gives one,
     # else the name typed in the form, unverified. Assigning doesn't come here:
     # the assignee is who should investigate, not who acted.
