@@ -1,17 +1,15 @@
 # Handoff
 
-> Written 2026-11-29 on feat/hardening-mysql-group-identity (PR 12: T38), from main `16aaff12`; this note is in
-> the branch's first commit, with the spec additions the maintainer approved. Nothing is pushed. The push,
-> opening the PR, each later push and the merge each need the maintainer's yes.
+> Written 2026-11-29 on feat/hardening-mysql-group-identity (PR 12), from main `16aaff12`. Nothing is pushed.
+> The push, opening the PR, each later push and the merge each need the maintainer's yes.
 
 ## In flight
-- **`hardening-1-0-rc2`**: T1-T21 and T28-T37 are done. PRs 1-7, 9, 10 and 11 are squash-merged (#373, #375,
-  #377, #378, #379, #381, #383, #384, #385, #386). Left, in the order the maintainer set on 2026-11-29: PR 12
-  (T38, group identity on MySQL, design first), PR 8 (T22-T27 with T39-T40), PR 13 (T41-T45, known gaps), then
-  the rc.2 cut. rc.2 is due 2026-12-11.
-- The tracking issue is #374: items 1-7, 9, 10 and 11 ticked (item 9 reworded to what PR 9 shipped, "(#386)").
-  Item 8 is PR 8. PR 12 and PR 13 have no item yet: adding lines to the issue is an edit that needs a yes.
-  Never close it.
+- **`hardening-1-0-rc2`**: T1-T21, T28-T38 and T46-T49 are done. PRs 1-7, 9, 10 and 11 are squash-merged (#373,
+  #375, #377, #378, #379, #381, #383, #384, #385, #386). PR 12 is committed on this branch and waits for the
+  maintainer's yes to push and open. Then, in the order the maintainer set on 2026-11-29: PR 8 (T22-T27 with
+  T39-T40), PR 13 (T41-T45, known gaps), then the rc.2 cut, due 2026-12-11.
+- The tracking issue is #374: items 1-7, 9, 10 and 11 ticked. Item 8 is PR 8. PR 12 and PR 13 have no line yet:
+  adding lines is an edit that needs a yes. Never close it.
 
 ## Core rule
 - **No Known Gaps** (CLAUDE.md, Core Principles; MemPalace wing `rails_error_dashboard`, room `general`): a gap
@@ -19,24 +17,25 @@
   current PR when it's in that PR's area; otherwise a task in the current spec, due before the next release,
   and the maintainer is told. PostgreSQL is about 99% of users: a PostgreSQL-only gap is never an edge case.
 
-## Done (2026-11-29)
-- PR 9 merged as `16aaff12` (#386): the repair migration `20261121000002` (invalid or missing index), the
-  concurrent-index scan, `20260915000001`'s merge fix (REQ-70), and the rule. CI 27 of 27, Upgrade Path
-  included. Branch deleted; the scratch MySQL container and PostgreSQL database removed.
-- This branch's first commit: REQ-71 to REQ-78 and T38 to T45 (spec.md, tasks.md), spec.md's "Out of scope"
-  amended (editing a shipped migration's merge and the MySQL gap are in scope now), and this note.
-- Who assigned an error stays unrecorded: decided 2026-11-28 (REQ-36 amended), not a gap.
+## Done (2026-11-29, PR 12, each with the maintainer's yes)
+- Spec: the REQ-71 decision (a VIRTUAL generated column with a unique index on MySQL) and its two amendments
+  (merge by the generated column; keep the index name), REQ-79 and its decision (refuse, don't merge) with the
+  webhook amendment, REQ-49 amended for MySQL, REQ-80, REQ-81; T46-T49 added.
+- T38 `f42f6174`: `20261129000001` on MySQL and MariaDB, the three old down guards now refuse there too.
+- T47 `a4a4b06f`: the index scan requires `ALGORITHM=INPLACE, LOCK=NONE` on MySQL and keeps `add_index` off it.
+- T48 `dd209ded`: a capture adopting an environment counts on the open twin (REQ-80).
+- T49 `dc2b0f49`: the environment backfill leaves a colliding row and says how many (REQ-81).
+- T46 `dc71b76c`: assigning or reopening a resolved duplicate refuses and links the open error; the webhook
+  logs one line (REQ-79).
+- Verified: full suite 0 failures on SQLite (7,670), PostgreSQL 16 (7,667) and MySQL 8.4 (7,670); the changed
+  specs on Rails 7.2.4 and 8.0.5.2 (MySQL and PostgreSQL); migration specs on MariaDB 11.4; 66 deliberate
+  breaks caught; chaos 1,742 assertions per code commit; shipkit reviewer PASS (5 of 5 MET).
 
 ## Next step
-1. Bring the maintainer T38's design for REQ-71 as a decision record, before any code. Notes, with facts read
-   at `e6e29742`, are in `tasks/scratch/next/spec_additions.md`:
-   - A: a VIRTUAL generated column (NULL for resolved rows) with a unique index: MySQL 5.7+ and MariaDB 10.2+;
-     key about 1,400 bytes in utf8mb4, under InnoDB's 3,072.
-   - B: a functional unique index: MySQL 8.0.13+ only; MariaDB has none, and `DATABASE_OPTIONS.md:300`
-     covers MariaDB.
-   - Either way: merge the duplicates MySQL hosts hold first, and test `FindOrIncrementError`'s
-     `RecordNotUnique` retries on MySQL.
-   - To verify before deciding: online DDL for the virtual column's index on 8.4; MariaDB behaviour.
+1. Ask the maintainer for a yes to push PR 12 (`git push -u origin feat/hardening-mysql-group-identity`; the
+   branch's upstream is still origin/main) and to open it with the drafted body
+   (`tasks/scratch/next/pr12_body.md`, #386's sections). Then watch CI, which includes the Upgrade Path job
+   because the PR touches db/migrate.
 
 ## Open questions
 - The 9 "Host conditions" CI rows: adding them to main's ruleset is a GitHub setting and needs a yes.
@@ -46,7 +45,10 @@
   that `occurrence_retention_days` exists and the overdue-retention banner can appear, that `dashboard_actor`
   exists and existing names show as unverified, that a PostgreSQL migration builds the group-identity index
   if a failed build left it invalid or missing (a host that dropped it gets it back, duplicates merged), and
-  that `20260915000001` now merges everything that points at a duplicate.
+  that `20260915000001` now merges everything that points at a duplicate. From PR 12: on MySQL and MariaDB
+  `20261129000001` merges duplicate groups and adds a virtual `group_identity` column with a unique index (host
+  code that copies an error log's attributes into `insert_all` must leave it out); reopening or assigning a
+  resolved duplicate refuses with a link; the environment backfill reports rows it left.
 - The Upgrade Path job runs only on release PRs and migration PRs (a CI change needs a yes).
 - Not code, untouched: dependabot #371, #372, #380; four old worktrees and about 30 old local branches.
 
@@ -83,5 +85,11 @@
 - **Agents and the working tree:** start a reviewer with `isolation: "worktree"`, give it the branch SHA, have it
   read with `git diff <base> <sha>` and `git show <sha>:<path>`, and check `git status`, `git stash list`, the
   reflog and `git worktree list` afterwards.
+- **MySQL test databases migrate at boot:** a migration recorded while it was an empty stub stays recorded;
+  delete its `schema_migrations` row. `index_name_exists?` answers nil, not false, on MySQL. `insert_all` writes
+  every key it is given, generated columns included (error 3105). A locking read waiting on a lock isn't always
+  in `INNODB_TRX`: assert the wait through the thread. MariaDB 11.4 runs in `red-mariadb114` on 3308.
+- **rspec processes in parallel** share the dummy app's `tmp/cache` (Errno::ENOENT): run suites one at a time.
+- **Flash text is HTML-escaped by the layout** before `showToast` inserts it: a link can't travel in a flash.
 - Rules: commit with `LEFTHOOK_EXCLUDE=chaos-tests` only for docs-only commits; write "Refs #N"; one commit per
   task, staged by name; every merge, release, push or setting change needs a yes.
