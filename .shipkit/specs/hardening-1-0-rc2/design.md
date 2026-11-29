@@ -919,6 +919,22 @@ capture budget, and protects nothing that writes without it.
 `ALTER TABLE` for the column or its index, or if a capture on MySQL fails because Rails writes the column.
 **Fired-if.** manual
 
+**Amendment (2026-11-29, before T38's code, with the maintainer's yes): merge by the generated column.** The
+column is added first, the duplicates are found with `GROUP BY group_identity` and merged, and then the index
+is added. Merging by the columns, as `20260915000001` does, compares each column in its own collation, while
+the generated column takes the table's default one; where they differ, the merge found nothing and the index
+build then failed on 1062, on every run (`tasks/scratch/t38/probe3.log`: case-sensitive columns under a
+case-insensitive table default, on MySQL 8.4 and MariaDB 11.4). Merging by the column compares the way the index
+will. The same probe showed that identity columns in different collations don't stop the column being added.
+
+**Amendment (2026-11-29, before T38's code, with the maintainer's yes): the index keeps the name
+`index_error_logs_on_group_identity`.** The `down` guards in `20251224081522`, `20260106094233` and
+`20260826000001` look it up by name, so on MySQL they refuse too, before they change anything. Without them,
+dropping a column the generated column reads fails with the database's own error (MySQL 3108, MariaDB 1054;
+`probe4.log`), and MySQL keeps whatever that `down` did before it. So the troubleshooting page's rollback
+section and its spec change after all: refusing is now every database's behaviour, not PostgreSQL's and
+SQLite's.
+
 ## Decision: Reopening a resolved group whose identity an open group holds   (→ REQ-79)
 
 > Decided 2026-11-29, with the maintainer's yes. Reproduced on PostgreSQL: `tasks/scratch/t38/reopen_probe_pg.log`.
@@ -956,7 +972,20 @@ duplicates they need back rather than a rare leftover; then a separate, confirme
 is added beside it.
 **Fired-if.** manual
 
+**Amendment (2026-11-29, before T46, with the maintainer's yes): the issue-tracker webhook too.**
+`WebhooksController#reopen_error` reopens a resolved error when its issue is reopened on the forge, and hits
+the same index. `receive` already rescues everything and answers 200, so the row stays resolved and the host is
+safe, but the log line carries the database's message. It refuses the same way: the error stays resolved, one
+plain line names the open error, and the answer is still 200.
+
 ## Smaller changes (one obvious way each, so no decision record)
+- **REQ-80** (added 2026-11-29, with the maintainer's yes): when `FindOrIncrementError` gives a group the
+  capture's environment and an open group already holds that identity, the occurrence is counted on the open
+  group (`claim_conflicting_row`), in a savepoint, as `reopen_existing` already does. Counting it on the
+  NULL-environment group without the environment would leave the capture's own group short.
+- **REQ-81** (added 2026-11-29, with the maintainer's yes): `BackfillEnvironments` leaves an error whose
+  environment an open error with its identity already holds as it is, in a savepoint per row, and reports how
+  many it left. A rake task doesn't merge groups.
 - **REQ-62** (added 2026-11-21): `FindOrIncrementError` puts the capture's v1 hash on a row it creates, as a
   non-persisted `ErrorLog#error_hash_v1`, the way `just_reopened` already reaches the subscribers.
   `IssueTrackerSubscriber#should_auto_create?` (`issue_tracker_subscriber.rb:71-76`) matches

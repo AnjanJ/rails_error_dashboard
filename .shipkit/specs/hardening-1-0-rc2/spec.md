@@ -273,13 +273,28 @@ was last seen less than `retention_days` ago (`RetentionCleanupJob.expired_scope
   Added 2026-11-29, with the maintainer's yes, under the No Known Gaps rule (CLAUDE.md). `20260915000001`
   skips the index on MySQL, which has no partial indexes, so `FindOrIncrementError`'s `RecordNotUnique`
   retries never fire there. The design is decided before any code.
-- **REQ-79.** When a dashboard user assigns a resolved error, or moves it to "new", and an unresolved error
-  already holds its group identity, RED shall leave both errors unchanged and show a message that names the
-  unresolved error and links to it.
+- **REQ-79.** When a dashboard user assigns a resolved error or moves it to "new", or an issue-tracker
+  webhook reopens it, and an unresolved error already holds its group identity, RED shall leave both errors
+  unchanged. The dashboard shall show a message that names the unresolved error and links to it; the webhook
+  shall log one line that names it and answer 200.
 
   Added 2026-11-29, before T38, with the maintainer's yes, under the No Known Gaps rule (CLAUDE.md). Both
   commands raised `ActiveRecord::RecordNotUnique` there, and the dashboard answered HTTP 500 with the
-  database's message (reproduced on PostgreSQL; see design.md's decision for REQ-79).
+  database's message (reproduced on PostgreSQL; see design.md's decision for REQ-79). Amended the same day,
+  with the maintainer's yes: the webhook, which logged the database's message.
+- **REQ-80.** When a capture gives a group the capture's environment and an unresolved group already holds
+  the identity that would make, RED shall count the occurrence on that unresolved group.
+
+  Added 2026-11-29, with the maintainer's yes, under the No Known Gaps rule. `increment_existing` raised
+  `RecordNotUnique` and the occurrence was lost (reproduced on SQLite and PostgreSQL:
+  `tasks/scratch/t38/env_probe.log`). A host gets there from reopened pre-0.12 history, whose group window
+  stays NULL.
+- **REQ-81.** When `BackfillEnvironments` would give an error an environment that an unresolved error with
+  its identity already holds, it shall leave that error unchanged, fill in the rest, and report how many it
+  left.
+
+  Added 2026-11-29, with the maintainer's yes, under the No Known Gaps rule. The task raised
+  `RecordNotUnique` part-way, with the rows before it already changed (reproduced on SQLite and PostgreSQL).
 
 ### Chaos
 - **REQ-50.** The pre-release chaos tests shall cover a deploy from two release directories, a report

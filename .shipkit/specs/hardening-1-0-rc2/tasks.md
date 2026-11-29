@@ -26,8 +26,8 @@ Thirteen pull requests, in this order:
 10. T30-T31: host conditions. They wait for S1's amendment, which may change T30's file list.
 11. T33-T34: capture failures, from S2's amendment (2026-11-20). T36 joined them on 2026-11-27, with the
     maintainer's yes.
-12. T38, T46 and T47: group identity on MySQL, and what an existing duplicate does to the dashboard. Added
-    2026-11-29 under the No Known Gaps rule; it goes before PR 8.
+12. T38 and T46-T49: group identity on MySQL, and what an existing duplicate does to the dashboard, a
+    capture and the environment backfill. Added 2026-11-29 under the No Known Gaps rule; it goes before PR 8.
 13. T41-T45: known gaps. Added 2026-11-29 under the No Known Gaps rule; it goes after PR 8, before the rc.2 cut.
 
 Each pull request merges before the next branch starts from main. Rules for every task:
@@ -521,7 +521,9 @@ Each pull request merges before the next branch starts from main. Rules for ever
     - a second unresolved row with one identity is refused, and resolved rows and rows without a hash are not;
     - a NULL environment or window is the same identity as an empty one, and length-prefixing keeps
       `('h1', 'a:b')` apart from `('h1:a', 'b')`;
-    - the duplicates a host already holds are merged first, with what points at them;
+    - the duplicates a host already holds are merged, with what points at them, by the generated column
+      (design.md's first amendment), so a table whose default collation differs from its columns' still
+      gets its index;
     - the column and the index are added with `ALGORITHM=INPLACE, LOCK=NONE`, and Rails never writes the
       column;
     - `FindOrIncrementError`'s `RecordNotUnique` retry joins the existing group;
@@ -531,7 +533,7 @@ Each pull request merges before the next branch starts from main. Rules for ever
   - Done when: `rspec spec/migrations spec/db/migrations spec/docs` → 0 failures on SQLite, PostgreSQL, MySQL
     and MariaDB, and the full suite → 0 failures on SQLite and MySQL
 - [ ] **T46** Reopening a resolved duplicate refuses and links the open group → REQ-79
-  - Files: lib/rails_error_dashboard/commands/assign_error.rb, lib/rails_error_dashboard/commands/update_error_status.rb, app/controllers/rails_error_dashboard/errors_controller.rb, config/locales/, spec/commands/assign_error_spec.rb, spec/commands/update_error_status_spec.rb, spec/requests/open_duplicate_refusal_spec.rb
+  - Files: lib/rails_error_dashboard/commands/assign_error.rb, lib/rails_error_dashboard/commands/update_error_status.rb, app/controllers/rails_error_dashboard/errors_controller.rb, app/controllers/rails_error_dashboard/webhooks_controller.rb, config/locales/, spec/commands/assign_error_spec.rb, spec/commands/update_error_status_spec.rb, spec/requests/open_duplicate_refusal_spec.rb, spec/controllers/webhooks_controller_spec.rb
   - Test: spec/commands/assign_error_spec.rb, spec/commands/update_error_status_spec.rb and
     spec/requests/open_duplicate_refusal_spec.rb, on SQLite, PostgreSQL and MySQL (after T38), with a
     resolved and an unresolved error holding one identity:
@@ -539,16 +541,37 @@ Each pull request merges before the next branch starts from main. Rules for ever
       open error, and changes neither row;
     - the error page answers with a redirect, not HTTP 500, and its message names the open error and links
       to it;
-    - without an open twin, both commands reopen as before.
+    - an issue reopened on the forge leaves the resolved error as it is, logs one line naming the open
+      error and no database message, and answers 200 (spec/controllers/webhooks_controller_spec.rb);
+    - without an open twin, both commands and the webhook reopen as before.
   - After: T21, T38
   - Done when: `rspec spec/commands/assign_error_spec.rb spec/commands/update_error_status_spec.rb spec/requests/open_duplicate_refusal_spec.rb` → 0 failures on SQLite, PostgreSQL and MySQL
 - [ ] **T47** New index migrations build online on MySQL too → REQ-49
   - Files: spec/migrations/concurrent_index_spec.rb
-  - Test: spec/migrations/concurrent_index_spec.rb: a raw `ALTER TABLE ... ADD [UNIQUE] INDEX` on a table
-    the file doesn't create needs `ALGORITHM=INPLACE` and `LOCK=NONE`. Red first against a copy of T38's
-    migration with each clause taken out in turn.
+  - Test: spec/migrations/concurrent_index_spec.rb:
+    - a raw `ALTER TABLE ... ADD [UNIQUE] INDEX` on a table the file doesn't create needs `ALGORITHM=INPLACE`
+      and `LOCK=NONE`; red first against a copy of T38's migration with each clause taken out in turn;
+    - Rails' MySQL `add_index` can't say `LOCK=NONE`, so an `add_index` on such a table passes only where it
+      can't run on MySQL: inside `if postgresql?` or `unless mysql?`, or after `return if mysql?` or
+      `return unless postgresql?` in the same method. `algorithm: (:concurrently if postgresql?)` alone
+      fails, and the file's header comment says so.
   - After: T29, T38
   - Done when: `rspec spec/migrations/concurrent_index_spec.rb` → 0 failures
+- [ ] **T48** A capture that gives a group its environment joins the open group holding that identity → REQ-80
+  - Files: lib/rails_error_dashboard/commands/find_or_increment_error.rb, spec/commands/find_or_increment_error_spec.rb
+  - Test: spec/commands/find_or_increment_error_spec.rb, on SQLite, PostgreSQL and MySQL (after T38): an open
+    NULL-environment group seen recently and an open "production" twin quiet for more than a day, both with
+    a NULL window; a "production" capture counts on the twin, leaves the NULL-environment group as it was,
+    and raises nothing, on the increment path and on the create-race retry.
+  - After: T38
+  - Done when: `rspec spec/commands/find_or_increment_error_spec.rb` → 0 failures on SQLite, PostgreSQL and MySQL
+- [ ] **T49** The environment backfill leaves a colliding error as it is and says how many → REQ-81
+  - Files: lib/rails_error_dashboard/commands/backfill_environments.rb, lib/tasks/rails_error_dashboard_tasks.rake, spec/commands/backfill_environments_spec.rb
+  - Test: spec/commands/backfill_environments_spec.rb, on SQLite, PostgreSQL and MySQL (after T38): with one
+    NULL-environment error whose environment an open twin holds and others that don't collide, the others
+    are filled in, the colliding one stays NULL, nothing raises, and the count left is reported.
+  - After: T38
+  - Done when: `rspec spec/commands/backfill_environments_spec.rb` → 0 failures on SQLite, PostgreSQL and MySQL
 
 ## Added to PR 8 under the No Known Gaps rule (2026-11-29)
 - [ ] **T39** A status change to resolved records the resolver → REQ-72
