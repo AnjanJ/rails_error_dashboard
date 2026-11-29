@@ -339,20 +339,26 @@ Each pull request merges before the next branch starts from main. Rules for ever
   - Done when: `rspec spec/lib` → 0 failures; PLUGIN_SYSTEM.md no longer shows the Jira plugin registered in production
 
 ## Migrations
-- [ ] **T28** Repair an invalid group-identity index on PostgreSQL → REQ-48
-  - Files: db/migrate/20261121000002_repair_group_identity_index.rb, spec/migrations/repair_group_identity_index_spec.rb
+- [x] **T28** Repair an invalid group-identity index on PostgreSQL → REQ-48
+  - Files: db/migrate/20261121000002_repair_group_identity_index.rb, spec/migrations/repair_group_identity_index_spec.rb, spec/db/migrations/round_trip_spec.rb, spec/dummy/db/schema.rb
+    The round-trip registry lists the repair (`already_up_and_down`), and schema.rb's version moves to it.
   - Test: spec/migrations/repair_group_identity_index_spec.rb, PostgreSQL only and skipped elsewhere:
     - an index forced invalid (`UPDATE pg_index SET indisvalid = false`) is rebuilt valid, with
       duplicates merged;
     - a second run changes nothing;
-    - on SQLite and MySQL it does nothing.
+    - on SQLite and MySQL it does nothing;
+    - from design.md's 2026-11-29 amendment: duplicates behind a genuinely failed concurrent build are
+      merged with what points at them; a foreign key the repair doesn't know stops it with no count
+      changed and the index still invalid; a capture holding a duplicate's row lock is waited for.
   - After: T20
   - Done when: `rspec spec/migrations` → 0 failures locally and on CI's PostgreSQL adapter job
-- [ ] **T29** New index migrations build concurrently on PostgreSQL → REQ-49
+- [x] **T29** New index migrations build concurrently on PostgreSQL → REQ-49
   - Files: spec/migrations/concurrent_index_spec.rb
   - Test: spec/migrations/concurrent_index_spec.rb scans `db/migrate/` for files after `20261015000002`, the last in rc.1:
     each `add_index` on a table the file doesn't create needs `algorithm: :concurrently` and
-    `disable_ddl_transaction!`. A fixture string without them fails.
+    `disable_ddl_transaction!`. A fixture string without them fails. From design.md's 2026-11-29
+    amendment: raw `CREATE INDEX` SQL needs `CONCURRENTLY`, and an `algorithm:` whose value has
+    `:concurrently` in it counts.
   - After: T28
   - Done when: `rspec spec/migrations/concurrent_index_spec.rb` → 0 failures
 
