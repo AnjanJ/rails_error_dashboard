@@ -227,16 +227,34 @@ was last seen less than `retention_days` ago (`RetentionCleanupJob.expired_scope
   comments and callbacks by another path. See design.md, the audit actor decision's amendment.
 - **REQ-72.** When an error is resolved through a status change, RED shall record who resolved it as
   resolving does (REQ-36, REQ-37), and the resolution callbacks shall carry that name, not the assignee's.
+  The comment a status change or a snooze writes shall carry the name `dashboard_actor` gives, or "System"
+  when it gives none.
 
   Added 2026-11-29, with the maintainer's yes, under the No Known Gaps rule (CLAUDE.md). A status change to
   "resolved" sets `resolved` and `resolved_at` only (`update_error_status.rb:64-69`), and passes the
   assignee to the resolution callbacks (`:51`). Who assigned an error stays unrecorded: that was decided on
   2026-11-28 (above), and it is not a gap.
 
+  Amended 2026-11-29, before T39, with the maintainer's yes: the comments. A status change's comment and a
+  snooze's carried the assignee's name (`update_error_status.rb:41`, `snooze_error.rb:36`), and neither form
+  asks who acted.
+
 ### Dashboard and queries
-- **REQ-40.** The keyboard shortcuts shall ignore a key pressed with Ctrl, Cmd or Alt.
+- **REQ-40.** The keyboard shortcuts shall ignore a key pressed with Cmd, a letter pressed with Ctrl or Alt,
+  and a symbol pressed with Ctrl but not Alt.
+
+  Amended 2026-11-29, before T22, with the maintainer's yes. It said "a key pressed with Ctrl, Cmd or Alt".
+  The error page's `[` and `]` are shortcuts too, and German, French, Spanish, Italian and Nordic layouts type
+  them with AltGr (Ctrl+Alt on Windows) or Option (Alt on macOS): a symbol with Alt is typing, not a command.
 - **REQ-41.** The keyboard shortcuts shall ignore keys typed into a `<select>`.
-- **REQ-42.** Where the host's request has a CSP nonce, the layout's `<style>` tag shall carry it.
+- **REQ-42.** Where the host's request has a CSP nonce, every `<style>` element on a dashboard page,
+  including those its scripts add, shall carry it.
+
+  Amended 2026-11-29, before T23, with the maintainer's yes. It named the layout's `<style>` only. A probe in
+  headless Chrome under a host policy with a nonce on `script-src` and `style-src` (`tasks/scratch/pr8/`)
+  found a second one in `errors/overview.html.erb`, and the line-numbers plugin's, which a script adds and
+  which draws the source viewer's line numbers. See design.md, the content security policy decision's
+  amendment.
 - **REQ-43.** Dashboard responses shall carry a content security policy that allows the dashboard's
   inline `style` attributes, and responses outside the dashboard shall keep the host's policy unchanged.
 - **REQ-44.** The MTTR statistics shall be computed in the database without loading error rows.
@@ -246,6 +264,15 @@ was last seen less than `retention_days` ago (`RetentionCleanupJob.expired_scope
 - **REQ-46.** Local-variable capture shall skip a frame because of where it is (outside `Rails.root`, in a
   gem, or in RED), not because its path contains `/ruby/` or `rails_error_dashboard`.
 - **REQ-47.** The three built-in plugins shall describe themselves as examples.
+- **REQ-82.** The error page's backtrace, the issue body and `ErrorHashGenerator.from_attributes`'
+  significant frames shall tell Ruby's and gems' frames from the app's by where the file is (Ruby's library
+  directories, gem directories), not because its path contains `/ruby/`.
+
+  Added 2026-11-29, before T26, with the maintainer's yes, under the No Known Gaps rule (CLAUDE.md). For an
+  app under `~/code/ruby/shop`, `BacktraceParser` called every app frame Ruby's (no View Source, no app
+  frames) and `ErrorNormalizer` kept no frame (`tasks/scratch/pr8/ruby_path_probe.log`). An app whose frames'
+  paths don't contain `/ruby/` keeps its `from_attributes` hashes; one whose app frames do gets new groups for
+  those errors, once.
 
 ### Migrations
 - **REQ-48.** On PostgreSQL, when `index_error_logs_on_group_identity` is invalid or missing, a migration
@@ -316,6 +343,12 @@ was last seen less than `retention_days` ago (`RetentionCleanupJob.expired_scope
   `_guides/notifications.md` lacks `NOTIFICATIONS.md:606`, "Muting Notifications for Specific Errors";
   `capture_write_guard_spec.rb:103` calls `GC.start`; `Commands::CreateIssue` rescues `RecordNotFound`
   itself (`create_issue.rb:67`), so `create_issue_job.rb:53` can't run; `spec/spec_helper.rb:7-8`.
+- **REQ-83.** The docs shall name the oldest MySQL and MariaDB versions RED supports, and `20261129000001`
+  shall be proven on each.
+
+  Added 2026-11-29, with the maintainer's yes, under the No Known Gaps rule. No doc names a version, CI runs
+  `mysql:8.4` only and has no MariaDB job, and T38's migration was probed on MySQL 8.4.13 and MariaDB 11.4.14
+  only. The maintainer picks the versions in T51.
 
 ## Spikes (they decide requirements; no product code)
 - **S1, host conditions.** Which mechanism stores a capture through a host rollback, through prevented
@@ -336,3 +369,5 @@ unique-index gap, `ErrorHashGenerator.from_attributes`, stars and contributor co
 
 Amended 2026-11-29, with the maintainer's yes, under the No Known Gaps rule: editing a shipped migration's
 merge (REQ-70, T37, in PR 9) and the MySQL unique-index gap (REQ-71, T38) are now in scope. The rest stand.
+Amended again 2026-11-29, with the maintainer's yes: the frame rule `from_attributes` reads (REQ-82, T50) is in
+scope. The rest of its recipe stands.
