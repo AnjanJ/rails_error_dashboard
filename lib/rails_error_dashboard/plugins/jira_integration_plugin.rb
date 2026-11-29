@@ -3,7 +3,8 @@
 module RailsErrorDashboard
   module Plugins
     # Example plugin: Jira integration
-    # Automatically creates Jira tickets for critical errors
+    # Logs the Jira ticket it would create for a critical error. The API call is
+    # commented out, so it creates nothing: a starting point to copy and finish.
     #
     # Usage:
     #   RailsErrorDashboard.register_plugin(
@@ -30,7 +31,7 @@ module RailsErrorDashboard
       end
 
       def description
-        "Automatically creates Jira tickets for critical errors"
+        "Example: logs the Jira ticket it would create for a critical error; the API call is commented out"
       end
 
       def version

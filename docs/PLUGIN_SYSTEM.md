@@ -332,7 +332,6 @@ The gem ships three plugins as starting points. They aren't loaded until you req
 # config/initializers/error_dashboard_plugins.rb
 require "rails_error_dashboard/plugins/metrics_plugin"
 require "rails_error_dashboard/plugins/audit_log_plugin"
-require "rails_error_dashboard/plugins/jira_integration_plugin"
 
 RailsErrorDashboard.register_plugin(RailsErrorDashboard::Plugins::MetricsPlugin.new)
 
@@ -341,21 +340,12 @@ RailsErrorDashboard.register_plugin(
     logger: Logger.new(Rails.root.join("log", "error_audit.log"))
   )
 )
-
-if Rails.env.production?
-  RailsErrorDashboard.register_plugin(
-    RailsErrorDashboard::Plugins::JiraIntegrationPlugin.new(
-      jira_url: ENV["JIRA_URL"],
-      jira_username: ENV["JIRA_USERNAME"],
-      jira_api_token: ENV["JIRA_API_TOKEN"],
-      jira_project_key: ENV["JIRA_PROJECT_KEY"],
-      only_critical: true
-    )
-  )
-end
 ```
 
-Copy one into your app and change it, rather than relying on it as is.
+Copy one into your app and change it, rather than relying on it as is. `JiraIntegrationPlugin`
+creates no ticket, because its Jira call is commented out; registering it only logs what it would
+send. [Tickets in another tracker (Jira)](#tickets-in-another-tracker-jira) shows a plugin that
+creates them.
 
 ---
 

@@ -368,8 +368,9 @@ Each pull request merges before the next branch starts from main. Rules for ever
     - a gem path, `Rails.root/vendor/`, RED's `Engine.root` and a path outside the root are skipped.
   - After: none
   - Done when: `rspec spec/services` → 0 failures; `bin/benchmark` capture median within 0.2 ms of rc.1's
-- [ ] **T27** The built-in plugins call themselves examples → REQ-47
-  - Files: lib/rails_error_dashboard/plugins/audit_log_plugin.rb, lib/rails_error_dashboard/plugins/metrics_plugin.rb, lib/rails_error_dashboard/plugins/jira_integration_plugin.rb, docs/PLUGIN_SYSTEM.md, spec/lib/rails_error_dashboard/example_plugins_spec.rb
+- [x] **T27** The built-in plugins call themselves examples → REQ-47
+  - Files: lib/rails_error_dashboard/plugins/audit_log_plugin.rb, lib/rails_error_dashboard/plugins/metrics_plugin.rb, lib/rails_error_dashboard/plugins/jira_integration_plugin.rb, docs/PLUGIN_SYSTEM.md, spec/lib/rails_error_dashboard/example_plugins_spec.rb, _features/plugin-system.md
+    Amended 2026-11-30, in T27: the guide's Jekyll copy. T34 lists it too and comes after T27.
   - Test: spec/lib/rails_error_dashboard/example_plugins_spec.rb: each `description` starts with "Example:"
   - After: T8
   - Done when: `rspec spec/lib` → 0 failures; PLUGIN_SYSTEM.md no longer shows the Jira plugin registered in production
