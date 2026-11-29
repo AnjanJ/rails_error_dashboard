@@ -10,7 +10,8 @@
 
 > **Extended 2026-11-29, with the maintainer's yes, under the No Known Gaps rule:** after PR 9 (#386), PR 12
 > (T38, group identity on MySQL, design first), then PR 8 (T22-T27 with T39-T40), then PR 13 (T41-T45, known
-> gaps), then the rc.2 cut.
+> gaps), then the rc.2 cut. T46 (REQ-79) and T47 (REQ-49 amended) joined PR 12 on 2026-11-29, with the
+> maintainer's yes, when its design was decided.
 
 Thirteen pull requests, in this order:
 1. T1-T2: the spikes, research only, with S1 done by 2026-12-04.
@@ -25,6 +26,9 @@ Thirteen pull requests, in this order:
 10. T30-T31: host conditions. They wait for S1's amendment, which may change T30's file list.
 11. T33-T34: capture failures, from S2's amendment (2026-11-20). T36 joined them on 2026-11-27, with the
     maintainer's yes.
+12. T38, T46 and T47: group identity on MySQL, and what an existing duplicate does to the dashboard. Added
+    2026-11-29 under the No Known Gaps rule; it goes before PR 8.
+13. T41-T45: known gaps. Added 2026-11-29 under the No Known Gaps rule; it goes after PR 8, before the rc.2 cut.
 
 Each pull request merges before the next branch starts from main. Rules for every task:
 - Code tasks write their test first, see it fail for the right reason, and cite
@@ -507,15 +511,44 @@ Each pull request merges before the next branch starts from main. Rules for ever
   - After: T28, T34
   - Done when: `rspec spec/db/migrations` → 0 failures on SQLite, PostgreSQL and MySQL
 - [ ] **T38** Group identity on MySQL → REQ-71
-  - Files: db/migrate/20261129000001_add_group_identity_index_on_mysql.rb, spec/migrations/group_identity_on_mysql_spec.rb, spec/db/migrations/round_trip_spec.rb, spec/dummy/db/schema.rb
-    The design record, which comes first for the maintainer's yes, may change this list.
-  - Test: spec/migrations/group_identity_on_mysql_spec.rb, on MySQL:
-    - a second unresolved row with one identity is refused, and a resolved one is not;
+  - Files: db/migrate/20261129000001_add_group_identity_index_on_mysql.rb, spec/migrations/group_identity_on_mysql_spec.rb, spec/db/migrations/round_trip_spec.rb, spec/dummy/db/schema.rb, spec/docs/rollback_docs_spec.rb, docs/TROUBLESHOOTING.md, _reference/troubleshooting.md, docs/guides/DATABASE_OPTIMIZATION.md, _guides/database-optimization.md, spec/commands/find_or_increment_error_spec.rb, spec/commands/find_or_increment_error_v1_fallback_spec.rb, spec/commands/flush_storm_counts_v1_fallback_spec.rb, benchmark/scenarios.rb
+    From design.md's decision for REQ-71 (decided 2026-11-29): the index keeps the name
+    `index_error_logs_on_group_identity`, so the `down` guards in `20251224081522`, `20260106094233` and
+    `20260826000001`, which look it up by name, refuse on MySQL too, and the troubleshooting page says so.
+    The specs and the benchmark scenario that skip "where the index doesn't exist" run on MySQL from here;
+    their comments stop saying MySQL never has it.
+  - Test: spec/migrations/group_identity_on_mysql_spec.rb, on MySQL 8.4 and MariaDB 11.4 through Rails:
+    - a second unresolved row with one identity is refused, and resolved rows and rows without a hash are not;
+    - a NULL environment or window is the same identity as an empty one, and length-prefixing keeps
+      `('h1', 'a:b')` apart from `('h1:a', 'b')`;
     - the duplicates a host already holds are merged first, with what points at them;
+    - the column and the index are added with `ALGORITHM=INPLACE, LOCK=NONE`, and Rails never writes the
+      column;
     - `FindOrIncrementError`'s `RecordNotUnique` retry joins the existing group;
+    - `down` drops the index and the column and keeps merged groups merged;
     - on SQLite and PostgreSQL the migration does nothing.
   - After: T28, T37
-  - Done when: `rspec spec/migrations spec/db/migrations` → 0 failures on SQLite, PostgreSQL and MySQL
+  - Done when: `rspec spec/migrations spec/db/migrations spec/docs` → 0 failures on SQLite, PostgreSQL, MySQL
+    and MariaDB, and the full suite → 0 failures on SQLite and MySQL
+- [ ] **T46** Reopening a resolved duplicate refuses and links the open group → REQ-79
+  - Files: lib/rails_error_dashboard/commands/assign_error.rb, lib/rails_error_dashboard/commands/update_error_status.rb, app/controllers/rails_error_dashboard/errors_controller.rb, config/locales/, spec/commands/assign_error_spec.rb, spec/commands/update_error_status_spec.rb, spec/requests/open_duplicate_refusal_spec.rb
+  - Test: spec/commands/assign_error_spec.rb, spec/commands/update_error_status_spec.rb and
+    spec/requests/open_duplicate_refusal_spec.rb, on SQLite, PostgreSQL and MySQL (after T38), with a
+    resolved and an unresolved error holding one identity:
+    - assigning the resolved one, or moving it to "new", returns `success: false` with its reason and the
+      open error, and changes neither row;
+    - the error page answers with a redirect, not HTTP 500, and its message names the open error and links
+      to it;
+    - without an open twin, both commands reopen as before.
+  - After: T21, T38
+  - Done when: `rspec spec/commands/assign_error_spec.rb spec/commands/update_error_status_spec.rb spec/requests/open_duplicate_refusal_spec.rb` → 0 failures on SQLite, PostgreSQL and MySQL
+- [ ] **T47** New index migrations build online on MySQL too → REQ-49
+  - Files: spec/migrations/concurrent_index_spec.rb
+  - Test: spec/migrations/concurrent_index_spec.rb: a raw `ALTER TABLE ... ADD [UNIQUE] INDEX` on a table
+    the file doesn't create needs `ALGORITHM=INPLACE` and `LOCK=NONE`. Red first against a copy of T38's
+    migration with each clause taken out in turn.
+  - After: T29, T38
+  - Done when: `rspec spec/migrations/concurrent_index_spec.rb` → 0 failures
 
 ## Added to PR 8 under the No Known Gaps rule (2026-11-29)
 - [ ] **T39** A status change to resolved records the resolver → REQ-72
@@ -524,7 +557,7 @@ Each pull request merges before the next branch starts from main. Rules for ever
     - with `dashboard_actor` set, a status change to resolved records its name, verified;
     - without it, no name is recorded, because the status form asks for none;
     - the resolution callbacks get that name, never the assignee's.
-  - After: T20
+  - After: T20, T46
   - Done when: `rspec spec/requests/audit_actor_spec.rb spec/commands/update_error_status_spec.rb` → 0 failures
 - [ ] **T40** Baselines count event-count buckets → REQ-73
   - Files: lib/rails_error_dashboard/services/baseline_calculator.rb, spec/services/baseline_calculator_spec.rb, lib/rails_error_dashboard/configuration.rb, spec/lib/rails_error_dashboard/configuration_validation_spec.rb

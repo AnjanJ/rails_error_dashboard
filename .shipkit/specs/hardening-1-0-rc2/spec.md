@@ -256,7 +256,11 @@ was last seen less than `retention_days` ago (`RetentionCleanupJob.expired_scope
   meanwhile) leaves none, and a repair that acted only on an invalid index then recorded success with no
   index.
 - **REQ-49.** Every migration added after 1.0.0-rc.1 that adds an index to an existing RED table shall
-  build it concurrently on PostgreSQL.
+  build it concurrently on PostgreSQL, and with `ALGORITHM=INPLACE, LOCK=NONE` on MySQL.
+
+  Amended 2026-11-29, before T38, with the maintainer's yes: the MySQL half was added. A plain
+  `ALTER TABLE ... ADD INDEX` lets MySQL pick a copy or a shared lock when it can't build online, and either
+  blocks every write to the table, captures included; with both clauses MySQL refuses instead.
 - **REQ-70.** When `20260915000001` merges duplicate error groups, it shall move every row that points at a
   losing duplicate to the survivor, or merge it there, and a merge that fails shall change no count.
 
@@ -269,6 +273,13 @@ was last seen less than `retention_days` ago (`RetentionCleanupJob.expired_scope
   Added 2026-11-29, with the maintainer's yes, under the No Known Gaps rule (CLAUDE.md). `20260915000001`
   skips the index on MySQL, which has no partial indexes, so `FindOrIncrementError`'s `RecordNotUnique`
   retries never fire there. The design is decided before any code.
+- **REQ-79.** When a dashboard user assigns a resolved error, or moves it to "new", and an unresolved error
+  already holds its group identity, RED shall leave both errors unchanged and show a message that names the
+  unresolved error and links to it.
+
+  Added 2026-11-29, before T38, with the maintainer's yes, under the No Known Gaps rule (CLAUDE.md). Both
+  commands raised `ActiveRecord::RecordNotUnique` there, and the dashboard answered HTTP 500 with the
+  database's message (reproduced on PostgreSQL; see design.md's decision for REQ-79).
 
 ### Chaos
 - **REQ-50.** The pre-release chaos tests shall cover a deploy from two release directories, a report
