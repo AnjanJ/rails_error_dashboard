@@ -184,6 +184,12 @@ was last seen less than `retention_days` ago (`RetentionCleanupJob.expired_scope
   without loading each row.
 - **REQ-28.** When a batch delete completes, RED shall dispatch `on_errors_batch_deleted` with the deleted
   ids.
+- **REQ-73.** Baselines shall count the events in event-count buckets as well as occurrence rows.
+
+  Added 2026-11-29, with the maintainer's yes, under the No Known Gaps rule (CLAUDE.md). Baselines count
+  occurrence rows only (`baseline_calculator.rb:84-98`), so storm-shed events and the events of occurrences
+  deleted by `occurrence_retention_days`, which REQ-64 keeps in buckets, are missing from them. REQ-66's boot
+  warning goes when this lands, and REQ-66 is amended with it.
 
 ### Notifications
 - **REQ-29.** If a notification channel's send fails on a timeout, a refused connection, HTTP 429 or an
@@ -219,6 +225,13 @@ was last seen less than `retention_days` ago (`RetentionCleanupJob.expired_scope
   errors only to themselves. The user story names resolving and muting. REQ-67 to REQ-69 were added at the
   same time: with the setting on, the resolve form required a name it then ignored, and the name reached
   comments and callbacks by another path. See design.md, the audit actor decision's amendment.
+- **REQ-72.** When an error is resolved through a status change, RED shall record who resolved it as
+  resolving does (REQ-36, REQ-37), and the resolution callbacks shall carry that name, not the assignee's.
+
+  Added 2026-11-29, with the maintainer's yes, under the No Known Gaps rule (CLAUDE.md). A status change to
+  "resolved" sets `resolved` and `resolved_at` only (`update_error_status.rb:64-69`), and passes the
+  assignee to the resolution callbacks (`:51`). Who assigned an error stays unrecorded: that was decided on
+  2026-11-28 (above), and it is not a gap.
 
 ### Dashboard and queries
 - **REQ-40.** The keyboard shortcuts shall ignore a key pressed with Ctrl, Cmd or Alt.
@@ -249,11 +262,34 @@ was last seen less than `retention_days` ago (`RetentionCleanupJob.expired_scope
 
   Added 2026-11-29, in PR 9, under the maintainer's No Known Gaps rule (CLAUDE.md). A probe ran this
   migration's merge on today's schema: see design.md, the repair decision's first amendment.
+- **REQ-71.** On MySQL, RED shall allow at most one unresolved group per application, error hash,
+  environment and group window, as the partial unique index does on PostgreSQL and SQLite, after merging
+  the duplicates a host already holds.
+
+  Added 2026-11-29, with the maintainer's yes, under the No Known Gaps rule (CLAUDE.md). `20260915000001`
+  skips the index on MySQL, which has no partial indexes, so `FindOrIncrementError`'s `RecordNotUnique`
+  retries never fire there. The design is decided before any code.
 
 ### Chaos
 - **REQ-50.** The pre-release chaos tests shall cover a deploy from two release directories, a report
   inside a transaction that rolls back, a report inside a write-prevented block, and a report with the
   connection pool held, on SQLite, PostgreSQL and MySQL, each under Rails 7.2, 8.0 and 8.1.
+
+### Known gaps
+- **REQ-74.** Each line RED logs shall carry the "[RailsErrorDashboard]" prefix once.
+- **REQ-75.** Each guide's Jekyll copy shall carry every section of its docs/ page.
+- **REQ-76.** The REQ-52 test shall prove its claim without depending on when Ruby's garbage collector runs.
+- **REQ-77.** The intermittent sync-app phase E chaos failure seen in PR 5 shall be reproduced and its cause
+  fixed, in RED or in the test.
+- **REQ-78.** RED shall carry none of these known defects: `CreateIssueJob`'s unreachable
+  `rescue ActiveRecord::RecordNotFound`, SimpleCov's `add_filter` deprecation, a spec citing its slug and
+  REQ numbers apart, a stale PROJECT_MAP.md or ROADMAP "Next up", or a spec drifted from its paths.
+
+  Added 2026-11-29, with the maintainer's yes, under the No Known Gaps rule (CLAUDE.md). Found in code at
+  `e6e29742`: `logger.rb:120` adds the prefix, and at least 20 calls in 10 files pass it again;
+  `_guides/notifications.md` lacks `NOTIFICATIONS.md:606`, "Muting Notifications for Specific Errors";
+  `capture_write_guard_spec.rb:103` calls `GC.start`; `Commands::CreateIssue` rescues `RecordNotFound`
+  itself (`create_issue.rb:67`), so `create_issue_job.rb:53` can't run; `spec/spec_helper.rb:7-8`.
 
 ## Spikes (they decide requirements; no product code)
 - **S1, host conditions.** Which mechanism stores a capture through a host rollback, through prevented
@@ -271,3 +307,6 @@ was last seen less than `retention_days` ago (`RetentionCleanupJob.expired_scope
 ## Out of scope
 See `intake.md`: roles, rewriting inline `style` attributes, editing shipped migrations, the MySQL
 unique-index gap, `ErrorHashGenerator.from_attributes`, stars and contributor counts.
+
+Amended 2026-11-29, with the maintainer's yes, under the No Known Gaps rule: editing a shipped migration's
+merge (REQ-70, T37, in PR 9) and the MySQL unique-index gap (REQ-71, T38) are now in scope. The rest stand.

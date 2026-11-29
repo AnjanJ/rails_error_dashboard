@@ -1,71 +1,46 @@
 # Handoff
 
-> Written 2026-11-29 on feat/hardening-migrations (PR 9: T28, T29, T37), after `91ad6c7f`; this note is the
-> branch's last commit. Nothing is pushed. The push, opening the PR, each later push and the merge each need
-> the maintainer's yes.
+> Written 2026-11-29 on feat/hardening-mysql-group-identity (PR 12: T38), from main `16aaff12`; this note is in
+> the branch's first commit, with the spec additions the maintainer approved. Nothing is pushed. The push,
+> opening the PR, each later push and the merge each need the maintainer's yes.
 
 ## In flight
-- **`hardening-1-0-rc2`**: T1-T21 and T28-T37 are done. PRs 1-7, 10 and 11 are squash-merged (#373, #375, #377,
-  #378, #379, #381, #383, #384, #385). PR 9 is this branch, not yet pushed. Left: PR 8 (T22-T27, dashboard and
-  queries), and the known gaps the maintainer places (below). rc.2 is due 2026-12-11.
-- The tracking issue is #374, items 1-7, 10 and 11 ticked. Tick PR 9's item (item 9), adding "(#N)", when it
-  merges (only with a yes). Change only that line, diff the body before saving, and never close it.
+- **`hardening-1-0-rc2`**: T1-T21 and T28-T37 are done. PRs 1-7, 9, 10 and 11 are squash-merged (#373, #375,
+  #377, #378, #379, #381, #383, #384, #385, #386). Left, in the order the maintainer set on 2026-11-29: PR 12
+  (T38, group identity on MySQL, design first), PR 8 (T22-T27 with T39-T40), PR 13 (T41-T45, known gaps), then
+  the rc.2 cut. rc.2 is due 2026-12-11.
+- The tracking issue is #374: items 1-7, 9, 10 and 11 ticked (item 9 reworded to what PR 9 shipped, "(#386)").
+  Item 8 is PR 8. PR 12 and PR 13 have no item yet: adding lines to the issue is an edit that needs a yes.
+  Never close it.
 
-## New core rule (2026-11-29)
+## Core rule
 - **No Known Gaps** (CLAUDE.md, Core Principles; MemPalace wing `rails_error_dashboard`, room `general`): a gap
   or bug found during work is fixed, never left in the codebase or shipped as "known, not changed". In the
   current PR when it's in that PR's area; otherwise a task in the current spec, due before the next release,
   and the maintainer is told. PostgreSQL is about 99% of users: a PostgreSQL-only gap is never an edge case.
 
-## Done this session (2026-11-29)
-- Check-ins with the maintainer, each "yes to all": the repair's `down` does nothing; the round-trip registry
-  and schema.rb's version; a genuinely failed build in T28's test; T29 reads raw SQL and accepts an
-  `algorithm:` value containing `:concurrently`; the repair merges every table that points at an error log,
-  one transaction per group; the repair also builds a missing index; the No Known Gaps rule.
-- `3f96c6e6` T28 (REQ-48): `db/migrate/20261121000002_repair_group_identity_index.rb`. On PostgreSQL, when
-  the index is invalid (and since `140b0fc1`, missing): merge duplicates, then drop (if there is one) and build
-  the index, both concurrently. The merge moves occurrences, comments and occurrence contexts, adds the losers'
-  event-count buckets into the survivor's (`ON CONFLICT`), deletes their cascade patterns, and locks each
-  group's rows in its own transaction. `down` does nothing.
-- `c0fdeed2` T29 (REQ-49): `spec/migrations/concurrent_index_spec.rb`, a Prism scan of migrations after
-  `20261015000002`. Over every migration it flags 17 from before rc.1.
-- `0f8d5e24` ticks for T28-T29 and an earlier handoff; `abe8df70` the rule in CLAUDE.md.
-- `140b0fc1` (REQ-48 amended to "invalid or missing"): a probe showed a build that fails on a lock timeout
-  leaves no index, and a re-run that acted only on an invalid one wrote nothing. The new test injects that
-  failure for real: a second connection takes the table's lock just after the repair's drop.
-- `91ad6c7f` T37 (REQ-70, new): `20260915000001`'s merge does the same as the repair's (buckets one at a time,
-  for SQLite), reversing the earlier yes to leave it alone. TROUBLESHOOTING (both copies) tells a host stuck on
-  the old copy to replace it, and that each failed run of the old copy over-counted the survivor.
-- This commit: T37 ticked; this note.
-- Numbers: full suite at `91ad6c7f`, 7,630 examples, 0 failures, 17 pending (SQLite; `bin/check-schema-parity` agrees). Lefthook's chaos run: 1,742 passed at each code commit. The migration and docs
-  specs (`spec/migrations spec/db/migrations spec/docs`): 641 examples, 0 failures on SQLite, PostgreSQL 16 and
-  MySQL 8.4. Deliberate breaks: T28 23, T29 10, T37 12, all caught.
-- The shipkit reviewer, at `91ad6c7f`: PASS, REQ-48, REQ-49 and REQ-70 MET, nothing beyond the spec but the
-  CLAUDE.md rule, no decision unfollowed.
+## Done (2026-11-29)
+- PR 9 merged as `16aaff12` (#386): the repair migration `20261121000002` (invalid or missing index), the
+  concurrent-index scan, `20260915000001`'s merge fix (REQ-70), and the rule. CI 27 of 27, Upgrade Path
+  included. Branch deleted; the scratch MySQL container and PostgreSQL database removed.
+- This branch's first commit: REQ-71 to REQ-78 and T38 to T45 (spec.md, tasks.md), spec.md's "Out of scope"
+  amended (editing a shipped migration's merge and the MySQL gap are in scope now), and this note.
+- Who assigned an error stays unrecorded: decided 2026-11-28 (REQ-36 amended), not a gap.
 
 ## Next step
-1. Ask the maintainer to push the branch and open PR 9. It adds and changes migrations, so CI's Upgrade Path
-   job runs; T28 is done only when CI's PostgreSQL adapter job passes. When CI is green, they decide on the
-   squash merge; then, with a yes, tick #374's item 9, adding "(#N)". Then the known gaps as they place them,
-   and PR 8 (T22-T27) from the new main: read tasks.md and design.md for its designs first.
-
-## Known gaps waiting for the maintainer's placement (the rule says each gets fixed)
-- MySQL has no group-identity index (`20260915000001`: no partial indexes), so two racing captures can open
-  two groups there. Needs a design choice: a generated column with a unique index, or a functional index.
-- `UpdateErrorStatus` resolving through a status change records no resolver.
-- Baselines read no event-count buckets (REQ-66 only warns), so they undercount after occurrence retention.
-- Who assigned an error is unrecorded (an `assigned_by` column was rejected as a feature on 2026-11-28).
-- The REQ-52 test "stops counting blocks Rails never ran" relies on `GC.start`; the intermittent sync-app E0
-  chaos failure from PR 5 has no root cause yet.
-- `CreateIssueJob`'s unreachable rescue; debug detail lines double the "[RailsErrorDashboard]" prefix;
-  `_guides/notifications.md` lacks "Muting Notifications"; SimpleCov's `add_filter` deprecation;
-  spec/integration/host_conditions_spec.rb cites the slug and REQ numbers apart; PROJECT_MAP.md and ROADMAP
-  "Next up" are stale; the release-1-0-rc1 spec has drifted from its paths.
-- Not code: dependabot #371, #372, #380; four old worktrees and about 30 old local branches.
+1. Bring the maintainer T38's design for REQ-71 as a decision record, before any code. Notes, with facts read
+   at `e6e29742`, are in `tasks/scratch/next/spec_additions.md`:
+   - A: a VIRTUAL generated column (NULL for resolved rows) with a unique index: MySQL 5.7+ and MariaDB 10.2+;
+     key about 1,400 bytes in utf8mb4, under InnoDB's 3,072.
+   - B: a functional unique index: MySQL 8.0.13+ only; MariaDB has none, and `DATABASE_OPTIONS.md:300`
+     covers MariaDB.
+   - Either way: merge the duplicates MySQL hosts hold first, and test `FindOrIncrementError`'s
+     `RecordNotUnique` retries on MySQL.
+   - To verify before deciding: online DDL for the virtual column's index on 8.4; MariaDB behaviour.
 
 ## Open questions
 - The 9 "Host conditions" CI rows: adding them to main's ruleset is a GitHub setting and needs a yes.
-- Release-please's #376 must not be merged; rc.2 is cut with a `Release-As: 1.0.0-rc.2` commit after PR 8. The
+- Release-please's #376 must not be merged; rc.2 is cut with a `Release-As: 1.0.0-rc.2` commit after PR 13. The
   rc.2 notes must say a manual `gem push` needs MFA, that notifications now retry (duplicates; the delivery
   header), that `log_level` defaults to `:error`, that captures inside a host transaction wait for it to end,
   that `occurrence_retention_days` exists and the overdue-retention banner can appear, that `dashboard_actor`
@@ -73,6 +48,7 @@
   if a failed build left it invalid or missing (a host that dropped it gets it back, duplicates merged), and
   that `20260915000001` now merges everything that points at a duplicate.
 - The Upgrade Path job runs only on release PRs and migration PRs (a CI change needs a yes).
+- Not code, untouched: dependabot #371, #372, #380; four old worktrees and about 30 old local branches.
 
 ## Do not forget
 - **No Known Gaps:** never offer "known, not changed"; size a failure window by reproducing it.

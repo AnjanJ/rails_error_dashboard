@@ -8,7 +8,11 @@
 > `docs/guides/CONFIGURATION.md`, `docs/PUBLIC_API.md`), not a dependency, so PR 7 takes the conflicts. The
 > numbers below are the original ones.
 
-Eleven pull requests, in this order:
+> **Extended 2026-11-29, with the maintainer's yes, under the No Known Gaps rule:** after PR 9 (#386), PR 12
+> (T38, group identity on MySQL, design first), then PR 8 (T22-T27 with T39-T40), then PR 13 (T41-T45, known
+> gaps), then the rc.2 cut.
+
+Thirteen pull requests, in this order:
 1. T1-T2: the spikes, research only, with S1 done by 2026-12-04.
 2. T3-T6 and T35: grouping v2.
 3. T7-T8: the grouping window.
@@ -16,7 +20,7 @@ Eleven pull requests, in this order:
 5. T14-T16: notifications.
 6. T17-T19: data lifecycle.
 7. T20-T21: the audit actor.
-8. T22-T27: dashboard and queries.
+8. T22-T27: dashboard and queries. T39-T40 joined them on 2026-11-29, under the No Known Gaps rule.
 9. T28-T29: migrations. T37 joined them on 2026-11-29, under the maintainer's No Known Gaps rule.
 10. T30-T31: host conditions. They wait for S1's amendment, which may change T30's file list.
 11. T33-T34: capture failures, from S2's amendment (2026-11-20). T36 joined them on 2026-11-27, with the
@@ -502,6 +506,69 @@ Each pull request merges before the next branch starts from main. Rules for ever
     - on PostgreSQL, a capture holding a duplicate's row lock is waited for.
   - After: T28, T34
   - Done when: `rspec spec/db/migrations` → 0 failures on SQLite, PostgreSQL and MySQL
+- [ ] **T38** Group identity on MySQL → REQ-71
+  - Files: db/migrate/20261129000001_add_group_identity_index_on_mysql.rb, spec/migrations/group_identity_on_mysql_spec.rb, spec/db/migrations/round_trip_spec.rb, spec/dummy/db/schema.rb
+    The design record, which comes first for the maintainer's yes, may change this list.
+  - Test: spec/migrations/group_identity_on_mysql_spec.rb, on MySQL:
+    - a second unresolved row with one identity is refused, and a resolved one is not;
+    - the duplicates a host already holds are merged first, with what points at them;
+    - `FindOrIncrementError`'s `RecordNotUnique` retry joins the existing group;
+    - on SQLite and PostgreSQL the migration does nothing.
+  - After: T28, T37
+  - Done when: `rspec spec/migrations spec/db/migrations` → 0 failures on SQLite, PostgreSQL and MySQL
+
+## Added to PR 8 under the No Known Gaps rule (2026-11-29)
+- [ ] **T39** A status change to resolved records the resolver → REQ-72
+  - Files: lib/rails_error_dashboard/commands/update_error_status.rb, app/controllers/rails_error_dashboard/errors_controller.rb, spec/commands/update_error_status_spec.rb, spec/requests/audit_actor_spec.rb
+  - Test: spec/requests/audit_actor_spec.rb and spec/commands/update_error_status_spec.rb:
+    - with `dashboard_actor` set, a status change to resolved records its name, verified;
+    - without it, no name is recorded, because the status form asks for none;
+    - the resolution callbacks get that name, never the assignee's.
+  - After: T20
+  - Done when: `rspec spec/requests/audit_actor_spec.rb spec/commands/update_error_status_spec.rb` → 0 failures
+- [ ] **T40** Baselines count event-count buckets → REQ-73
+  - Files: lib/rails_error_dashboard/services/baseline_calculator.rb, spec/services/baseline_calculator_spec.rb, lib/rails_error_dashboard/configuration.rb, spec/lib/rails_error_dashboard/configuration_validation_spec.rb
+  - Test: spec/services/baseline_calculator_spec.rb: a bucket's events count in the hourly, daily and weekly
+    baselines as occurrence rows do; spec/lib/rails_error_dashboard/configuration_validation_spec.rb: with
+    `occurrence_retention_days` under 84 and baseline alerts on, boot no longer warns (REQ-66 amended).
+  - After: T17, T20, T30, T33
+  - Done when: `rspec spec/services/baseline_calculator_spec.rb spec/lib/rails_error_dashboard/configuration_validation_spec.rb` → 0 failures
+
+## Known gaps (PR 13, under the No Known Gaps rule, 2026-11-29)
+- [ ] **T41** One log prefix per line → REQ-74
+  - Files: lib/rails_error_dashboard/logger.rb, spec/lib/rails_error_dashboard/logger_spec.rb
+    Plus every file whose calls pass the prefix again (at least 10, found by the test's scan).
+  - Test: spec/lib/rails_error_dashboard/logger_spec.rb: a message that already starts with the prefix is
+    logged with it once, and a scan of lib/ and app/ finds no call to RED's Logger that passes it.
+  - After: T33, T34
+  - Done when: `rspec spec/lib/rails_error_dashboard/logger_spec.rb` → 0 failures
+- [ ] **T42** Jekyll copies carry every section → REQ-75
+  - Files: _guides/notifications.md, spec/docs/jekyll_copies_spec.rb
+    Plus any other copy the test finds short.
+  - Test: spec/docs/jekyll_copies_spec.rb: every heading of each docs/ page that has a Jekyll copy appears in
+    that copy; it fails on `_guides/notifications.md` today.
+  - After: none
+  - Done when: `rspec spec/docs` → 0 failures
+- [ ] **T43** The REQ-52 test needs no garbage collector timing → REQ-76
+  - Files: spec/services/capture_write_guard_spec.rb
+  - Test: the same file: the example proves the blocks Rails never ran stop being counted without calling
+    `GC.start`, and a break that keeps counting them fails it.
+  - After: T30, T33
+  - Done when: `rspec spec/services/capture_write_guard_spec.rb` → 0 failures, 20 runs in a row
+- [ ] **T44** The sync-app phase E chaos failure → REQ-77
+  - Files: test/pre_release/chaos/phase_e_error_capture.rb
+    Plus whatever the reproduction shows is at fault.
+  - Test: the failure reproduced first (a loop of `bin/pre-release-test full_sync`), then gone over the same
+    number of runs.
+  - After: T31
+  - Done when: `bin/pre-release-test full_sync` passes 10 runs in a row
+- [ ] **T45** No known defects left in code, specs and docs → REQ-78
+  - Files: app/jobs/rails_error_dashboard/create_issue_job.rb, spec/jobs/create_issue_job_spec.rb, spec/spec_helper.rb, spec/integration/host_conditions_spec.rb, PROJECT_MAP.md, ROADMAP.md, .shipkit/specs/release-1-0-rc1/spec.md
+  - Test: spec/jobs/create_issue_job_spec.rb: a deleted error is still discarded once the dead rescue goes; the
+    suite prints no SimpleCov deprecation; spec-check reads host_conditions_spec's citations; PROJECT_MAP.md
+    and ROADMAP match the repository at the commit.
+  - After: T16, T30
+  - Done when: `bundle exec rspec` → 0 failures and no SimpleCov deprecation in its output
 
 ## After the gate
 Release steps, not tasks: each needs the maintainer's yes.
