@@ -95,7 +95,7 @@ RailsErrorDashboard.configure do |config|
   # is still live once they are this many days old. The error's counts and the
   # dashboard's counts stay; who was affected, the request and the context of
   # each deleted occurrence go. nil (the default) keeps them as long as the error.
-  # With baseline alerts on, use 84 or more (baselines read 84 days of occurrences).
+  # Baselines and baseline alerts still count the deleted occurrences' events.
   # config.occurrence_retention_days = 90
 
   # ============================================================================

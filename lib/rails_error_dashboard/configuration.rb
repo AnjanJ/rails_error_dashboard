@@ -698,16 +698,6 @@ module RailsErrorDashboard
                   "(got: #{occurrence_retention_days.inspect})"
       end
 
-      # Baselines count occurrence rows, and read none of the event buckets the
-      # deleted occurrences' events move to, so a shorter history makes the
-      # deleted weeks look quiet: baselines drop and alerts fire more often.
-      baseline_days = Services::BaselineCalculator::DAILY_LOOKBACK.in_days.to_i
-      if enable_baseline_alerts && occurrence_retention_days.is_a?(Integer) && occurrence_retention_days < baseline_days
-        warnings << "occurrence_retention_days is #{occurrence_retention_days}, under the #{baseline_days} days of " \
-                    "history baselines are calculated from, so baselines count the deleted weeks as quiet and " \
-                    "baseline alerts fire more often. Set it to #{baseline_days} or more, or leave it nil."
-      end
-
       # Validate max_backtrace_lines (must be positive)
       if max_backtrace_lines && max_backtrace_lines < 1
         errors << "max_backtrace_lines must be at least 1 (got: #{max_backtrace_lines})"

@@ -169,8 +169,12 @@ was last seen less than `retention_days` ago (`RetentionCleanupJob.expired_scope
   from now, can gain or lose the events of the 15 minutes at its start. Days start on a boundary.
 - **REQ-65.** If `occurrence_retention_days` is set to anything but a whole number of 1 or more, then RED
   shall refuse to boot.
-- **REQ-66.** Where `enable_baseline_alerts` is on and `occurrence_retention_days` is under 84, RED shall
-  warn at boot that baselines count the deleted weeks as quiet.
+- **REQ-66.** Where `enable_baseline_alerts` is on, RED shall boot without a warning about
+  `occurrence_retention_days`, because baselines count the deleted occurrences' events (REQ-73).
+
+  Amended 2026-11-30, in T40, as REQ-73's note said it would be. It read: "Where `enable_baseline_alerts` is
+  on and `occurrence_retention_days` is under 84, RED shall warn at boot that baselines count the deleted
+  weeks as quiet."
 
   REQ-64 to REQ-66 were added 2026-11-28, before T17, with the maintainer's yes. Occurrence rows are the
   per-event timestamps of the dashboard's window counts (`Queries::EventVolume`) and of the baselines

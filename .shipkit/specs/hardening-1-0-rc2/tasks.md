@@ -622,16 +622,20 @@ Each pull request merges before the next branch starts from main. Rules for ever
       never the assignee's (spec/commands/snooze_error_spec.rb too).
   - After: T20, T46
   - Done when: `rspec spec/requests/audit_actor_spec.rb spec/commands/update_error_status_spec.rb spec/commands/snooze_error_spec.rb` → 0 failures
-- [ ] **T40** Baselines count event-count buckets → REQ-73
-  - Files: lib/rails_error_dashboard/services/baseline_calculator.rb, spec/services/baseline_calculator_spec.rb, lib/rails_error_dashboard/configuration.rb, spec/lib/rails_error_dashboard/configuration_validation_spec.rb, lib/rails_error_dashboard/queries/baseline_stats.rb, spec/queries/baseline_stats_spec.rb
+- [x] **T40** Baselines count event-count buckets → REQ-73
+  - Files: lib/rails_error_dashboard/services/baseline_calculator.rb, spec/services/baseline_calculator_spec.rb, lib/rails_error_dashboard/configuration.rb, spec/lib/rails_error_dashboard/configuration_validation_spec.rb, lib/rails_error_dashboard/queries/baseline_stats.rb, spec/queries/baseline_stats_spec.rb, docs/guides/CONFIGURATION.md, _guides/configuration.md, lib/generators/rails_error_dashboard/install/templates/initializer.rb
     Amended 2026-11-29, in T40: the anomaly check's current counts, which must count in the baselines' units
     (design.md, REQ-73).
+    Amended 2026-11-30, in T40: the configuration guide, its Jekyll copy and the installer template, which
+    told readers to keep `occurrence_retention_days` at 84 or more and that boot warns below it; REQ-66's
+    text.
   - Test: spec/services/baseline_calculator_spec.rb: a bucket's events count in the hourly, daily and weekly
     baselines as occurrence rows do; spec/lib/rails_error_dashboard/configuration_validation_spec.rb: with
     `occurrence_retention_days` under 84 and baseline alerts on, boot no longer warns (REQ-66 amended);
     spec/queries/baseline_stats_spec.rb: the current hour, day and week count a bucket's events too, in both
     `current_counts` and `current_counts_by_pair`, and `current_counts` makes two queries.
-  - After: T17, T20, T30, T33
+  - After: T17, T20, T30, T33, T34
+    T34 is a file overlap only (the guide, its copy and the template).
   - Done when: `rspec spec/services/baseline_calculator_spec.rb spec/lib/rails_error_dashboard/configuration_validation_spec.rb spec/queries/baseline_stats_spec.rb` → 0 failures
 - [ ] **T50** Ruby's and gems' frames are known by where they are → REQ-82
   - Files: lib/rails_error_dashboard/services/backtrace_parser.rb, lib/rails_error_dashboard/services/issue_body_formatter.rb, lib/rails_error_dashboard/services/error_normalizer.rb, spec/services/backtrace_parser_spec.rb, spec/services/issue_body_formatter_spec.rb, spec/services/error_normalizer_spec.rb

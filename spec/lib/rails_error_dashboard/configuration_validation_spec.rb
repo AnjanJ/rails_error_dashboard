@@ -1373,41 +1373,17 @@ RSpec.describe RailsErrorDashboard::Configuration, "#validate!" do
       end
     end
 
-    describe "with baseline alerts" do
-      let(:warnings) { [] }
+    # Baselines count the events of deleted occurrences (REQ-73), so a short
+    # retention no longer makes the deleted weeks look quiet.
+    it "doesn't warn about a short retention with baseline alerts on (hardening-1-0-rc2/REQ-66)" do
+      warnings = []
+      allow(Rails.logger).to receive(:warn) { |message| warnings << message }
+      config.enable_baseline_alerts = true
+      config.occurrence_retention_days = 7
 
-      before { allow(Rails.logger).to receive(:warn) { |message| warnings << message } }
+      config.validate!
 
-      it "warns under 84 days, the baselines' history (hardening-1-0-rc2/REQ-66)" do
-        config.enable_baseline_alerts = true
-        config.occurrence_retention_days = 83
-
-        config.validate!
-
-        expect(warnings.grep(/occurrence_retention_days is 83.*baselines count the deleted weeks as quiet/)).not_to be_empty
-      end
-
-      it "doesn't warn at 84 days (hardening-1-0-rc2/REQ-66)" do
-        config.enable_baseline_alerts = true
-        config.occurrence_retention_days = 84
-
-        config.validate!
-
-        expect(warnings.grep(/occurrence_retention_days/)).to be_empty
-      end
-
-      it "doesn't warn with baseline alerts off (hardening-1-0-rc2/REQ-66)" do
-        config.enable_baseline_alerts = false
-        config.occurrence_retention_days = 7
-
-        config.validate!
-
-        expect(warnings.grep(/occurrence_retention_days/)).to be_empty
-      end
-
-      it "uses the baselines' own history length (hardening-1-0-rc2/REQ-66)" do
-        expect(RailsErrorDashboard::Services::BaselineCalculator::DAILY_LOOKBACK).to eq(84.days)
-      end
+      expect(warnings.grep(/occurrence_retention_days/)).to be_empty
     end
   end
 

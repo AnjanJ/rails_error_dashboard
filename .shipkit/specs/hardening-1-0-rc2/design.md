@@ -1049,7 +1049,9 @@ plain line names the open error, and the answer is still 200.
   anomaly check's current counts (`BaselineStats#current_counts` and `.current_counts_by_pair`) add them
   too, or a baseline would be compared with a count in other units. `current_counts` becomes one
   conditional-sum query per table, two in all where it was three; it runs on the capture path when baseline
-  alerts are on. REQ-66's boot warning goes.
+  alerts are on. `current_counts_by_pair` takes both sources in one UNION ALL, so its 500-pair bound ranks a
+  pair on its whole count (amended 2026-11-30, in T40: two lists limited apart could miss a busy pair).
+  REQ-66's boot warning goes.
 - **REQ-83** (added 2026-11-29, with the maintainer's yes): the maintainer picks the versions in T51, the
   docs name them, and `spec/migrations` and `spec/db/migrations` run on the oldest MySQL and MariaDB in
   Docker. A MariaDB job in CI needs its own yes.

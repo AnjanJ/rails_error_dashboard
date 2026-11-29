@@ -60,6 +60,74 @@ RSpec.describe RailsErrorDashboard::Queries::BaselineStats do
     end
   end
 
+  # hardening-1-0-rc2/REQ-73: the anomaly check counts the current hour, day
+  # and week in the baselines' units, event-count buckets included.
+  describe "event-count buckets in the current counts" do
+    let(:stats) { described_class.new(error_type, platform) }
+    let(:log) { create(:error_log, error_type: error_type, platform: platform) }
+
+    def bucket(error_log, at, count)
+      RailsErrorDashboard::EventCount.create!(error_log_id: error_log.id, bucket_at: RailsErrorDashboard::EventCount.bucket_for(at), count: count)
+    end
+
+    # A Wednesday at 10:20, so this hour, today and this week start apart.
+    before { travel_to(Time.current.beginning_of_week + 2.days + 10.hours + 20.minutes) }
+
+    it "counts a bucket's events in the hour, the day and the week it falls in" do
+      create(:error_occurrence, error_log: log, occurred_at: Time.current)
+      bucket(log, Time.current, 5)
+      bucket(log, Time.current.beginning_of_day + 1.hour, 7)
+      bucket(log, Time.current.beginning_of_week + 1.hour, 11)
+      bucket(log, Time.current.beginning_of_week - 1.hour, 13)
+
+      expect(stats.current_counts).to eq(hourly: 6, daily: 13, weekly: 24)
+    end
+
+    it "counts only the application's buckets when given one" do
+      other = create(:error_log, application: create(:application), error_type: error_type, platform: platform)
+      bucket(log, Time.current, 5)
+      bucket(other, Time.current, 100)
+
+      expect(stats.current_counts(application_id: log.application_id)).to eq(hourly: 5, daily: 5, weekly: 5)
+    end
+
+    it "ranks the busiest pairs on occurrence rows and buckets together" do
+      stub_const("#{described_class}::MAX_ANOMALY_PAIRS", 1)
+      rows_only = create(:error_log, error_type: "RowsOnlyError", platform: platform)
+      3.times { create(:error_occurrence, error_log: rows_only, occurred_at: Time.current) }
+      bucket(log, Time.current, 10)
+
+      expect(described_class.send(:current_counts_by_pair).keys).to eq([ [ error_type, platform ] ])
+    end
+
+    it "counts the current hour, day and week in two queries" do
+      bucket(log, Time.current, 5)
+      statements = []
+      collect = ->(*, payload) { statements << payload[:sql] unless payload[:name] == "SCHEMA" }
+
+      ActiveSupport::Notifications.subscribed(collect, "sql.active_record") { stats.current_counts }
+
+      expect(statements.size).to eq(2)
+    end
+
+    it "ranks and counts a pair whose events are all in buckets" do
+      bucket(log, Time.current, 9)
+
+      expect(described_class.send(:current_counts_by_pair)).to eq([ error_type, platform ] => { weekly: 9, daily: 9, hourly: 9 })
+    end
+
+    it "adds a pair's buckets to its occurrence rows, for one application" do
+      other = create(:error_log, application: create(:application), error_type: error_type, platform: platform)
+      2.times { create(:error_occurrence, error_log: log, occurred_at: Time.current) }
+      bucket(log, Time.current.beginning_of_day + 1.hour, 3)
+      bucket(log, Time.current.beginning_of_week + 1.hour, 4)
+      bucket(other, Time.current, 100)
+
+      expect(described_class.send(:current_counts_by_pair, application_id: log.application_id))
+        .to eq([ error_type, platform ] => { weekly: 9, daily: 5, hourly: 2 })
+    end
+  end
+
   describe "#current_counts and #check_current_anomaly" do
     let(:stats) { described_class.new(error_type, platform) }
 
