@@ -79,6 +79,10 @@ VENDORED_SCRIPTS = {
     "chartjs-adapter-date-fns.bundle.min.js",
   %r{cdn\.jsdelivr\.net/npm/chartkick@[\d.]+/dist/chartkick\.min\.js} =>
     "chartkick.min.js",
+  # csp_compatibility_spec checks the source viewer's highlighting and line
+  # numbers under a host policy.
+  %r{cdn\.jsdelivr\.net/npm/@highlightjs/cdn-assets@[\d.]+/highlight\.min\.js} =>
+    "highlight.min.js",
   # The live-updates client (only on the error index, only with
   # enable_live_updates on). It loads under an integrity hash, so this copy
   # must be byte-identical to what the layout pins; a helper spec checks that.

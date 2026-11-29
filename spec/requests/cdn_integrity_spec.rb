@@ -41,7 +41,7 @@ RSpec.describe "CDN files in the dashboard layout", type: :request do
   it "loads every jsDelivr file from an npm package at an exact version" do
     urls = jsdelivr_tags.map(&:last)
 
-    expect(urls.size).to eq(10)
+    expect(urls.size).to eq(9)
     expect(urls).to all(match(%r{\Ahttps://cdn\.jsdelivr\.net/npm/(@[\w.-]+/)?[\w.-]+@\d+\.\d+\.\d+/\S+\z}))
   end
 
@@ -57,7 +57,7 @@ RSpec.describe "CDN files in the dashboard layout", type: :request do
   it "loads every off-site script and stylesheet with integrity and crossorigin, Google Fonts aside" do
     pinned = off_site_tags.reject { |_tag, url| url.start_with?("https://fonts.googleapis.com/") }
 
-    expect(pinned.size).to eq(10)
+    expect(pinned.size).to eq(9)
     pinned.each do |tag, url|
       expect(tag["integrity"]).to start_with("sha384-"), "no integrity hash on #{url}"
       expect(tag["crossorigin"]).to eq("anonymous"), "no crossorigin=anonymous on #{url}"

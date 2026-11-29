@@ -109,9 +109,8 @@
     <!-- Syntax Highlighting for Source Code Viewer -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@catppuccin/highlightjs@1.0.0/css/catppuccin-mocha.css" integrity="sha384-Xu6pEXiRFt43HcfJwJUxq2fXaNv5RtzkfcYLhHNyGj2AZHdnyAYT6MNOXcECIsDQ" crossorigin="anonymous">
     <script src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.9.0/highlight.min.js" integrity="sha384-F/bZzf7p3Joyp5psL90p/p89AZJsndkSoGwRpXcZhleCWhd8SnRuoYo4d0yirjJp" crossorigin="anonymous"></script>
-    <script src="https://cdn.jsdelivr.net/npm/highlightjs-line-numbers.js@2.8.0/dist/highlightjs-line-numbers.min.js" integrity="sha384-+ch8x/dgaV//v6Sa8m4v5+7KScnpCuxHqilN8njQ013CEKg3Fbd8Q3oN9tfpouLh" crossorigin="anonymous"></script>
 
-    <style>
+    <style<%= " nonce=\"#{red_csp_nonce}\"".html_safe if red_csp_nonce %>>
 /* ============================================
    RED Design Tokens
    ============================================ */
@@ -1544,32 +1543,77 @@ tr[data-red-row-href]:hover .sev-bar { opacity: 1 !important; }
 
     codeBlocks.forEach(function(block) {
       try { hljs.highlightElement(block); } catch (e) { /* skip */ }
+      try { numberLines(block); } catch (e) { /* the code stays, unnumbered */ }
     });
+  }
 
-    if (typeof hljs.lineNumbersBlock === 'function') {
-      // The gutter shows the file's own line numbers: the excerpt starts at
-      // data-start-line, not at 1.
-      codeBlocks.forEach(function(block) {
-        hljs.lineNumbersBlock(block, { startFrom: parseInt(block.dataset.startLine) || 1 });
+  // One table row per line: the file's own line number (the excerpt starts at
+  // data-start-line), then the line's code, the error line marked. A token
+  // highlight.js colors across a line break (a heredoc, a block comment) is
+  // one span, so each row reopens the spans the break fell inside. RED does
+  // this itself: the plugin that did it added a style element no nonce
+  // reaches, and a host policy with a nonce on style-src refused it, line
+  // numbers and all.
+  function numberLines(block) {
+    var first = parseInt(block.dataset.startLine, 10) || 1;
+    var errorLine = parseInt(block.dataset.errorLine, 10);
+    var rows = [];
+    var row = document.createDocumentFragment();
+    var open = [];   // this row's copies of the spans the walk is inside, outermost first
+    var cursor = row;
+
+    function breakLine() {
+      rows.push(row);
+      row = document.createDocumentFragment();
+      cursor = row;
+      open = open.map(function(span) {
+        var copy = span.cloneNode(false);
+        cursor.appendChild(copy);
+        cursor = copy;
+        return copy;
       });
-    } else if (typeof hljs.initLineNumbersOnLoad === 'function') {
-      hljs.initLineNumbersOnLoad();
     }
 
-    setTimeout(function() {
-      codeBlocks.forEach(function(codeBlock) {
-        var errorLine = parseInt(codeBlock.dataset.errorLine);
-        var startLine = parseInt(codeBlock.dataset.startLine) || 1;
-        if (errorLine && !isNaN(errorLine)) {
-          var table = codeBlock.querySelector('table.hljs-ln');
-          if (table) {
-            table.querySelectorAll('tr').forEach(function(row, index) {
-              if ((startLine + index) === errorLine) { row.classList.add('error-line'); }
-            });
-          }
-        }
-      });
-    }, 300);
+    function walk(node) {
+      if (node.nodeType === Node.TEXT_NODE) {
+        node.nodeValue.split('\n').forEach(function(part, i) {
+          if (i > 0) breakLine();
+          if (part) cursor.appendChild(document.createTextNode(part));
+        });
+      } else if (node.nodeType === Node.ELEMENT_NODE) {
+        var copy = node.cloneNode(false);
+        cursor.appendChild(copy);
+        open.push(copy);
+        cursor = copy;
+        Array.prototype.forEach.call(node.childNodes, walk);
+        open.pop();
+        cursor = open.length ? open[open.length - 1] : row;
+      }
+    }
+
+    Array.prototype.forEach.call(block.childNodes, walk);
+    rows.push(row);
+
+    var table = document.createElement('table');
+    table.className = 'hljs-ln';
+    var body = document.createElement('tbody');
+    rows.forEach(function(content, i) {
+      var number = first + i;
+      var tr = document.createElement('tr');
+      if (number === errorLine) tr.className = 'error-line';
+      var gutter = document.createElement('td');
+      gutter.className = 'hljs-ln-line hljs-ln-numbers';
+      gutter.textContent = number;
+      var code = document.createElement('td');
+      code.className = 'hljs-ln-line hljs-ln-code';
+      code.appendChild(content.childNodes.length ? content : document.createTextNode(' '));
+      tr.appendChild(gutter);
+      tr.appendChild(code);
+      body.appendChild(tr);
+    });
+    table.appendChild(body);
+    block.textContent = '';
+    block.appendChild(table);
   }
 
   if (document.readyState === 'loading') {

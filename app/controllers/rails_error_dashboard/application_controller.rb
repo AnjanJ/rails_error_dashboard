@@ -34,6 +34,16 @@ module RailsErrorDashboard
 
     protect_from_forgery with: :exception
 
+    # The dashboard's views carry hundreds of inline style attributes. Under a
+    # host policy, this request's copy of it allows them, and only them:
+    # style-src-attr covers attributes, not <style> elements or scripts, and
+    # pages outside the dashboard keep the host's policy as it is. With no host
+    # policy, nothing is added: Rails' block would otherwise start one from
+    # nothing (current_content_security_policy).
+    content_security_policy(if: -> { request.content_security_policy }) do |policy|
+      policy.style_src_attr :unsafe_inline
+    end
+
     # Render pagination in the dashboard's own locale, not the host app's.
     #
     # Pagy stores its locale in Thread.current[:pagy_locale] and never resets it

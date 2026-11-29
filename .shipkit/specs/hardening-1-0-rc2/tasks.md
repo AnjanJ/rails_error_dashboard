@@ -319,12 +319,15 @@ Each pull request merges before the next branch starts from main. Rules for ever
   - After: T18, T21
     T21 is a file overlap only (`config/locales/`).
   - Done when: `rspec spec/system/keyboard_shortcuts_spec.rb` → 0 failures
-- [ ] **T23** A nonce on `<style>`, and a dashboard-only policy for style attributes → REQ-42, REQ-43
-  - Files: app/views/layouts/rails_error_dashboard.html.erb, app/controllers/rails_error_dashboard/application_controller.rb, docs/SOURCE_CODE_INTEGRATION.md, spec/requests/csp_compatibility_spec.rb, app/views/rails_error_dashboard/errors/overview.html.erb, _features/source-code-integration.md, spec/system/csp_compatibility_spec.rb, spec/support/capybara.rb, spec/support/vendor/highlightjs-line-numbers.min.js, spec/support/vendor/README.md, CLAUDE.md
+- [x] **T23** A nonce on `<style>`, and a dashboard-only policy for style attributes → REQ-42, REQ-43
+  - Files: app/views/layouts/rails_error_dashboard.html.erb, app/controllers/rails_error_dashboard/application_controller.rb, docs/SOURCE_CODE_INTEGRATION.md, spec/requests/csp_compatibility_spec.rb, app/views/rails_error_dashboard/errors/overview.html.erb, _features/source-code-integration.md, spec/system/csp_compatibility_spec.rb, spec/support/capybara.rb, spec/support/vendor/highlightjs-line-numbers.min.js, spec/support/vendor/README.md, CLAUDE.md, spec/support/host_csp.rb, spec/dummy/config/routes.rb, spec/dummy/config/source_viewer_fixture.rb, spec/requests/cdn_integrity_spec.rb
     Amended 2026-11-29, with the maintainer's yes (design.md, the content security policy decision's
     amendment): every `<style>`; the line-numbers plugin goes (its script tag, its vendored copy and its
     README row, CLAUDE.md's CDN list) and RED numbers the lines; the guide's Jekyll copy; a browser test, for
     which `capybara.rb` serves the vendored highlight.js.
+    Amended 2026-11-30, in T23: `host_csp.rb` gives the dummy app a host policy for an example; the dummy app
+    gains a page of its own (`routes.rb`) and a source file for the viewer; `cdn_integrity_spec.rb` counts 9
+    CDN files, not 10.
   - Test: spec/requests/csp_compatibility_spec.rb:
     - with a host policy and a nonce generator, `<style>` carries the nonce and the header has
       `style-src-attr 'unsafe-inline'`;
