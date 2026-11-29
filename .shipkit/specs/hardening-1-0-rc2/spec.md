@@ -244,8 +244,11 @@ was last seen less than `retention_days` ago (`RetentionCleanupJob.expired_scope
   and a symbol pressed with Ctrl but not Alt.
 
   Amended 2026-11-29, before T22, with the maintainer's yes. It said "a key pressed with Ctrl, Cmd or Alt".
-  The error page's `[` and `]` are shortcuts too, and German, French, Spanish, Italian and Nordic layouts type
-  them with AltGr (Ctrl+Alt on Windows) or Option (Alt on macOS): a symbol with Alt is typing, not a command.
+  Some layouts type a shortcut's symbol with AltGr (Ctrl+Alt on Windows) or Option (Alt on macOS): Brazil's
+  ABNT2 types `/` and `?` with AltGr on keyboards without its extra key. A symbol with Alt is typing, not a
+  command. Corrected the same day, with the maintainer's yes: this note first gave the error page's `[` and
+  `]` as the reason, but that handler had been dead since the v0.6.0 redesign removed the section bar it
+  served (`9f0e9a94`); T22 deletes it.
 - **REQ-41.** The keyboard shortcuts shall ignore keys typed into a `<select>`.
 - **REQ-42.** Where the host's request has a CSP nonce, every `<style>` element on a dashboard page,
   including those its scripts add, shall carry it.

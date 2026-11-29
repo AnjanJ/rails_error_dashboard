@@ -1071,12 +1071,13 @@ plain line names the open error, and the answer is still 200.
 - **REQ-27, REQ-28:** `BatchDeleteErrors` calls `RetentionCleanupJob.delete_with_dependents(ErrorLog.where(id: ids))`,
   then `AnalyticsCacheManager.clear`, then dispatches `on_errors_batch_deleted` with the ids it plucked.
 - **REQ-40, REQ-41** (amended 2026-11-29, before T22, with the maintainer's yes): one check in the layout,
-  `window.redShortcutIgnored(e)`, used by the three shortcut handlers: the layout's, the sidebar's `S`, and the
-  error page's `[` and `]` (`errors/_show_scripts.html.erb`). It ignores a key typed into an input, a
-  textarea, a `<select>` or editable content; a key pressed with Cmd; a letter pressed with Ctrl or Alt; and a
-  symbol pressed with Ctrl but not Alt. It was one handler returning early on any of Ctrl, Cmd and Alt, which
-  would have broken `[` and `]` on the layouts that type them with AltGr (Ctrl+Alt on Windows) or Option (Alt
-  on macOS).
+  `window.redShortcutIgnored(e)`, used by its two shortcut handlers, the main one and the sidebar's `S`. It
+  ignores a key typed into an input, a textarea, a `<select>` or editable content; a key pressed with Cmd; a
+  letter pressed with Ctrl or Alt; and a symbol pressed with Ctrl but not Alt, because some layouts type a
+  symbol with AltGr (Ctrl+Alt on Windows) or Option (Alt on macOS), as ABNT2 types `/` and `?`. It was one
+  handler returning early on any of Ctrl, Cmd and Alt. The error page's `[` and `]` handler, which this entry
+  first named as a third, had been dead since v0.6.0 (`9f0e9a94` removed the section bar it served): T22
+  deletes it, with the bar's CSS and its 13 `red.ui_js.sections` labels in every locale.
 - **REQ-45:** `FilterOptions` follows `dashboard_stats.rb:27`:
   - `Rails.cache.fetch(["filter_options", app_id || "all", AnalyticsCacheManager.generation].join("/"), expires_in: 5.minutes)`;
   - the dashboard's write commands already bump the generation;

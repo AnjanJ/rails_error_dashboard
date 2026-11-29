@@ -1921,20 +1921,6 @@ zh-CN:
         streaming: 正在流式输出...
         streaming_unsupported: 此浏览器不支持流式输出。
         request_failed: 请求失败。
-      sections:
-        error: 错误
-        request: 请求
-        deprecations: Deprecations
-        n_plus_one: N+1
-        cache: Cache
-        breadcrumbs: Breadcrumbs
-        similar: 相似
-        co_occurring: 同时出现
-        timeline: 时间线
-        issue: 工单
-        discussion: 讨论
-        cascades: 级联
-        patterns: 模式
       charts:
         axis_date: 日期
         axis_hour: 小时

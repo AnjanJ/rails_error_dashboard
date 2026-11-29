@@ -2243,20 +2243,6 @@ ru:
         streaming: Потоковая передача...
         streaming_unsupported: Этот браузер не поддерживает потоковую передачу.
         request_failed: Запрос не выполнен.
-      sections:
-        error: Ошибка
-        request: Запрос
-        deprecations: Устаревшее
-        n_plus_one: N+1
-        cache: Кэш
-        breadcrumbs: Breadcrumbs
-        similar: Похожие
-        co_occurring: Сопутствующие
-        timeline: Хронология
-        issue: Задача
-        discussion: Обсуждение
-        cascades: Каскады
-        patterns: Паттерны
       charts:
         axis_date: Дата
         axis_hour: Час

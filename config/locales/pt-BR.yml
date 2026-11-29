@@ -2198,20 +2198,6 @@ pt-BR:
         streaming: Transmitindo…
         streaming_unsupported: Este navegador não oferece suporte à transmissão.
         request_failed: A requisição falhou.
-      sections:
-        error: Erro
-        request: Requisição
-        deprecations: Deprecations
-        n_plus_one: N+1
-        cache: Cache
-        breadcrumbs: Breadcrumbs
-        similar: Semelhantes
-        co_occurring: Concomitantes
-        timeline: Linha do tempo
-        issue: Issue
-        discussion: Discussão
-        cascades: Cascatas
-        patterns: Padrões
       charts:
         axis_date: Data
         axis_hour: Hora

@@ -2241,20 +2241,6 @@ uk:
         streaming: Потокова передача...
         streaming_unsupported: Цей браузер не підтримує потокову передачу.
         request_failed: Запит не виконано.
-      sections:
-        error: Помилка
-        request: Запит
-        deprecations: Deprecations
-        n_plus_one: N+1
-        cache: Cache
-        breadcrumbs: Breadcrumbs
-        similar: Схожі
-        co_occurring: Супутні
-        timeline: Хронологія
-        issue: Задача
-        discussion: Обговорення
-        cascades: Каскади
-        patterns: Шаблони
       charts:
         axis_date: Дата
         axis_hour: Година

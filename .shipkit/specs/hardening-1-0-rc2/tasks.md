@@ -301,19 +301,23 @@ Each pull request merges before the next branch starts from main. Rules for ever
   - Done when: `rspec spec/requests` → 0 failures; the i18n check passes on every locale
 
 ## Dashboard and queries
-- [ ] **T22** Shortcuts ignore modifier keys and `<select>` → REQ-40, REQ-41
-  - Files: app/views/layouts/rails_error_dashboard.html.erb, spec/system/keyboard_shortcuts_spec.rb, app/views/rails_error_dashboard/errors/_show_scripts.html.erb
-    Amended 2026-11-29, with the maintainer's yes: the sidebar's `S` and the error page's `[` and `]` handlers,
-    and REQ-40's rule for symbols (design.md, REQ-40 and REQ-41 in the smaller changes).
+- [x] **T22** Shortcuts ignore modifier keys and `<select>` → REQ-40, REQ-41
+  - Files: app/views/layouts/rails_error_dashboard.html.erb, spec/system/keyboard_shortcuts_spec.rb, app/views/rails_error_dashboard/errors/_show_scripts.html.erb, config/locales/, spec/requests/ui_js_i18n_spec.rb, spec/requests/detail_partials_i18n_b_spec.rb
+    Amended 2026-11-29, with the maintainer's yes: the sidebar's `S` handler and REQ-40's rule for symbols
+    (design.md, REQ-40 and REQ-41 in the smaller changes). Corrected the same day, with the maintainer's yes:
+    the error page's `[` and `]` handler had been dead since v0.6.0, so T22 deletes it, with the section bar's
+    CSS, its 13 labels in every locale, the spec that checked those labels render, and a spec comment that
+    leaned on the script.
   - Test: spec/system/keyboard_shortcuts_spec.rb:
     - Ctrl+A, Meta+A and Alt+A stay on the page;
     - `a` in a focused `<select>` stays;
     - a plain `a` goes to Analytics;
     - Ctrl+S, Meta+S and Alt+S leave the sidebar as it was, and so does `s` in a `<select>`; Ctrl+/ leaves
       focus where it was;
-    - on the error page, Meta+[ and Ctrl+[ leave the section as it was, and so does `[` in a `<select>`;
-      Ctrl+Alt+[ (AltGr on Windows) and Alt+[ (Option on macOS) move it.
-  - After: T18
+    - `/` and `?` typed with Ctrl+Alt (AltGr on Windows) or Alt (Option on macOS) focus the search and open
+      the shortcuts list.
+  - After: T18, T21
+    T21 is a file overlap only (`config/locales/`).
   - Done when: `rspec spec/system/keyboard_shortcuts_spec.rb` → 0 failures
 - [ ] **T23** A nonce on `<style>`, and a dashboard-only policy for style attributes → REQ-42, REQ-43
   - Files: app/views/layouts/rails_error_dashboard.html.erb, app/controllers/rails_error_dashboard/application_controller.rb, docs/SOURCE_CODE_INTEGRATION.md, spec/requests/csp_compatibility_spec.rb, app/views/rails_error_dashboard/errors/overview.html.erb, _features/source-code-integration.md, spec/system/csp_compatibility_spec.rb, spec/support/capybara.rb, spec/support/vendor/highlightjs-line-numbers.min.js, spec/support/vendor/README.md, CLAUDE.md
@@ -569,7 +573,8 @@ Each pull request merges before the next branch starts from main. Rules for ever
     - an issue reopened on the forge leaves the resolved error as it is, logs one line naming the open
       error and no database message, and answers 200 (spec/controllers/webhooks_controller_spec.rb);
     - without an open twin, both commands and the webhook reopen as before.
-  - After: T21, T38
+  - After: T21, T38, T22
+    T22 is a file overlap only (`config/locales/`, its 13 deleted labels): T46 landed first, in PR 12.
   - Done when: `rspec spec/commands/assign_error_spec.rb spec/commands/update_error_status_spec.rb spec/requests/open_duplicate_refusal_spec.rb` → 0 failures on SQLite, PostgreSQL and MySQL
 - [x] **T47** New index migrations build online on MySQL too → REQ-49
   - Files: spec/migrations/concurrent_index_spec.rb
