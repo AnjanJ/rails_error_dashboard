@@ -359,8 +359,10 @@ Each pull request merges before the next branch starts from main. Rules for ever
     - a cache store that raises falls back to the query.
   - After: none
   - Done when: `rspec spec/queries` → 0 failures
-- [ ] **T26** Local-variable capture skips frames by location → REQ-46
-  - Files: lib/rails_error_dashboard/services/local_variable_capturer.rb, spec/services/local_variable_capturer_spec.rb
+- [x] **T26** Local-variable capture skips frames by location → REQ-46
+  - Files: lib/rails_error_dashboard/services/local_variable_capturer.rb, spec/services/local_variable_capturer_spec.rb, spec/dummy/app/ruby/local_capture_fixture.rb
+    Amended 2026-11-30, in T26: a dummy-app file under `app/ruby/` for the end-to-end example, and the design
+    entry's amendment (RED's own code by its directories).
   - Test: spec/services/local_variable_capturer_spec.rb:
     - `Rails.root/app/ruby/x.rb` and a root path containing `rails_error_dashboard` are captured;
     - a gem path, `Rails.root/vendor/`, RED's `Engine.root` and a path outside the root are skipped.

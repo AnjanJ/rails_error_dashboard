@@ -99,9 +99,10 @@ RSpec.describe RailsErrorDashboard::Services::LocalVariableCapturer do
     end
     after { RailsErrorDashboard.reset_configuration! }
 
-    # eval with an app-looking path so the capturer does not skip the frame as gem/spec code
+    # eval under a path in Rails.root, so the capturer takes the frame as the
+    # app's: a frame in this spec file is outside the dummy app (REQ-46)
     def raise_in_app(code)
-      eval(code, TOPLEVEL_BINDING, "/app/services/snapshot_probe.rb", 1) # rubocop:disable Security/Eval
+      eval(code, TOPLEVEL_BINDING, Rails.root.join("app/services/snapshot_probe.rb").to_s, 1) # rubocop:disable Security/Eval
     end
 
     it "keeps the hash values from the moment of the raise, not after an ensure block mutated them" do
@@ -143,8 +144,8 @@ RSpec.describe RailsErrorDashboard::Services::LocalVariableCapturer do
     end
 
     it "snapshots instance variables the same way" do
-      # The class must live at an app-looking path too: the raise happens
-      # inside #run, and a frame in this spec file is skipped as gem code.
+      # The class must live under Rails.root too: the raise happens inside
+      # #run, and a frame in this spec file is outside the dummy app.
       exception = raise_in_app(<<~RUBY)
         snapshot_probe_service = Class.new do
           def run
@@ -585,6 +586,99 @@ RSpec.describe RailsErrorDashboard::Services::LocalVariableCapturer do
     end
   end
 
+  # hardening-1-0-rc2/REQ-46: a frame is skipped for where it is, not for
+  # "/ruby/" or "rails_error_dashboard" in its path. RED's own repository holds
+  # the dummy app, so its Rails.root contains "rails_error_dashboard".
+  describe "which frames it captures (hardening-1-0-rc2/REQ-46)" do
+    def skipped?(path)
+      described_class.send(:skip_path?, path)
+    end
+
+    def app_path(relative)
+      Rails.root.join(relative).to_s
+    end
+
+    # The prefixes are built once per Rails.root; a stub needs a fresh build.
+    around do |example|
+      described_class.instance_variable_set(:@path_prefixes, nil)
+      example.run
+    ensure
+      described_class.instance_variable_set(:@path_prefixes, nil)
+    end
+
+    it "captures a raise in the app's own file under app/ruby/, in a root whose path contains rails_error_dashboard" do
+      config = RailsErrorDashboard.configuration
+      saved = config.enable_local_variables
+      config.enable_local_variables = true
+      described_class.enable!
+      expect(Rails.root.to_s).to include("rails_error_dashboard")
+
+      exception = begin
+        LocalCaptureFixture.fail_with(21)
+      rescue ArgumentError => e
+        e
+      end
+
+      expect(exception.backtrace_locations.first.path).to eq(app_path("app/ruby/local_capture_fixture.rb"))
+      expect(described_class.extract(exception)).to include(order_id: 21, total: 42)
+    ensure
+      config.enable_local_variables = saved
+    end
+
+    it "captures the app's paths whatever they contain" do
+      expect(skipped?(app_path("app/ruby/x.rb"))).to be(false)
+      expect(skipped?(app_path("lib/rails_error_dashboard_helpers/x.rb"))).to be(false)
+    end
+
+    it "skips a path outside Rails.root" do
+      expect(skipped?("/srv/elsewhere/app/models/order.rb")).to be(true)
+    end
+
+    it "skips Rails.root/vendor/" do
+      expect(skipped?(app_path("vendor/plugins/x.rb"))).to be(true)
+    end
+
+    it "skips a gem directory, even inside Rails.root" do
+      gem_dir = app_path("bundle/ruby/3.4.0")
+      allow(Gem).to receive(:path).and_return([ gem_dir ])
+
+      expect(skipped?("#{gem_dir}/gems/foo-1.0/lib/foo.rb")).to be(true)
+      expect(skipped?(app_path("bundle_tools/x.rb"))).to be(false)
+    end
+
+    it "skips RED's own code, even inside Rails.root" do
+      allow(RailsErrorDashboard::Engine).to receive(:root).and_return(Rails.root.join("engines/rails_error_dashboard"))
+
+      expect(skipped?(app_path("engines/rails_error_dashboard/lib/rails_error_dashboard/x.rb"))).to be(true)
+    end
+
+    it "captures under a symlinked root and under its real path, rebuilt when the root changes" do
+      expect(skipped?("/somewhere/else/app/ruby/x.rb")).to be(true) # built for the dummy app's root
+      Dir.mktmpdir do |dir|
+        link = File.join(dir, "current")
+        File.symlink(Rails.root.to_s, link)
+        allow(Rails).to receive(:root).and_return(Pathname.new(link))
+
+        expect(skipped?("#{link}/app/ruby/x.rb")).to be(false)
+        expect(skipped?("#{File.realpath(link)}/app/ruby/x.rb")).to be(false)
+        expect(skipped?("#{link}/vendor/x.rb")).to be(true)
+      end
+    end
+
+    it "skips Ruby's <internal:> frames and eval'd code" do
+      expect(skipped?("<internal:kernel>")).to be(true)
+      expect(skipped?("(eval)")).to be(true)
+      expect(skipped?("(eval at #{app_path("app/models/order.rb")}:3)")).to be(true)
+    end
+
+    it "skips everything while Rails.root is unknown" do
+      path = app_path("app/models/order.rb")
+      allow(Rails).to receive(:root).and_return(nil)
+
+      expect(skipped?(path)).to be(true)
+    end
+  end
+
   describe "path filtering" do
     before { described_class.enable! }
 
@@ -604,7 +698,7 @@ RSpec.describe RailsErrorDashboard::Services::LocalVariableCapturer do
 
     it "skips paths containing /vendor/" do
       # Vendor-originated exceptions should be filtered
-      # Verified: skip_path? checks path.include?("/vendor/")
+      # skip_path? skips Rails.root/vendor/ (see "which frames it captures")
       exception = StandardError.new("vendor error")
       # No @_red_locals should be set for vendor paths
       expect(described_class.extract(exception)).to be_nil

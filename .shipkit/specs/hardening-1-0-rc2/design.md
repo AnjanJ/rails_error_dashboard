@@ -1086,10 +1086,13 @@ plain line names the open error, and the answer is still 200.
   - `UnassignError` clears it too (amended 2026-11-29, in T25): it didn't, so the assignee filter would have
     kept an unassigned name for up to 5 minutes.
 - **REQ-46:** `skip_path?` (`local_variable_capturer.rb:151-158`):
-  - skips a `tp.path` that doesn't start with `Rails.root` (computed once);
-  - skips one under `Rails.root/vendor/`;
-  - skips one under RED's own `Engine.root`;
-  - skips `<` and `(` paths, as today.
+  - skips a `tp.path` that doesn't start with `Rails.root` or its real path (computed once per root);
+  - skips one under `Rails.root/vendor/` or a gem directory (`Gem.path`);
+  - skips one under RED's own `app/`, `lib/` and `config/`;
+  - `<` and `(` paths aren't under the root, so they are skipped with the rest.
+  Amended 2026-11-30, in T26: RED's own code by its three directories, not all of `Engine.root`, because
+  RED's repository holds the dummy app the specs run; gem directories and the root's real path (a symlinked
+  `current`) added; the `<` and `(` check dropped as redundant.
   It runs inside a `:raise` TracePoint, so it stays prefix checks only. The same `/ruby/` heuristic in
   `error_normalizer.rb:120`, `issue_body_formatter.rb:55` and `backtrace_parser.rb:111,147` was left out of
   scope as display only; since 2026-11-29 it is REQ-82, decided below.
