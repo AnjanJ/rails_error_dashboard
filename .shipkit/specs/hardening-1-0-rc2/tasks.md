@@ -493,7 +493,7 @@ Each pull request merges before the next branch starts from main. Rules for ever
     `_getting_started/` shows no line saying it is needed for errors
 
 ## Migrations, added under the No Known Gaps rule (2026-11-29)
-- [ ] **T37** The shipped group-identity migration merges everything that points at a duplicate → REQ-70
+- [x] **T37** The shipped group-identity migration merges everything that points at a duplicate → REQ-70
   - Files: db/migrate/20260915000001_add_group_identity_unique_index_to_error_logs.rb, spec/db/migrations/group_identity_merge_spec.rb, docs/TROUBLESHOOTING.md, _reference/troubleshooting.md
   - Test: spec/db/migrations/group_identity_merge_spec.rb, on SQLite and PostgreSQL (MySQL builds no such index):
     - a losing duplicate's occurrence, occurrence context, comment and event-count buckets go to the survivor,
