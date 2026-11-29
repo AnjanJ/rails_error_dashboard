@@ -510,13 +510,13 @@ Each pull request merges before the next branch starts from main. Rules for ever
     - on PostgreSQL, a capture holding a duplicate's row lock is waited for.
   - After: T28, T34
   - Done when: `rspec spec/db/migrations` → 0 failures on SQLite, PostgreSQL and MySQL
-- [ ] **T38** Group identity on MySQL → REQ-71
-  - Files: db/migrate/20261129000001_add_group_identity_index_on_mysql.rb, spec/migrations/group_identity_on_mysql_spec.rb, spec/db/migrations/round_trip_spec.rb, spec/dummy/db/schema.rb, spec/docs/rollback_docs_spec.rb, docs/TROUBLESHOOTING.md, _reference/troubleshooting.md, docs/guides/DATABASE_OPTIMIZATION.md, _guides/database-optimization.md, spec/commands/find_or_increment_error_spec.rb, spec/commands/find_or_increment_error_v1_fallback_spec.rb, spec/commands/flush_storm_counts_v1_fallback_spec.rb, benchmark/scenarios.rb
+- [x] **T38** Group identity on MySQL → REQ-71
+  - Files: db/migrate/20261129000001_add_group_identity_index_on_mysql.rb, spec/migrations/group_identity_on_mysql_spec.rb, spec/db/migrations/round_trip_spec.rb, spec/dummy/db/schema.rb, spec/docs/rollback_docs_spec.rb, docs/TROUBLESHOOTING.md, _reference/troubleshooting.md, docs/guides/DATABASE_OPTIMIZATION.md, _guides/database-optimization.md, spec/commands/find_or_increment_error_spec.rb, spec/commands/find_or_increment_error_v1_fallback_spec.rb, spec/commands/flush_storm_counts_v1_fallback_spec.rb, benchmark/scenarios.rb, db/migrate/20260915000001_add_group_identity_unique_index_to_error_logs.rb, spec/commands/batch_delete_errors_spec.rb
     From design.md's decision for REQ-71 (decided 2026-11-29): the index keeps the name
     `index_error_logs_on_group_identity`, so the `down` guards in `20251224081522`, `20260106094233` and
     `20260826000001`, which look it up by name, refuse on MySQL too, and the troubleshooting page says so.
     The specs and the benchmark scenario that skip "where the index doesn't exist" run on MySQL from here;
-    their comments stop saying MySQL never has it.
+    their comments stop saying MySQL never has it, and so does `20260915000001`'s header (a comment only).
   - Test: spec/migrations/group_identity_on_mysql_spec.rb, on MySQL 8.4 and MariaDB 11.4 through Rails:
     - a second unresolved row with one identity is refused, and resolved rows and rows without a hash are not;
     - a NULL environment or window is the same identity as an empty one, and length-prefixing keeps
@@ -524,12 +524,16 @@ Each pull request merges before the next branch starts from main. Rules for ever
     - the duplicates a host already holds are merged, with what points at them, by the generated column
       (design.md's first amendment), so a table whose default collation differs from its columns' still
       gets its index;
+    - a capture incrementing a duplicate is waited for and its count kept, and a table the migration
+      doesn't know that points at a duplicate stops it with no count changed, as REQ-70 does on SQLite and
+      PostgreSQL;
+    - the `down` guards of the three migrations whose columns the identity reads refuse on MySQL too;
     - the column and the index are added with `ALGORITHM=INPLACE, LOCK=NONE`, and Rails never writes the
       column;
     - `FindOrIncrementError`'s `RecordNotUnique` retry joins the existing group;
     - `down` drops the index and the column and keeps merged groups merged;
     - on SQLite and PostgreSQL the migration does nothing.
-  - After: T28, T37
+  - After: T19, T28, T37
   - Done when: `rspec spec/migrations spec/db/migrations spec/docs` → 0 failures on SQLite, PostgreSQL, MySQL
     and MariaDB, and the full suite → 0 failures on SQLite and MySQL
 - [ ] **T46** Reopening a resolved duplicate refuses and links the open group → REQ-79

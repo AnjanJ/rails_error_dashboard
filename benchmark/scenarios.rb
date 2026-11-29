@@ -203,8 +203,9 @@ module RedBenchmark
     # iteration rolls back, so the unresolved row stays stale and every
     # iteration takes the same path.
     #
-    # Only where that index exists: MySQL has no partial indexes, so a reopen
-    # there never collides, and timing one would report a plain reopen as this.
+    # Only where that index exists: without it (a MySQL host before
+    # 20261129000001) a reopen never collides, and timing one would report a
+    # plain reopen as this.
     def reopen_collision
       Scenario.new(name: "Reopen collision fallback", budget: nil, iterations: 200, run: lambda do |timer|
         unless RailsErrorDashboard::ErrorLog.connection.index_name_exists?(RailsErrorDashboard::ErrorLog.table_name, GROUP_IDENTITY_INDEX)

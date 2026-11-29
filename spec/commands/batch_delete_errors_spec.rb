@@ -57,7 +57,9 @@ RSpec.describe RailsErrorDashboard::Commands::BatchDeleteErrors, "deleting in ba
   end
 
   it "deletes 1,000 errors at a time (hardening-1-0-rc2/REQ-27)" do
-    template = create(:error_log).attributes.except("id")
+    # Generated columns (group_identity on MySQL) can't be written, and
+    # insert_all, unlike save, doesn't leave them out.
+    template = create(:error_log).attributes.except("id", *logs.columns.select(&:virtual?).map(&:name))
     logs.insert_all(Array.new(1_000) { |i| template.merge("error_hash" => format("%016x", i + 1)) })
     ids = logs.pluck(:id)
     deletes = []

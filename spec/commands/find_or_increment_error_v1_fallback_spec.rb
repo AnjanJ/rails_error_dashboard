@@ -50,8 +50,8 @@ RSpec.describe RailsErrorDashboard::Commands::FindOrIncrementError, "v1 fallback
   end
 
   it "keeps v1 and still counts when the move hits RecordNotUnique (hardening-1-0-rc2/REQ-5)" do
-    # MySQL has no partial indexes, so the group-identity index isn't built
-    # there and the move can't collide.
+    # Without the group-identity index (a MySQL host before 20261129000001)
+    # the move can't collide.
     unless RailsErrorDashboard::ErrorLog.connection.index_name_exists?(
       RailsErrorDashboard::ErrorLog.table_name, "index_error_logs_on_group_identity"
     )

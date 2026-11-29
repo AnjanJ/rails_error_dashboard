@@ -142,9 +142,10 @@ is then newer than `schema_migrations` says. Copies from 0.18.0 onward remove wh
 PostgreSQL and MySQL while other tables have foreign keys to them. The migration stays recorded. Roll back the tables that depend on them first.
 
 **A later unique index refuses too.** Going down from a fully migrated database, `add_better_tracking_to_error_logs`,
-`add_application_to_error_logs` and `add_environment_to_error_logs` refuse on PostgreSQL and SQLite. Each
-would remove a column of `index_error_logs_on_group_identity`, the unique index that stops duplicate
-error groups, and nothing would put it back. Nothing changes and the migration stays recorded.
+`add_application_to_error_logs` and `add_environment_to_error_logs` refuse on every database: PostgreSQL and
+SQLite, and MySQL once `add_group_identity_index_on_mysql` has run. Each would remove a column of
+`index_error_logs_on_group_identity`, the unique index that stops duplicate error groups, and nothing would
+put it back. Nothing changes and the migration stays recorded.
 
 **SQLite can refuse for other indexes.** `add_workflow_fields_to_error_logs` can fail with `no such column`.
 SQLite rebuilds the table to remove a column, and a later migration's index still names it. Nothing

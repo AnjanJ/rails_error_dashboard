@@ -310,8 +310,8 @@ RSpec.describe RailsErrorDashboard::Commands::FindOrIncrementError do
       let(:newest_legacy_row) { legacy_rows.last }
 
       it "counts every recurrence on the unresolved row instead of raising" do
-        # MySQL has no partial indexes, so the index is never built there and
-        # a reopen cannot collide: each old row is simply reopened in turn.
+        # Without the index (a MySQL host before 20261129000001) a reopen
+        # cannot collide: each old row is simply reopened in turn.
         unless RailsErrorDashboard::ErrorLog.connection.index_name_exists?(
           RailsErrorDashboard::ErrorLog.table_name, "index_error_logs_on_group_identity"
         )
