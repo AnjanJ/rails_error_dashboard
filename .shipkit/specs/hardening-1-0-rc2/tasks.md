@@ -349,7 +349,9 @@ Each pull request merges before the next branch starts from main. Rules for ever
     - on SQLite and MySQL it does nothing;
     - from design.md's 2026-11-29 amendment: duplicates behind a genuinely failed concurrent build are
       merged with what points at them; a foreign key the repair doesn't know stops it with no count
-      changed and the index still invalid; a capture holding a duplicate's row lock is waited for.
+      changed and the index still invalid; a capture holding a duplicate's row lock is waited for;
+    - from the second amendment: a missing index is built, duplicates merged first; a build that fails
+      on a lock timeout after the drop leaves no index, and the next run builds it.
   - After: T20
   - Done when: `rspec spec/migrations` → 0 failures locally and on CI's PostgreSQL adapter job
 - [x] **T29** New index migrations build concurrently on PostgreSQL → REQ-49

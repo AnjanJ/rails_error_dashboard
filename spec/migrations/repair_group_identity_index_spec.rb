@@ -8,6 +8,8 @@ require "rails_helper"
 # comes back. 20261121000002 rebuilds it, after merging the duplicates the
 # build tripped over. An invalid index stops nothing, so by the time a host
 # upgrades those duplicates may have comments, contexts and event counts.
+# A build that fails before PostgreSQL registers the index (a lock timeout
+# while it waits for the table) leaves none, so a missing index is built too.
 #
 # PostgreSQL only: SQLite has no concurrent build and MySQL has no such index.
 # DDL runs outside a test transaction, as in the other migration specs.
@@ -65,11 +67,16 @@ RSpec.describe "RepairGroupIdentityIndex migration", type: :migration do
     end
   end
 
-  # The state REQ-48 is about, made the way production makes it: a concurrent
-  # build that trips over duplicates. The first row is the survivor.
-  def duplicates_behind_a_failed_build
+  # The first row is the survivor.
+  def duplicates_without_an_index
     connection.remove_index(table, name: index_name)
-    rows = [ group(count: 2), group(count: 3, at: base - 1.hour), group(count: 4, last_seen: base + 1.hour) ]
+    [ group(count: 2), group(count: 3, at: base - 1.hour), group(count: 4, last_seen: base + 1.hour) ]
+  end
+
+  # The state REQ-48 is about, made the way production makes it: a concurrent
+  # build that trips over duplicates.
+  def duplicates_behind_a_failed_build
+    rows = duplicates_without_an_index
     expect {
       connection.add_index(table, expression, name: index_name, unique: true, where: "resolved = false", algorithm: :concurrently)
     }.to raise_error(ActiveRecord::RecordNotUnique)
@@ -98,6 +105,7 @@ RSpec.describe "RepairGroupIdentityIndex migration", type: :migration do
       connection.add_index(table, expression, name: index_name, unique: true, where: "resolved = false")
     end
     connection.execute("RESET statement_timeout")
+    connection.execute("RESET lock_timeout")
   end
 
   it "rebuilds an index a failed concurrent build left invalid, merging the duplicates that failed it (hardening-1-0-rc2/REQ-48)" do
@@ -182,6 +190,57 @@ RSpec.describe "RepairGroupIdentityIndex migration", type: :migration do
     expect(RailsErrorDashboard::EventCount.pluck(:error_log_id, :count)).to eq([ [ survivor.id, 40 ] ])
     expect(index_state).to include("valid" => true)
   end
+
+it "builds the index when there is none, merging duplicates first (hardening-1-0-rc2/REQ-48)" do
+  skip "PostgreSQL only" unless postgresql?
+
+  survivor, = duplicates_without_an_index
+  expect(index_state).to be_nil
+
+  repair
+
+  expect(index_state).to include("valid" => true, "definition" => @original["definition"])
+  expect(RailsErrorDashboard::ErrorLog.where(environment: "production").pluck(:id)).to eq([ survivor.id ])
+  expect(survivor.reload.occurrence_count).to eq(9)
+end
+
+# Another session takes the table's lock just after the repair's drop, the
+# way a VACUUM, an ANALYZE or another index build would, and the build gives
+# up on the lock timeout before PostgreSQL has registered the index.
+it "finishes on the next run when its build fails after the drop and leaves no index (hardening-1-0-rc2/REQ-48)" do
+  skip "PostgreSQL only" unless postgresql?
+
+  survivor, = duplicates_behind_a_failed_build
+  blocker = ActiveRecord::Base.connection_pool.checkout
+  locked = false
+  take_the_table = lambda do |*, payload|
+    next if locked || !payload[:sql].start_with?("DROP INDEX CONCURRENTLY")
+
+    blocker.execute("BEGIN")
+    blocker.execute("LOCK TABLE #{table} IN SHARE UPDATE EXCLUSIVE MODE")
+    locked = true
+  end
+  connection.execute("SET lock_timeout = '300ms'")
+
+  ActiveSupport::Notifications.subscribed(take_the_table, "sql.active_record") do
+    expect { repair }.to raise_error(ActiveRecord::LockWaitTimeout)
+  end
+  expect(locked).to be(true)
+  expect(index_state).to be_nil
+
+  blocker.execute("ROLLBACK")
+  connection.execute("RESET lock_timeout")
+  repair
+
+  expect(index_state).to include("valid" => true, "definition" => @original["definition"])
+  expect(survivor.reload.occurrence_count).to eq(9)
+ensure
+  if blocker
+    # A warning, not an error, when ROLLBACK already ran.
+    blocker.execute("ROLLBACK")
+    ActiveRecord::Base.connection_pool.checkin(blocker)
+  end
+end
 
   # A deploy migrates while the old processes still capture, and a capture
   # locks the group row it increments.

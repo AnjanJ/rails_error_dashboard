@@ -235,8 +235,13 @@ was last seen less than `retention_days` ago (`RetentionCleanupJob.expired_scope
 - **REQ-47.** The three built-in plugins shall describe themselves as examples.
 
 ### Migrations
-- **REQ-48.** On PostgreSQL, when `index_error_logs_on_group_identity` exists but is invalid, a migration
-  shall rebuild it, and running that migration again shall change nothing.
+- **REQ-48.** On PostgreSQL, when `index_error_logs_on_group_identity` is invalid or missing, a migration
+  shall build it, and running that migration again shall change nothing.
+
+  Amended 2026-11-29, in T28, with the maintainer's yes: "or missing" was added. A concurrent build that
+  fails before PostgreSQL registers the index (a lock timeout while it waits for the table, a deploy killed
+  meanwhile) leaves none, and a repair that acted only on an invalid index then recorded success with no
+  index.
 - **REQ-49.** Every migration added after 1.0.0-rc.1 that adds an index to an existing RED table shall
   build it concurrently on PostgreSQL.
 

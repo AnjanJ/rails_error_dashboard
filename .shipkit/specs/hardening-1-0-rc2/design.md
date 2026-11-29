@@ -837,6 +837,13 @@ can't rely on another migration's class.
   index is still there and still invalid, and the next `db:migrate` repairs it. `down` does nothing,
   because the index is `20260915000001`'s, so `db:rollback` still stops at `20260915000001`. Not changed:
   `20260915000001` has the same merge bug for a host that hasn't run it yet.
+- **Amended again 2026-11-29, in T28, with the maintainer's yes:** the repair also builds a missing index.
+  A probe on PostgreSQL 16: a concurrent build that fails on a lock timeout leaves no index, while one that
+  fails on a duplicate leaves an invalid one. The repair's own build can fail that way after its drop, and
+  a re-run that acted only on an invalid index wrote nothing and would have been recorded as done. It now
+  acts unless the index exists and is valid, and drops one only if there is one. After a failure at any
+  step the index is invalid or missing, and the next `db:migrate` repairs it. A PostgreSQL host that
+  dropped the index on purpose gets it back, with its duplicate groups merged.
 
 REQ-49 is a spec. For migrations with a timestamp after the last one in rc.1, it scans `db/migrate/` and
 requires `algorithm: :concurrently` and `disable_ddl_transaction!` when a migration calls `add_index` on

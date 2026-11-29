@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
-# Rebuild the group-identity index when a failed build left it invalid.
+# Build the group-identity index again when a failed build left it invalid or
+# left none.
 #
 # 20260915000001 builds index_error_logs_on_group_identity with CREATE INDEX
 # CONCURRENTLY on PostgreSQL. When that build fails (a duplicate that raced in,
@@ -10,18 +11,22 @@
 # exists to stop is back. Hosts that ran 20260915000001 never run it again,
 # which is why this is a new migration.
 #
-# On PostgreSQL, when the index is invalid: merge the duplicate groups, drop
-# the index and build it again, both concurrently. Otherwise, and on every
-# other database, it does nothing.
+# A build that fails before PostgreSQL registers the index (a lock timeout
+# while it waits for the table, a deploy killed meanwhile) leaves no index at
+# all. That is the state this migration's own build can leave, so a missing
+# index is treated like an invalid one.
+#
+# On PostgreSQL, when the index is invalid or missing: merge the duplicate
+# groups, drop the index if there is one and build it, both concurrently.
+# Otherwise, and on every other database, it does nothing.
 #
 # The merge is 20260915000001's, copied because a migration can't rely on
 # another migration's class, and extended. An invalid index may have sat for
 # months, so a losing duplicate can have comments, occurrence contexts, event
 # counts and cascade patterns as well as occurrences, and two of those tables
 # have foreign keys. Each group merges in its own transaction, so a failure
-# changes no count and the next run can start again. The merge runs before the
-# drop, so after any failure the index is still there and still invalid, and
-# the next db:migrate repairs it.
+# changes no count and the next run can start again. After a failure at any
+# step the index is invalid or missing, and the next db:migrate repairs it.
 class RepairGroupIdentityIndex < ActiveRecord::Migration[7.0]
   # CONCURRENTLY can't run inside a transaction.
   disable_ddl_transaction!
@@ -34,11 +39,11 @@ class RepairGroupIdentityIndex < ActiveRecord::Migration[7.0]
   def up
     return unless postgresql?
     return unless table_exists?(TABLE)
-    return unless index_invalid?
+    return if index_valid?
 
     deduplicate_existing_groups!
 
-    remove_index TABLE, name: INDEX, algorithm: :concurrently
+    remove_index TABLE, name: INDEX, algorithm: :concurrently if index_name_exists?(TABLE, INDEX)
     add_index TABLE, EXPRESSION, name: INDEX, unique: true,
               where: "resolved = false", algorithm: :concurrently
   end
@@ -51,9 +56,9 @@ class RepairGroupIdentityIndex < ActiveRecord::Migration[7.0]
 
   private
 
-  # false only for an index that exists and is invalid; nil when there is none.
-  def index_invalid?
-    connection.select_value(<<~SQL) == false
+  # true only for an index that exists and is valid: none gives nil.
+  def index_valid?
+    connection.select_value(<<~SQL) == true
       SELECT ix.indisvalid
       FROM pg_index ix
       JOIN pg_class i ON i.oid = ix.indexrelid
