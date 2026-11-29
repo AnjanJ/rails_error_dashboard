@@ -37,8 +37,9 @@
 #
 # MySQL has no partial (filtered) indexes, so the index is skipped there and
 # the pre-existing RecordNotUnique retry simply stays dormant, exactly as it is
-# today. That is a real gap, documented rather than papered over. The column is
-# still added on MySQL so the model behaves identically on every adapter.
+# today. 20261129000001 closes that gap with a unique index on a generated
+# column. The column is still added on MySQL so the model behaves identically on
+# every adapter.
 class AddGroupIdentityUniqueIndexToErrorLogs < ActiveRecord::Migration[7.0]
   # CREATE INDEX CONCURRENTLY cannot run inside a transaction on PostgreSQL.
   disable_ddl_transaction!

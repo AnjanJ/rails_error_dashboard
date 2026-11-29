@@ -64,7 +64,8 @@ RSpec.describe "Migration round trips", type: :migration do
     20260917000001 => "add_last_notified_at_to_error_logs",
     20261015000002 => "add_capture_source_to_error_occurrences_and_error_logs",
     20261121000001 => "add_actor_verified_to_error_logs",
-    20261121000002 => "repair_group_identity_index"
+    20261121000002 => "repair_group_identity_index",
+    20261129000001 => "add_group_identity_index_on_mysql"
   }
 
   # Guarded too, but left out, as REQ-6 says. The complete schema has its own
@@ -201,8 +202,10 @@ RSpec.describe "Migration round trips", type: :migration do
   # columns of the unique group index are refused by the migration itself on both,
   # because PostgreSQL would drop the index and say nothing. Each one is loud and
   # leaves the version recorded, and none reports "reverted" with the object in
-  # place. MySQL can't roll DDL back, so it would need a rebuild per migration. It
-  # has no such index, and it gave the answer for the rest by hand: see design.md.
+  # place. MySQL can't roll DDL back, so it would need a rebuild per migration.
+  # Since 20261129000001 it has the index too, and the same guards refuse there
+  # (spec/migrations/group_identity_on_mysql_spec.rb); it gave the answer for the
+  # rest by hand: see design.md.
   refused_from_the_top = {
     "sqlite" => {
       "upgrade" => [ 20251224081522, 20251226020000, 20260826000001 ],

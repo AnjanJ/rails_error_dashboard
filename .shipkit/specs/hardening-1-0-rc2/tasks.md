@@ -8,7 +8,12 @@
 > `docs/guides/CONFIGURATION.md`, `docs/PUBLIC_API.md`), not a dependency, so PR 7 takes the conflicts. The
 > numbers below are the original ones.
 
-Eleven pull requests, in this order:
+> **Extended 2026-11-29, with the maintainer's yes, under the No Known Gaps rule:** after PR 9 (#386), PR 12
+> (T38, group identity on MySQL, design first), then PR 8 (T22-T27 with T39-T40), then PR 13 (T41-T45, known
+> gaps), then the rc.2 cut. T46 (REQ-79) and T47 (REQ-49 amended) joined PR 12 on 2026-11-29, with the
+> maintainer's yes, when its design was decided.
+
+Thirteen pull requests, in this order:
 1. T1-T2: the spikes, research only, with S1 done by 2026-12-04.
 2. T3-T6 and T35: grouping v2.
 3. T7-T8: the grouping window.
@@ -16,11 +21,14 @@ Eleven pull requests, in this order:
 5. T14-T16: notifications.
 6. T17-T19: data lifecycle.
 7. T20-T21: the audit actor.
-8. T22-T27: dashboard and queries.
+8. T22-T27: dashboard and queries. T39-T40 joined them on 2026-11-29, under the No Known Gaps rule.
 9. T28-T29: migrations. T37 joined them on 2026-11-29, under the maintainer's No Known Gaps rule.
 10. T30-T31: host conditions. They wait for S1's amendment, which may change T30's file list.
 11. T33-T34: capture failures, from S2's amendment (2026-11-20). T36 joined them on 2026-11-27, with the
     maintainer's yes.
+12. T38 and T46-T49: group identity on MySQL, and what an existing duplicate does to the dashboard, a
+    capture and the environment backfill. Added 2026-11-29 under the No Known Gaps rule; it goes before PR 8.
+13. T41-T45: known gaps. Added 2026-11-29 under the No Known Gaps rule; it goes after PR 8, before the rc.2 cut.
 
 Each pull request merges before the next branch starts from main. Rules for every task:
 - Code tasks write their test first, see it fail for the right reason, and cite
@@ -502,6 +510,127 @@ Each pull request merges before the next branch starts from main. Rules for ever
     - on PostgreSQL, a capture holding a duplicate's row lock is waited for.
   - After: T28, T34
   - Done when: `rspec spec/db/migrations` → 0 failures on SQLite, PostgreSQL and MySQL
+- [x] **T38** Group identity on MySQL → REQ-71
+  - Files: db/migrate/20261129000001_add_group_identity_index_on_mysql.rb, spec/migrations/group_identity_on_mysql_spec.rb, spec/db/migrations/round_trip_spec.rb, spec/dummy/db/schema.rb, spec/docs/rollback_docs_spec.rb, docs/TROUBLESHOOTING.md, _reference/troubleshooting.md, docs/guides/DATABASE_OPTIMIZATION.md, _guides/database-optimization.md, spec/commands/find_or_increment_error_spec.rb, spec/commands/find_or_increment_error_v1_fallback_spec.rb, spec/commands/flush_storm_counts_v1_fallback_spec.rb, benchmark/scenarios.rb, db/migrate/20260915000001_add_group_identity_unique_index_to_error_logs.rb, spec/commands/batch_delete_errors_spec.rb
+    From design.md's decision for REQ-71 (decided 2026-11-29): the index keeps the name
+    `index_error_logs_on_group_identity`, so the `down` guards in `20251224081522`, `20260106094233` and
+    `20260826000001`, which look it up by name, refuse on MySQL too, and the troubleshooting page says so.
+    The specs and the benchmark scenario that skip "where the index doesn't exist" run on MySQL from here;
+    their comments stop saying MySQL never has it, and so does `20260915000001`'s header (a comment only).
+  - Test: spec/migrations/group_identity_on_mysql_spec.rb, on MySQL 8.4 and MariaDB 11.4 through Rails:
+    - a second unresolved row with one identity is refused, and resolved rows and rows without a hash are not;
+    - a NULL environment or window is the same identity as an empty one, and length-prefixing keeps
+      `('h1', 'a:b')` apart from `('h1:a', 'b')`;
+    - the duplicates a host already holds are merged, with what points at them, by the generated column
+      (design.md's first amendment), so a table whose default collation differs from its columns' still
+      gets its index;
+    - a capture incrementing a duplicate is waited for and its count kept, and a table the migration
+      doesn't know that points at a duplicate stops it with no count changed, as REQ-70 does on SQLite and
+      PostgreSQL;
+    - the `down` guards of the three migrations whose columns the identity reads refuse on MySQL too;
+    - the column and the index are added with `ALGORITHM=INPLACE, LOCK=NONE`, and Rails never writes the
+      column;
+    - `FindOrIncrementError`'s `RecordNotUnique` retry joins the existing group;
+    - `down` drops the index and the column and keeps merged groups merged;
+    - on SQLite and PostgreSQL the migration does nothing.
+  - After: T19, T28, T37
+  - Done when: `rspec spec/migrations spec/db/migrations spec/docs` → 0 failures on SQLite, PostgreSQL, MySQL
+    and MariaDB, and the full suite → 0 failures on SQLite and MySQL
+- [x] **T46** Reopening a resolved duplicate refuses and links the open group → REQ-79
+  - Files: lib/rails_error_dashboard/commands/assign_error.rb, lib/rails_error_dashboard/commands/update_error_status.rb, app/controllers/rails_error_dashboard/errors_controller.rb, app/controllers/rails_error_dashboard/webhooks_controller.rb, config/locales/, spec/commands/assign_error_spec.rb, spec/commands/update_error_status_spec.rb, spec/requests/open_duplicate_refusal_spec.rb, spec/controllers/webhooks_controller_spec.rb, lib/rails_error_dashboard/queries/unresolved_twin.rb, lib/rails_error_dashboard.rb, spec/queries/unresolved_twin_spec.rb, app/views/rails_error_dashboard/errors/show.html.erb
+    A flash is shown as text (the layout HTML-escapes it; probe: `tasks/scratch/t46/flash_xss_probe.log`), so
+    the message names the open error and the error page links it from `flash[:open_duplicate_id]`.
+  - Test: spec/commands/assign_error_spec.rb, spec/commands/update_error_status_spec.rb and
+    spec/requests/open_duplicate_refusal_spec.rb, on SQLite, PostgreSQL and MySQL (after T38), with a
+    resolved and an unresolved error holding one identity:
+    - assigning the resolved one, or moving it to "new", returns `success: false` with its reason and the
+      open error, and changes neither row;
+    - the error page answers with a redirect, not HTTP 500, and its message names the open error and links
+      to it;
+    - an issue reopened on the forge leaves the resolved error as it is, logs one line naming the open
+      error and no database message, and answers 200 (spec/controllers/webhooks_controller_spec.rb);
+    - without an open twin, both commands and the webhook reopen as before.
+  - After: T21, T38
+  - Done when: `rspec spec/commands/assign_error_spec.rb spec/commands/update_error_status_spec.rb spec/requests/open_duplicate_refusal_spec.rb` → 0 failures on SQLite, PostgreSQL and MySQL
+- [x] **T47** New index migrations build online on MySQL too → REQ-49
+  - Files: spec/migrations/concurrent_index_spec.rb
+  - Test: spec/migrations/concurrent_index_spec.rb:
+    - a raw `ALTER TABLE ... ADD [UNIQUE] INDEX` on a table the file doesn't create needs `ALGORITHM=INPLACE`
+      and `LOCK=NONE`; red first against a copy of T38's migration with each clause taken out in turn;
+    - Rails' MySQL `add_index` can't say `LOCK=NONE`, so an `add_index` on such a table passes only where it
+      can't run on MySQL: inside `if postgresql?` or `unless mysql?`, or after `return if mysql?` or
+      `return unless postgresql?` in the same method. `algorithm: (:concurrently if postgresql?)` alone
+      fails, and the file's header comment says so.
+  - After: T29, T38
+  - Done when: `rspec spec/migrations/concurrent_index_spec.rb` → 0 failures
+- [x] **T48** A capture that gives a group its environment joins the open group holding that identity → REQ-80
+  - Files: lib/rails_error_dashboard/commands/find_or_increment_error.rb, spec/commands/find_or_increment_error_spec.rb
+  - Test: spec/commands/find_or_increment_error_spec.rb, on SQLite, PostgreSQL and MySQL (after T38): an open
+    NULL-environment group seen recently and an open "production" twin quiet for more than a day, both with
+    a NULL window; a "production" capture counts on the twin, leaves the NULL-environment group as it was,
+    and raises nothing, on the increment path and on the create-race retry.
+  - After: T38
+  - Done when: `rspec spec/commands/find_or_increment_error_spec.rb` → 0 failures on SQLite, PostgreSQL and MySQL
+- [x] **T49** The environment backfill leaves a colliding error as it is and says how many → REQ-81
+  - Files: lib/rails_error_dashboard/commands/backfill_environments.rb, lib/tasks/rails_error_dashboard_tasks.rake, spec/commands/backfill_environments_spec.rb
+  - Test: spec/commands/backfill_environments_spec.rb, on SQLite, PostgreSQL and MySQL (after T38): with one
+    NULL-environment error whose environment an open twin holds and others that don't collide, the others
+    are filled in, the colliding one stays NULL, nothing raises, and the count left is reported.
+  - After: T38
+  - Done when: `rspec spec/commands/backfill_environments_spec.rb` → 0 failures on SQLite, PostgreSQL and MySQL
+
+## Added to PR 8 under the No Known Gaps rule (2026-11-29)
+- [ ] **T39** A status change to resolved records the resolver → REQ-72
+  - Files: lib/rails_error_dashboard/commands/update_error_status.rb, app/controllers/rails_error_dashboard/errors_controller.rb, spec/commands/update_error_status_spec.rb, spec/requests/audit_actor_spec.rb
+  - Test: spec/requests/audit_actor_spec.rb and spec/commands/update_error_status_spec.rb:
+    - with `dashboard_actor` set, a status change to resolved records its name, verified;
+    - without it, no name is recorded, because the status form asks for none;
+    - the resolution callbacks get that name, never the assignee's.
+  - After: T20, T46
+  - Done when: `rspec spec/requests/audit_actor_spec.rb spec/commands/update_error_status_spec.rb` → 0 failures
+- [ ] **T40** Baselines count event-count buckets → REQ-73
+  - Files: lib/rails_error_dashboard/services/baseline_calculator.rb, spec/services/baseline_calculator_spec.rb, lib/rails_error_dashboard/configuration.rb, spec/lib/rails_error_dashboard/configuration_validation_spec.rb
+  - Test: spec/services/baseline_calculator_spec.rb: a bucket's events count in the hourly, daily and weekly
+    baselines as occurrence rows do; spec/lib/rails_error_dashboard/configuration_validation_spec.rb: with
+    `occurrence_retention_days` under 84 and baseline alerts on, boot no longer warns (REQ-66 amended).
+  - After: T17, T20, T30, T33
+  - Done when: `rspec spec/services/baseline_calculator_spec.rb spec/lib/rails_error_dashboard/configuration_validation_spec.rb` → 0 failures
+
+## Known gaps (PR 13, under the No Known Gaps rule, 2026-11-29)
+- [ ] **T41** One log prefix per line → REQ-74
+  - Files: lib/rails_error_dashboard/logger.rb, spec/lib/rails_error_dashboard/logger_spec.rb
+    Plus every file whose calls pass the prefix again (at least 10, found by the test's scan).
+  - Test: spec/lib/rails_error_dashboard/logger_spec.rb: a message that already starts with the prefix is
+    logged with it once, and a scan of lib/ and app/ finds no call to RED's Logger that passes it.
+  - After: T33, T34
+  - Done when: `rspec spec/lib/rails_error_dashboard/logger_spec.rb` → 0 failures
+- [ ] **T42** Jekyll copies carry every section → REQ-75
+  - Files: _guides/notifications.md, spec/docs/jekyll_copies_spec.rb
+    Plus any other copy the test finds short.
+  - Test: spec/docs/jekyll_copies_spec.rb: every heading of each docs/ page that has a Jekyll copy appears in
+    that copy; it fails on `_guides/notifications.md` today.
+  - After: none
+  - Done when: `rspec spec/docs` → 0 failures
+- [ ] **T43** The REQ-52 test needs no garbage collector timing → REQ-76
+  - Files: spec/services/capture_write_guard_spec.rb
+  - Test: the same file: the example proves the blocks Rails never ran stop being counted without calling
+    `GC.start`, and a break that keeps counting them fails it.
+  - After: T30, T33
+  - Done when: `rspec spec/services/capture_write_guard_spec.rb` → 0 failures, 20 runs in a row
+- [ ] **T44** The sync-app phase E chaos failure → REQ-77
+  - Files: test/pre_release/chaos/phase_e_error_capture.rb
+    Plus whatever the reproduction shows is at fault.
+  - Test: the failure reproduced first (a loop of `bin/pre-release-test full_sync`), then gone over the same
+    number of runs.
+  - After: T31
+  - Done when: `bin/pre-release-test full_sync` passes 10 runs in a row
+- [ ] **T45** No known defects left in code, specs and docs → REQ-78
+  - Files: app/jobs/rails_error_dashboard/create_issue_job.rb, spec/jobs/create_issue_job_spec.rb, spec/spec_helper.rb, spec/integration/host_conditions_spec.rb, PROJECT_MAP.md, ROADMAP.md, .shipkit/specs/release-1-0-rc1/spec.md
+  - Test: spec/jobs/create_issue_job_spec.rb: a deleted error is still discarded once the dead rescue goes; the
+    suite prints no SimpleCov deprecation; spec-check reads host_conditions_spec's citations; PROJECT_MAP.md
+    and ROADMAP match the repository at the commit.
+  - After: T16, T30
+  - Done when: `bundle exec rspec` → 0 failures and no SimpleCov deprecation in its output
 
 ## After the gate
 Release steps, not tasks: each needs the maintainer's yes.

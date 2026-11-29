@@ -225,6 +225,9 @@ de:
       show:
         page_title: 'Fehler #%{id}'
         breadcrumb_errors: Fehler
+        open_duplicate:
+          body: "Diese Gruppe ist bereits als anderer Fehler offen."
+          link: "Zu Fehler #%{id}"
         hero:
           reopened: Wieder geöffnet
           occurrences_html:
@@ -1298,6 +1301,9 @@ de:
         invalid: "Diese Prioritätsstufe gibt es nicht"
       assign:
         blank: "Geben Sie einen Namen ein, dem dieser Fehler zugewiesen werden soll"
+      open_duplicate:
+        named: "Nichts geändert: Fehler #%{id} ist für dieselbe Gruppe bereits offen. Arbeiten Sie dort weiter."
+        unknown: "Nichts geändert: Für dieselbe Gruppe ist bereits ein anderer Fehler offen."
       not_enabled: "%{feature} ist nicht aktiviert. Aktivieren Sie es in %{file}"
       not_enabled_plural: "%{feature} sind nicht aktiviert. Aktivieren Sie sie in
         %{file}"

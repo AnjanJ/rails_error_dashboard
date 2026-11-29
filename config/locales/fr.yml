@@ -231,6 +231,9 @@ fr:
       show:
         page_title: Erreur n°%{id}
         breadcrumb_errors: Erreurs
+        open_duplicate:
+          body: "Ce groupe est déjà ouvert sous une autre erreur."
+          link: "Aller à l'erreur #%{id}"
         hero:
           reopened: Rouverte
           occurrences_html:
@@ -1347,6 +1350,9 @@ fr:
         invalid: "Ce niveau de priorité n'existe pas"
       assign:
         blank: "Saisissez un nom auquel assigner cette erreur"
+      open_duplicate:
+        named: "Rien n'a changé : l'erreur #%{id} est déjà ouverte pour le même groupe. Travaillez sur celle-ci."
+        unknown: "Rien n'a changé : une autre erreur est déjà ouverte pour le même groupe."
       not_enabled: "%{feature} n'est pas activé. Activez-le dans %{file}"
       not_enabled_plural: "%{feature} ne sont pas activés. Activez-les dans %{file}"
       not_enabled_options: "%{feature} n'est pas activé. Activez %{options} dans %{file}"

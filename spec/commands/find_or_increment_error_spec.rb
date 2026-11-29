@@ -310,8 +310,8 @@ RSpec.describe RailsErrorDashboard::Commands::FindOrIncrementError do
       let(:newest_legacy_row) { legacy_rows.last }
 
       it "counts every recurrence on the unresolved row instead of raising" do
-        # MySQL has no partial indexes, so the index is never built there and
-        # a reopen cannot collide: each old row is simply reopened in turn.
+        # Without the index (a MySQL host before 20261129000001) a reopen
+        # cannot collide: each old row is simply reopened in turn.
         unless RailsErrorDashboard::ErrorLog.connection.index_name_exists?(
           RailsErrorDashboard::ErrorLog.table_name, "index_error_logs_on_group_identity"
         )
@@ -469,6 +469,64 @@ RSpec.describe RailsErrorDashboard::Commands::FindOrIncrementError do
 
       expect(result.id).not_to eq(prod.id)
       expect(prod.reload.occurrence_count).to eq(1)
+    end
+  end
+
+  # Pre-0.12 history, reopened, keeps group_window NULL. A NULL-environment
+  # group seen recently and a "production" twin quiet for more than a day are
+  # two identities to the unique index, until a "production" capture gives the
+  # first one its environment.
+  describe "giving a group the capture's environment when an open twin already holds that identity" do
+    def legacy_group(environment:, last_seen:)
+      row = RailsErrorDashboard::ErrorLog.create!(base_attributes.merge(environment: environment, occurred_at: last_seen, last_seen_at: last_seen))
+      row.update_columns(group_window: nil)
+      row
+    end
+
+    let!(:twin) { legacy_group(environment: "production", last_seen: 3.days.ago) }
+    let!(:legacy) { legacy_group(environment: nil, last_seen: 1.hour.ago) }
+    let(:capture) { base_attributes.merge(environment: "production") }
+
+    it "counts the occurrence on the twin and leaves the NULL-environment group as it was (hardening-1-0-rc2/REQ-80)" do
+      result = nil
+      expect { result = described_class.call(error_hash, capture) }.not_to raise_error
+
+      expect(result.id).to eq(twin.id)
+      expect(twin.reload.occurrence_count).to eq(2)
+      expect(legacy.reload).to have_attributes(occurrence_count: 1, environment: nil)
+    end
+
+    # The capture budget: an ordinary increment writes as it did, with no
+    # savepoint round trip. Asked of the code rather than counted in the SQL:
+    # the test's own transaction turns the command's transaction into a
+    # savepoint too.
+    it "takes no savepoint for an increment that leaves the group's environment alone (hardening-1-0-rc2/REQ-80)" do
+      kept = RailsErrorDashboard::ErrorLog.create!(base_attributes.merge(error_hash: "kept-hash", environment: "staging"))
+      allow(RailsErrorDashboard::ErrorLog).to receive(:transaction).and_call_original
+
+      described_class.call("kept-hash", base_attributes.merge(error_hash: "kept-hash", environment: "staging"))
+
+      expect(kept.reload.occurrence_count).to eq(2)
+      expect(RailsErrorDashboard::ErrorLog).not_to have_received(:transaction).with(requires_new: true)
+    end
+
+    it "does the same when its create races and the retry finds the NULL-environment group (hardening-1-0-rc2/REQ-80)" do
+      # Holds the capture's own identity, so its create collides.
+      racer = RailsErrorDashboard::ErrorLog.create!(capture)
+      lookups = 0
+      allow_any_instance_of(described_class).to receive(:find_unresolved).and_wrap_original do |original, *args|
+        lookups += 1
+        lookups == 1 ? nil : RailsErrorDashboard::ErrorLog.find(legacy.id)
+      end
+
+      result = nil
+      expect { result = described_class.call(error_hash, capture) }.not_to raise_error
+
+      expect(lookups).to eq(2)
+      expect(result.id).to eq(twin.id)
+      expect(twin.reload.occurrence_count).to eq(2)
+      expect(legacy.reload).to have_attributes(occurrence_count: 1, environment: nil)
+      expect(racer.reload.occurrence_count).to eq(1)
     end
   end
 

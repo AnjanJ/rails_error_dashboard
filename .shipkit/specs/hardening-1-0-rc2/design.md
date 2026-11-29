@@ -867,7 +867,125 @@ a table it doesn't create.
 **Falsifiability.** No clear reversal condition identified: option 2 cannot reach the hosts that need it.
 **Fired-if.** manual
 
+## Decision: Group identity on MySQL with a generated column   (→ REQ-71)
+
+> Decided 2026-11-29, with the maintainer's yes, together with its `down` (below), REQ-79 and REQ-49's
+> amendment. Probes: `tasks/scratch/t38/` (git-ignored), run on MySQL 8.4.13 and MariaDB 11.4.14, Rails
+> 7.2.4, 8.0.5.2 and 8.1.4.1. The probes ran MariaDB with raw SQL only, so T38's tests also run RED through
+> Rails on MariaDB 11.4.
+
+**Context.** `20260915000001` skips the group-identity index on MySQL, which has no partial indexes, so two
+captures racing on a new error can open two groups there, and `FindOrIncrementError`'s `RecordNotUnique`
+retries never fire. MySQL hosts have never had the index, so they may hold duplicates already.
+
+**Alternatives.**
+1. A VIRTUAL generated column, `group_identity`, holding the identity of an open group with a hash and NULL
+   otherwise, with a unique index. Length-prefixed so no field can run into the next:
+   `CASE WHEN resolved = 0 AND error_hash IS NOT NULL THEN CONCAT_WS(':', application_id,
+   CHAR_LENGTH(error_hash), error_hash, CHAR_LENGTH(COALESCE(environment, '')), COALESCE(environment, ''),
+   COALESCE(group_window, '')) END`.
+2. A functional unique index over the same expression (MySQL 8.0.13+).
+3. A named lock (`GET_LOCK`) per identity around the capture's find-or-create on MySQL.
+
+**Case for 1.** On both MySQL 8.4 and MariaDB 11.4, the column and its index are added with
+`ALGORITHM=INPLACE, LOCK=NONE`, so writes go on during the build. A second open row for one identity is refused
+(1062), resolved rows and NULL-hash rows are not (NULL is never a duplicate), and a NULL environment or window
+equals an empty one, as in PostgreSQL's index. `('h1', 'a:b')` and `('h1:a', 'b')` stay distinct. On all three
+Rails versions the column reads as virtual and Rails never writes it: captures create, update and resolve as
+before, and a duplicate raises `RecordNotUnique`, which the existing retries handle.
+
+**Case against 1.** A column that exists only on MySQL, so `ErrorLog.column_names` differs by database
+(schema.rb is SQLite's and doesn't change). The identity follows the table's collation, which is
+case-insensitive on both servers: "Production" and "production" are one identity on MySQL and two on
+PostgreSQL. That matches how RED's own lookups already compare on MySQL. Every write to the table updates one
+more index.
+
+**Case against 2 and 3.** MySQL 8.4 refuses `ALGORITHM=INPLACE` for a functional index ("INPLACE ADD or DROP
+of virtual columns cannot be combined with other ALTER TABLE actions"), so it would copy the table and block
+writes; MariaDB 11.4 has no functional indexes at all (a syntax error), and RED's docs cover MariaDB
+(`DATABASE_OPTIONS.md:300`). A named lock adds a round trip to every capture on MySQL, against the 5 ms
+capture budget, and protects nothing that writes without it.
+
+**Decision.** Option 1, in a MySQL-only migration that does nothing on SQLite and PostgreSQL:
+- it merges the duplicates first, with `20260915000001`'s merge (one transaction per group, rows locked,
+  buckets one at a time);
+- it adds the column, then the index, each with `ALGORITHM=INPLACE, LOCK=NONE` in raw SQL, so MySQL refuses
+  rather than copies the table if it can't do it online;
+- its `down` drops the index and the column; merged groups stay merged, as after `20260915000001`. It is not
+  an `IrreversibleMigration`, so `db:rollback` still stops at `20260915000001` and the rollback docs don't
+  change.
+
+**Falsifiability.** I would reverse this if a supported MySQL or MariaDB version refuses the online
+`ALTER TABLE` for the column or its index, or if a capture on MySQL fails because Rails writes the column.
+**Fired-if.** manual
+
+**Amendment (2026-11-29, before T38's code, with the maintainer's yes): merge by the generated column.** The
+column is added first, the duplicates are found with `GROUP BY group_identity` and merged, and then the index
+is added. Merging by the columns, as `20260915000001` does, compares each column in its own collation, while
+the generated column takes the table's default one; where they differ, the merge found nothing and the index
+build then failed on 1062, on every run (`tasks/scratch/t38/probe3.log`: case-sensitive columns under a
+case-insensitive table default, on MySQL 8.4 and MariaDB 11.4). Merging by the column compares the way the index
+will. The same probe showed that identity columns in different collations don't stop the column being added.
+
+**Amendment (2026-11-29, before T38's code, with the maintainer's yes): the index keeps the name
+`index_error_logs_on_group_identity`.** The `down` guards in `20251224081522`, `20260106094233` and
+`20260826000001` look it up by name, so on MySQL they refuse too, before they change anything. Without them,
+dropping a column the generated column reads fails with the database's own error (MySQL 3108, MariaDB 1054;
+`probe4.log`), and MySQL keeps whatever that `down` did before it. So the troubleshooting page's rollback
+section and its spec change after all: refusing is now every database's behaviour, not PostgreSQL's and
+SQLite's.
+
+## Decision: Reopening a resolved group whose identity an open group holds   (→ REQ-79)
+
+> Decided 2026-11-29, with the maintainer's yes. Reproduced on PostgreSQL: `tasks/scratch/t38/reopen_probe_pg.log`.
+
+**Context.** A host can hold a resolved group and an open group with one identity: duplicates from before 0.12,
+one of them resolved before `20260915000001` merged the open ones. Assigning the resolved one
+(`Commands::AssignError` reopens it as in progress) or moving it to "new" (`Commands::UpdateErrorStatus`, the
+only move out of resolved) would give that identity two open groups, which the unique index refuses: both raise
+`ActiveRecord::RecordNotUnique`, and the dashboard's catch-all
+(`app/controllers/rails_error_dashboard/application_controller.rb:51`) answers HTTP 500, "Something went
+wrong", with the database's message. The row stays resolved. After T38, MySQL behaves the same. A capture
+doesn't hit this: `FindOrIncrementError#reopen_existing` already counts the occurrence on the open group.
+
+**Alternatives.**
+1. Refuse: change neither group, and say which open group holds the identity, with a link to it.
+2. Merge the resolved group into the open one (occurrences, comments, buckets), then apply the action to the
+   survivor.
+3. Resolve the open group, then reopen the one the user picked.
+
+**Case for 1.** It changes nothing, so a wrong click costs nothing, and the user lands on the group that is
+collecting the new occurrences. It is the same on SQLite, PostgreSQL and MySQL. It reacts to the index's own
+refusal, so a group opened by a concurrent capture is caught too, which a check before the write would miss.
+
+**Case against 1.** The resolved duplicate stays, its history apart from the open group's, and the user acts
+twice: open the linked group, then assign it.
+
+**Case against 2 and 3.** Option 2 makes one click an irreversible merge, run inside a dashboard request with
+rows locked. Option 3 silently resolves a group someone may be working on.
+
+**Decision.** Option 1. The two commands return `success: false` with their own reason and the open group,
+and change nothing; the error page shows the message and the link.
+
+**Falsifiability.** I would reverse this if a host reports that the refusal blocks real work, resolved
+duplicates they need back rather than a rare leftover; then a separate, confirmed merge action (option 2)
+is added beside it.
+**Fired-if.** manual
+
+**Amendment (2026-11-29, before T46, with the maintainer's yes): the issue-tracker webhook too.**
+`WebhooksController#reopen_error` reopens a resolved error when its issue is reopened on the forge, and hits
+the same index. `receive` already rescues everything and answers 200, so the row stays resolved and the host is
+safe, but the log line carries the database's message. It refuses the same way: the error stays resolved, one
+plain line names the open error, and the answer is still 200.
+
 ## Smaller changes (one obvious way each, so no decision record)
+- **REQ-80** (added 2026-11-29, with the maintainer's yes): when `FindOrIncrementError` gives a group the
+  capture's environment and an open group already holds that identity, the occurrence is counted on the open
+  group (`claim_conflicting_row`), in a savepoint, as `reopen_existing` already does. Counting it on the
+  NULL-environment group without the environment would leave the capture's own group short.
+- **REQ-81** (added 2026-11-29, with the maintainer's yes): `BackfillEnvironments` leaves an error whose
+  environment an open error with its identity already holds as it is, in a savepoint per row, and reports how
+  many it left. A rake task doesn't merge groups.
 - **REQ-62** (added 2026-11-21): `FindOrIncrementError` puts the capture's v1 hash on a row it creates, as a
   non-persisted `ErrorLog#error_hash_v1`, the way `just_reopened` already reaches the subscribers.
   `IssueTrackerSubscriber#should_auto_create?` (`issue_tracker_subscriber.rb:71-76`) matches

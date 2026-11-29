@@ -217,6 +217,9 @@ ja:
       show:
         page_title: 'エラー #%{id}'
         breadcrumb_errors: エラー
+        open_duplicate:
+          body: "このグループは別のエラーとしてすでに未解決です。"
+          link: "エラー #%{id} へ移動"
         hero:
           reopened: 再オープン
           occurrences_html:
@@ -1160,6 +1163,9 @@ ja:
         invalid: "その優先度は存在しません"
       assign:
         blank: "このエラーの担当者の名前を入力してください"
+      open_duplicate:
+        named: "変更はありません。同じグループのエラー #%{id} がすでに未解決です。そちらで作業してください。"
+        unknown: "変更はありません。同じグループの別のエラーがすでに未解決です。"
       not_enabled: "%{feature}は有効になっていません。%{file}で有効にしてください"
       not_enabled_plural: "%{feature}は有効になっていません。%{file}で有効にしてください"
       not_enabled_options: "%{feature}は有効になっていません。%{file}で%{options}を有効にしてください"

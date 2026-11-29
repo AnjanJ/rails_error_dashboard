@@ -229,6 +229,9 @@ ru:
       show:
         page_title: 'Ошибка #%{id}'
         breadcrumb_errors: Ошибки
+        open_duplicate:
+          body: "Эта группа уже открыта как другая ошибка."
+          link: "Перейти к ошибке #%{id}"
         hero:
           reopened: Переоткрыта
           occurrences_html:
@@ -1368,6 +1371,9 @@ ru:
         invalid: "Такого уровня приоритета не существует"
       assign:
         blank: "Введите имя того, кому назначить эту ошибку"
+      open_duplicate:
+        named: "Ничего не изменено: ошибка #%{id} уже открыта для той же группы. Работайте с ней."
+        unknown: "Ничего не изменено: для той же группы уже открыта другая ошибка."
       not_enabled: "%{feature} не включено. Включите в %{file}"
       not_enabled_plural: "%{feature} не включены. Включите их в %{file}"
       not_enabled_options: "%{feature} не включено. Включите %{options} в %{file}"

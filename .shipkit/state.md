@@ -1,78 +1,56 @@
 # Handoff
 
-> Written 2026-11-29 on feat/hardening-migrations (PR 9: T28, T29, T37), after `91ad6c7f`; this note is the
-> branch's last commit. Nothing is pushed. The push, opening the PR, each later push and the merge each need
-> the maintainer's yes.
+> Written 2026-11-29 on feat/hardening-mysql-group-identity (PR 12), from main `16aaff12`. Nothing is pushed.
+> The push, opening the PR, each later push and the merge each need the maintainer's yes.
 
 ## In flight
-- **`hardening-1-0-rc2`**: T1-T21 and T28-T37 are done. PRs 1-7, 10 and 11 are squash-merged (#373, #375, #377,
-  #378, #379, #381, #383, #384, #385). PR 9 is this branch, not yet pushed. Left: PR 8 (T22-T27, dashboard and
-  queries), and the known gaps the maintainer places (below). rc.2 is due 2026-12-11.
-- The tracking issue is #374, items 1-7, 10 and 11 ticked. Tick PR 9's item (item 9), adding "(#N)", when it
-  merges (only with a yes). Change only that line, diff the body before saving, and never close it.
+- **`hardening-1-0-rc2`**: T1-T21, T28-T38 and T46-T49 are done. PRs 1-7, 9, 10 and 11 are squash-merged (#373,
+  #375, #377, #378, #379, #381, #383, #384, #385, #386). PR 12 is committed on this branch and waits for the
+  maintainer's yes to push and open. Then, in the order the maintainer set on 2026-11-29: PR 8 (T22-T27 with
+  T39-T40), PR 13 (T41-T45, known gaps), then the rc.2 cut, due 2026-12-11.
+- The tracking issue is #374: items 1-7, 9, 10 and 11 ticked. Item 8 is PR 8. PR 12 and PR 13 have no line yet:
+  adding lines is an edit that needs a yes. Never close it.
 
-## New core rule (2026-11-29)
+## Core rule
 - **No Known Gaps** (CLAUDE.md, Core Principles; MemPalace wing `rails_error_dashboard`, room `general`): a gap
   or bug found during work is fixed, never left in the codebase or shipped as "known, not changed". In the
   current PR when it's in that PR's area; otherwise a task in the current spec, due before the next release,
   and the maintainer is told. PostgreSQL is about 99% of users: a PostgreSQL-only gap is never an edge case.
 
-## Done this session (2026-11-29)
-- Check-ins with the maintainer, each "yes to all": the repair's `down` does nothing; the round-trip registry
-  and schema.rb's version; a genuinely failed build in T28's test; T29 reads raw SQL and accepts an
-  `algorithm:` value containing `:concurrently`; the repair merges every table that points at an error log,
-  one transaction per group; the repair also builds a missing index; the No Known Gaps rule.
-- `3f96c6e6` T28 (REQ-48): `db/migrate/20261121000002_repair_group_identity_index.rb`. On PostgreSQL, when
-  the index is invalid (and since `140b0fc1`, missing): merge duplicates, then drop (if there is one) and build
-  the index, both concurrently. The merge moves occurrences, comments and occurrence contexts, adds the losers'
-  event-count buckets into the survivor's (`ON CONFLICT`), deletes their cascade patterns, and locks each
-  group's rows in its own transaction. `down` does nothing.
-- `c0fdeed2` T29 (REQ-49): `spec/migrations/concurrent_index_spec.rb`, a Prism scan of migrations after
-  `20261015000002`. Over every migration it flags 17 from before rc.1.
-- `0f8d5e24` ticks for T28-T29 and an earlier handoff; `abe8df70` the rule in CLAUDE.md.
-- `140b0fc1` (REQ-48 amended to "invalid or missing"): a probe showed a build that fails on a lock timeout
-  leaves no index, and a re-run that acted only on an invalid one wrote nothing. The new test injects that
-  failure for real: a second connection takes the table's lock just after the repair's drop.
-- `91ad6c7f` T37 (REQ-70, new): `20260915000001`'s merge does the same as the repair's (buckets one at a time,
-  for SQLite), reversing the earlier yes to leave it alone. TROUBLESHOOTING (both copies) tells a host stuck on
-  the old copy to replace it, and that each failed run of the old copy over-counted the survivor.
-- This commit: T37 ticked; this note.
-- Numbers: full suite at `91ad6c7f`, 7,630 examples, 0 failures, 17 pending (SQLite; `bin/check-schema-parity` agrees). Lefthook's chaos run: 1,742 passed at each code commit. The migration and docs
-  specs (`spec/migrations spec/db/migrations spec/docs`): 641 examples, 0 failures on SQLite, PostgreSQL 16 and
-  MySQL 8.4. Deliberate breaks: T28 23, T29 10, T37 12, all caught.
-- The shipkit reviewer, at `91ad6c7f`: PASS, REQ-48, REQ-49 and REQ-70 MET, nothing beyond the spec but the
-  CLAUDE.md rule, no decision unfollowed.
+## Done (2026-11-29, PR 12, each with the maintainer's yes)
+- Spec: the REQ-71 decision (a VIRTUAL generated column with a unique index on MySQL) and its two amendments
+  (merge by the generated column; keep the index name), REQ-79 and its decision (refuse, don't merge) with the
+  webhook amendment, REQ-49 amended for MySQL, REQ-80, REQ-81; T46-T49 added.
+- T38 `f42f6174`: `20261129000001` on MySQL and MariaDB, the three old down guards now refuse there too.
+- T47 `a4a4b06f`: the index scan requires `ALGORITHM=INPLACE, LOCK=NONE` on MySQL and keeps `add_index` off it.
+- T48 `dd209ded`: a capture adopting an environment counts on the open twin (REQ-80).
+- T49 `dc2b0f49`: the environment backfill leaves a colliding row and says how many (REQ-81).
+- T46 `dc71b76c`: assigning or reopening a resolved duplicate refuses and links the open error; the webhook
+  logs one line (REQ-79).
+- Verified: full suite 0 failures on SQLite (7,670), PostgreSQL 16 (7,667) and MySQL 8.4 (7,670); the changed
+  specs on Rails 7.2.4 and 8.0.5.2 (MySQL and PostgreSQL); migration specs on MariaDB 11.4; 66 deliberate
+  breaks caught; chaos 1,742 assertions per code commit; shipkit reviewer PASS (5 of 5 MET).
 
 ## Next step
-1. Ask the maintainer to push the branch and open PR 9. It adds and changes migrations, so CI's Upgrade Path
-   job runs; T28 is done only when CI's PostgreSQL adapter job passes. When CI is green, they decide on the
-   squash merge; then, with a yes, tick #374's item 9, adding "(#N)". Then the known gaps as they place them,
-   and PR 8 (T22-T27) from the new main: read tasks.md and design.md for its designs first.
-
-## Known gaps waiting for the maintainer's placement (the rule says each gets fixed)
-- MySQL has no group-identity index (`20260915000001`: no partial indexes), so two racing captures can open
-  two groups there. Needs a design choice: a generated column with a unique index, or a functional index.
-- `UpdateErrorStatus` resolving through a status change records no resolver.
-- Baselines read no event-count buckets (REQ-66 only warns), so they undercount after occurrence retention.
-- Who assigned an error is unrecorded (an `assigned_by` column was rejected as a feature on 2026-11-28).
-- The REQ-52 test "stops counting blocks Rails never ran" relies on `GC.start`; the intermittent sync-app E0
-  chaos failure from PR 5 has no root cause yet.
-- `CreateIssueJob`'s unreachable rescue; debug detail lines double the "[RailsErrorDashboard]" prefix;
-  `_guides/notifications.md` lacks "Muting Notifications"; SimpleCov's `add_filter` deprecation;
-  spec/integration/host_conditions_spec.rb cites the slug and REQ numbers apart; PROJECT_MAP.md and ROADMAP
-  "Next up" are stale; the release-1-0-rc1 spec has drifted from its paths.
-- Not code: dependabot #371, #372, #380; four old worktrees and about 30 old local branches.
+1. Ask the maintainer for a yes to push PR 12 (`git push -u origin feat/hardening-mysql-group-identity`; the
+   branch's upstream is still origin/main) and to open it with the drafted body
+   (`tasks/scratch/next/pr12_body.md`, #386's sections). Then watch CI, which includes the Upgrade Path job
+   because the PR touches db/migrate.
 
 ## Open questions
 - The 9 "Host conditions" CI rows: adding them to main's ruleset is a GitHub setting and needs a yes.
-- Release-please's #376 must not be merged; rc.2 is cut with a `Release-As: 1.0.0-rc.2` commit after PR 8. The
+- Release-please's #376 must not be merged; rc.2 is cut with a `Release-As: 1.0.0-rc.2` commit after PR 13. The
   rc.2 notes must say a manual `gem push` needs MFA, that notifications now retry (duplicates; the delivery
   header), that `log_level` defaults to `:error`, that captures inside a host transaction wait for it to end,
   that `occurrence_retention_days` exists and the overdue-retention banner can appear, that `dashboard_actor`
   exists and existing names show as unverified, that a PostgreSQL migration builds the group-identity index
   if a failed build left it invalid or missing (a host that dropped it gets it back, duplicates merged), and
-  that `20260915000001` now merges everything that points at a duplicate.
+  that `20260915000001` now merges everything that points at a duplicate. From PR 12: on MySQL and MariaDB
+  `20261129000001` merges duplicate groups and adds a virtual `group_identity` column with a unique index (host
+  code that copies an error log's attributes into `insert_all` must leave it out); reopening or assigning a
+  resolved duplicate refuses with a link; the environment backfill reports rows it left.
 - The Upgrade Path job runs only on release PRs and migration PRs (a CI change needs a yes).
+- Not code, untouched: dependabot #371, #372, #380; four old worktrees and about 30 old local branches.
 
 ## Do not forget
 - **No Known Gaps:** never offer "known, not changed"; size a failure window by reproducing it.
@@ -107,5 +85,11 @@
 - **Agents and the working tree:** start a reviewer with `isolation: "worktree"`, give it the branch SHA, have it
   read with `git diff <base> <sha>` and `git show <sha>:<path>`, and check `git status`, `git stash list`, the
   reflog and `git worktree list` afterwards.
+- **MySQL test databases migrate at boot:** a migration recorded while it was an empty stub stays recorded;
+  delete its `schema_migrations` row. `index_name_exists?` answers nil, not false, on MySQL. `insert_all` writes
+  every key it is given, generated columns included (error 3105). A locking read waiting on a lock isn't always
+  in `INNODB_TRX`: assert the wait through the thread. MariaDB 11.4 runs in `red-mariadb114` on 3308.
+- **rspec processes in parallel** share the dummy app's `tmp/cache` (Errno::ENOENT): run suites one at a time.
+- **Flash text is HTML-escaped by the layout** before `showToast` inserts it: a link can't travel in a flash.
 - Rules: commit with `LEFTHOOK_EXCLUDE=chaos-tests` only for docs-only commits; write "Refs #N"; one commit per
   task, staged by name; every merge, release, push or setting change needs a yes.

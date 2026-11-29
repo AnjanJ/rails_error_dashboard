@@ -321,6 +321,13 @@ module RailsErrorDashboard
       # Someone reopened the issue on the forge: a user action, so the cached
       # stat cards are invalidated now rather than at their TTL.
       Services::AnalyticsCacheManager.clear
+    rescue ActiveRecord::RecordNotUnique
+      # An unresolved error already holds this one's group identity: pre-0.12
+      # duplicates (REQ-79). It stays resolved; the open one collects the
+      # occurrences.
+      open = Queries::UnresolvedTwin.call(error.reload)
+      holder = open ? "error ##{open.id} is" : "another error is"
+      Rails.logger.warn("[RailsErrorDashboard] Webhook left error ##{error.id} resolved: #{holder} already open for its group")
     end
   end
 end
