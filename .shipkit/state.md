@@ -1,71 +1,92 @@
 # Handoff
 
-> Written 2026-11-29 on feat/hardening-audit-actor (PR 7: T20, T21), after `dde0e8be`; this note is the branch's
-> last commit. Nothing is pushed. The push, opening the PR, each later push and the merge each need the
-> maintainer's yes.
+> Written 2026-11-29 on feat/hardening-migrations (PR 9: T28, T29, T37), after `91ad6c7f`; this note is the
+> branch's last commit. Nothing is pushed. The push, opening the PR, each later push and the merge each need
+> the maintainer's yes.
 
 ## In flight
-- **`hardening-1-0-rc2`**: T1-T21 and T30-T36 are done. PRs 1-6, 10 and 11 are squash-merged (#373, #375, #377,
-  #378, #379, #381, #383, #384). PR 7 is this branch, not yet pushed. Left, in the maintainer's order
-  (2026-11-24): PR 9 (T28-T29), PR 8 (T22-T27). rc.2 is due 2026-12-11.
-- The tracking issue is #374, items 1-6, 10 and 11 ticked. Tick PR 7's item (item 7), adding "(#N)", when it
+- **`hardening-1-0-rc2`**: T1-T21 and T28-T37 are done. PRs 1-7, 10 and 11 are squash-merged (#373, #375, #377,
+  #378, #379, #381, #383, #384, #385). PR 9 is this branch, not yet pushed. Left: PR 8 (T22-T27, dashboard and
+  queries), and the known gaps the maintainer places (below). rc.2 is due 2026-12-11.
+- The tracking issue is #374, items 1-7, 10 and 11 ticked. Tick PR 9's item (item 9), adding "(#N)", when it
   merges (only with a yes). Change only that line, diff the body before saving, and never close it.
 
-## Done this session (2026-11-28 and 29)
-- `4d69a250` docs(spec), with the maintainer's "yes to all" of 2026-11-28: assigning is out of REQ-36 to REQ-39
-  (`assigned_to` is who should investigate; recording the signed-in user there would let users assign only to
-  themselves). New: REQ-67 (with the setting on, the forms ask for no name), REQ-68 (the mute comment and the
-  resolution callbacks carry the recorded name), REQ-69 (unmuting clears the mark). Two columns, not three.
-- `cf1614c4` T20 (REQ-36 to REQ-38, REQ-68, REQ-69): `dashboard_actor` (nil, frozen at 1.0), run with
-  `instance_exec` in `ErrorsController#dashboard_actor_name`; `#recorded_actor(typed)` returns
-  `[name, verified]`. Migration `20261121000001_add_actor_verified_to_error_logs.rb`: `resolved_by_verified`
-  and `muted_by_verified`, nullable booleans, up/down with existence guards. The six commands take
-  `resolved_by_verified:` / `muted_by_verified:` and write a mark only when `ErrorLog.column_names` lists it.
-  The webhook's "Webhook" is verified. UPGRADING says names recorded before the upgrade show as unverified.
-  - The round-trip registry (`spec/db/migrations/round_trip_spec.rb`) lists the migration with
-    `already_up_and_down`; the first full run failed until it did.
-  - 19 deliberate breaks, all caught. The pre-migration example first missed its guard: a stubbed
-    `column_names` makes Rails drop the column from the UPDATE without a word, so it now checks what the
-    commands hand to `update!`.
-  - Down and up outside a transaction, by a probe: both columns go and come back on SQLite, PostgreSQL 16 and
-    MySQL 8.4.
-- `dde0e8be` T21 (REQ-39, REQ-67): an "unverified" badge (`.red-actor-unverified`) after an unverified resolver
-  or muter in the sidebar, never the assignee; with the setting on, the resolve and mute modals say "Recorded as
-  the signed-in user." instead of a name field. Two keys in 11 locales.
-- Full suite at `dde0e8be`: 7,608 examples, 0 failures, 9 pending. Lefthook's chaos run: 1,742 passed at each
-  code commit. Each task's specs: 0 failures on Rails 7.2.4, 8.0.5.2 and 8.1.4.1, PostgreSQL 16 and MySQL 8.4.
-- The shipkit reviewer, at `dde0e8be`: PASS, 7 MET (REQ-36 to REQ-39, REQ-67 to REQ-69), nothing beyond the spec,
-  no decision unfollowed. It noted that design.md's sidebar line numbers are from `4af038d2`, before the change.
+## New core rule (2026-11-29)
+- **No Known Gaps** (CLAUDE.md, Core Principles; MemPalace wing `rails_error_dashboard`, room `general`): a gap
+  or bug found during work is fixed, never left in the codebase or shipped as "known, not changed". In the
+  current PR when it's in that PR's area; otherwise a task in the current spec, due before the next release,
+  and the maintainer is told. PostgreSQL is about 99% of users: a PostgreSQL-only gap is never an edge case.
+
+## Done this session (2026-11-29)
+- Check-ins with the maintainer, each "yes to all": the repair's `down` does nothing; the round-trip registry
+  and schema.rb's version; a genuinely failed build in T28's test; T29 reads raw SQL and accepts an
+  `algorithm:` value containing `:concurrently`; the repair merges every table that points at an error log,
+  one transaction per group; the repair also builds a missing index; the No Known Gaps rule.
+- `3f96c6e6` T28 (REQ-48): `db/migrate/20261121000002_repair_group_identity_index.rb`. On PostgreSQL, when
+  the index is invalid (and since `140b0fc1`, missing): merge duplicates, then drop (if there is one) and build
+  the index, both concurrently. The merge moves occurrences, comments and occurrence contexts, adds the losers'
+  event-count buckets into the survivor's (`ON CONFLICT`), deletes their cascade patterns, and locks each
+  group's rows in its own transaction. `down` does nothing.
+- `c0fdeed2` T29 (REQ-49): `spec/migrations/concurrent_index_spec.rb`, a Prism scan of migrations after
+  `20261015000002`. Over every migration it flags 17 from before rc.1.
+- `0f8d5e24` ticks for T28-T29 and an earlier handoff; `abe8df70` the rule in CLAUDE.md.
+- `140b0fc1` (REQ-48 amended to "invalid or missing"): a probe showed a build that fails on a lock timeout
+  leaves no index, and a re-run that acted only on an invalid one wrote nothing. The new test injects that
+  failure for real: a second connection takes the table's lock just after the repair's drop.
+- `91ad6c7f` T37 (REQ-70, new): `20260915000001`'s merge does the same as the repair's (buckets one at a time,
+  for SQLite), reversing the earlier yes to leave it alone. TROUBLESHOOTING (both copies) tells a host stuck on
+  the old copy to replace it, and that each failed run of the old copy over-counted the survivor.
+- This commit: T37 ticked; this note.
+- Numbers: full suite at `91ad6c7f`, 7,630 examples, 0 failures, 17 pending (SQLite; `bin/check-schema-parity` agrees). Lefthook's chaos run: 1,742 passed at each code commit. The migration and docs
+  specs (`spec/migrations spec/db/migrations spec/docs`): 641 examples, 0 failures on SQLite, PostgreSQL 16 and
+  MySQL 8.4. Deliberate breaks: T28 23, T29 10, T37 12, all caught.
+- The shipkit reviewer, at `91ad6c7f`: PASS, REQ-48, REQ-49 and REQ-70 MET, nothing beyond the spec but the
+  CLAUDE.md rule, no decision unfollowed.
 
 ## Next step
-1. Ask the maintainer to push the branch and open PR 7. This PR adds a migration, so CI's Upgrade Path job runs.
-   When CI is green, they decide on the squash merge; then, with a yes, tick #374's item 7, adding "(#N)".
-   Then PR 9 (T28-T29) from the new main.
+1. Ask the maintainer to push the branch and open PR 9. It adds and changes migrations, so CI's Upgrade Path
+   job runs; T28 is done only when CI's PostgreSQL adapter job passes. When CI is green, they decide on the
+   squash merge; then, with a yes, tick #374's item 9, adding "(#N)". Then the known gaps as they place them,
+   and PR 8 (T22-T27) from the new main: read tasks.md and design.md for its designs first.
+
+## Known gaps waiting for the maintainer's placement (the rule says each gets fixed)
+- MySQL has no group-identity index (`20260915000001`: no partial indexes), so two racing captures can open
+  two groups there. Needs a design choice: a generated column with a unique index, or a functional index.
+- `UpdateErrorStatus` resolving through a status change records no resolver.
+- Baselines read no event-count buckets (REQ-66 only warns), so they undercount after occurrence retention.
+- Who assigned an error is unrecorded (an `assigned_by` column was rejected as a feature on 2026-11-28).
+- The REQ-52 test "stops counting blocks Rails never ran" relies on `GC.start`; the intermittent sync-app E0
+  chaos failure from PR 5 has no root cause yet.
+- `CreateIssueJob`'s unreachable rescue; debug detail lines double the "[RailsErrorDashboard]" prefix;
+  `_guides/notifications.md` lacks "Muting Notifications"; SimpleCov's `add_filter` deprecation;
+  spec/integration/host_conditions_spec.rb cites the slug and REQ numbers apart; PROJECT_MAP.md and ROADMAP
+  "Next up" are stale; the release-1-0-rc1 spec has drifted from its paths.
+- Not code: dependabot #371, #372, #380; four old worktrees and about 30 old local branches.
 
 ## Open questions
-- The UPGRADING bullet for the unverified mark was added during T20 without its own yes; the maintainer can
-  drop it before the push.
 - The 9 "Host conditions" CI rows: adding them to main's ruleset is a GitHub setting and needs a yes.
-- Release-please's #376 must not be merged; rc.2 is cut with a `Release-As: 1.0.0-rc.2` commit. The rc.2 notes
-  must say a manual `gem push` needs MFA, that notifications now retry (duplicates; the delivery header), that
-  `log_level` defaults to `:error`, that captures inside a host transaction wait for it to end, that
-  `occurrence_retention_days` exists and the overdue-retention banner can appear, and now that
-  `dashboard_actor` exists and existing names show as unverified.
-- The Upgrade Path job runs only on release PRs and migration PRs (a CI change needs a yes). The intermittent
-  sync-app E0 chaos failure from PR 5 didn't recur in this branch's chaos runs: watch.
-- Not verified: the REQ-52 test "stops counting blocks Rails never ran" relies on `GC.start` collecting lost
-  waiters; it passed every run so far.
-- Not changed: who assigned an error stays unrecorded (an `assigned_by` column was rejected as a feature);
-  `UpdateErrorStatus` resolving through a status change records no resolver.
-- Housekeeping, untouched: dependabot #371, #372, #380; four old worktrees beside the repo; PROJECT_MAP.md
-  stale; ROADMAP "Next up"; `_guides/notifications.md` missing "Muting Notifications"; `CreateIssueJob`'s
-  unreachable rescue; SimpleCov deprecation warnings; spec/integration/host_conditions_spec.rb cites the slug
-  and REQ numbers apart; debug detail lines double the "[RailsErrorDashboard]" prefix.
+- Release-please's #376 must not be merged; rc.2 is cut with a `Release-As: 1.0.0-rc.2` commit after PR 8. The
+  rc.2 notes must say a manual `gem push` needs MFA, that notifications now retry (duplicates; the delivery
+  header), that `log_level` defaults to `:error`, that captures inside a host transaction wait for it to end,
+  that `occurrence_retention_days` exists and the overdue-retention banner can appear, that `dashboard_actor`
+  exists and existing names show as unverified, that a PostgreSQL migration builds the group-identity index
+  if a failed build left it invalid or missing (a host that dropped it gets it back, duplicates merged), and
+  that `20260915000001` now merges everything that points at a duplicate.
+- The Upgrade Path job runs only on release PRs and migration PRs (a CI change needs a yes).
 
 ## Do not forget
-- **A new migration joins registries:** `spec/db/migrations/round_trip_spec.rb` lists every guarded migration;
-  grep spec/ for the newest version number before adding one. `bin/check-schema-parity` must pass, and
-  `spec/dummy/db/schema.rb`'s version moves with it.
+- **No Known Gaps:** never offer "known, not changed"; size a failure window by reproducing it.
+- **A new migration joins registries:** `spec/db/migrations/round_trip_spec.rb` lists every migration with an
+  `*_exists?` call; `spec/docs/rollback_docs_spec.rb` counts every file containing the word
+  `IrreversibleMigration`, comments included. `bin/check-schema-parity` must pass, and
+  `spec/dummy/db/schema.rb`'s version moves with it. A new index on an existing table must pass
+  `spec/migrations/concurrent_index_spec.rb`.
+- **Hosts keep copies of RED's migrations:** the installer copies only a missing one, so editing a shipped
+  migration reaches only hosts that copy it later; say what a host with the old copy does.
+- **Copied migration code runs against a later schema:** list every table pointing at the rows it moves or
+  deletes, and probe the copy on today's schema.
+- **Migration specs** use `type: :migration` and `self.use_transactional_tests = false`; without the type,
+  spec/support/database_cleaner.rb wraps the example in a transaction anyway.
 - **A stubbed `column_names` hides the write:** test a missing-column guard by what reaches `update!`.
 - **Occurrence rows are timestamps:** anything that deletes a live group's occurrences must bucket them first.
 - **The test transaction isn't joinable:** code that rolls back its own work uses `requires_new: true`, and its
@@ -77,8 +98,10 @@
   recreate `red-mysql84` on 127.0.0.1:3307 and load the time zone tables. DDL in a spec breaks on MySQL inside
   the test transaction: probe a migration's down outside it.
 - **PostgreSQL 16** on /tmp:5432: `createdb -h /tmp <name>`, `DATABASE_URL="postgres:///<name>?host=/tmp&pool=10"`.
-- **spec-check's file rule:** of two tasks listing one file, the later in tasks.md must be After the earlier
-  (T30 after T20, T34 after T27, T20 after T18: file overlaps only).
+  `UPDATE pg_index` needs a superuser: the local user and CI's `postgres:16` user both are.
+- **spec-check's file rule:** of two tasks listing one file, the later one in tasks.md's order must name the
+  earlier in After (T30 after T20, T34 after T27, T20 after T18, T28 after T20, T37 after T34; file overlaps
+  only). That is why T37 sits in its own section after T36.
 - **Commit signing goes through 1Password**; after a long hook it can fail: HEAD doesn't move, files stay
   staged; ask the maintainer to unlock, then retry.
 - **Agents and the working tree:** start a reviewer with `isolation: "worktree"`, give it the branch SHA, have it

@@ -125,6 +125,7 @@ These principles govern HOW work is done. Follow them when the path forward is c
 - **Simplicity First**: Make every change as simple as possible. Impact minimal code.
 - **No Laziness**: Find root causes. No temporary fixes. Senior developer standards.
 - **Minimal Impact**: Changes should only touch what's necessary. Avoid introducing bugs.
+- **No Known Gaps**: A gap or bug found during work is fixed, never left in the codebase or shipped as "known, not changed". Fix it in the current PR when it's in that PR's area; otherwise add a task to the current spec, due before the next release, and tell the maintainer. PostgreSQL is about 99% of users, so a PostgreSQL-only gap is never an edge case.
 
 ## Common Gotchas
 

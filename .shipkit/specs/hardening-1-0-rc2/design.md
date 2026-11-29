@@ -825,10 +825,44 @@ reaches them.
 
 **Decision.** Option 1. The duplicate-merge code is copied into the new migration, because a migration
 can't rely on another migration's class.
+- **Amended 2026-11-29, in T28, with the maintainer's yes:** the copied merge is extended, and it runs
+  before the drop. A probe on PostgreSQL 16 ran `20260915000001`'s merge on today's schema. A losing
+  duplicate with a comment or a cascade pattern fails it on a foreign key, after the survivor's count is
+  already summed, so each retry sums it again. Event-count buckets and occurrence contexts are left on the
+  deleted ids. An invalid index stops nothing, so on a host where it sat for months the duplicates have
+  such rows. The repair moves occurrences, comments and occurrence contexts to the survivor, adds the
+  losers' event-count buckets into the survivor's, and deletes their cascade patterns, which the detection
+  job builds again from occurrences. Each group merges in its own transaction with its rows locked, so a
+  capture's increment during a deploy is kept. The order is merge, drop, build: after any failure the
+  index is still there and still invalid, and the next `db:migrate` repairs it. `down` does nothing,
+  because the index is `20260915000001`'s, so `db:rollback` still stops at `20260915000001`. Not changed:
+  `20260915000001` has the same merge bug for a host that hasn't run it yet.
+- **Amended again 2026-11-29, in T28, with the maintainer's yes:** the repair also builds a missing index.
+  A probe on PostgreSQL 16: a concurrent build that fails on a lock timeout leaves no index, while one that
+  fails on a duplicate leaves an invalid one. The repair's own build can fail that way after its drop, and
+  a re-run that acted only on an invalid index wrote nothing and would have been recorded as done. It now
+  acts unless the index exists and is valid, and drops one only if there is one. After a failure at any
+  step the index is invalid or missing, and the next `db:migrate` repairs it. A PostgreSQL host that
+  dropped the index on purpose gets it back, with its duplicate groups merged.
+- **Amended 2026-11-29, under the maintainer's No Known Gaps rule (CLAUDE.md):** `20260915000001`'s merge
+  is fixed too (REQ-70, T37). This reverses the first amendment's "Not changed" and the maintainer's
+  earlier yes to leave it alone. Its merge becomes the repair's, but one event-count bucket at a time, the
+  same on SQLite and PostgreSQL, where the repair uses PostgreSQL's `ON CONFLICT`. Hosts keep their own
+  copies of RED's migrations and the installer copies only a missing one, so the fix reaches a host that
+  copies it after rc.2: one upgrading from 0.11.x or earlier. A host already stuck on the old copy's
+  foreign-key failure replaces its copy; TROUBLESHOOTING says how, and that each failed run of the old
+  copy had added the duplicates' counts to the survivor once more.
 
 REQ-49 is a spec. For migrations with a timestamp after the last one in rc.1, it scans `db/migrate/` and
 requires `algorithm: :concurrently` and `disable_ddl_transaction!` when a migration calls `add_index` on
 a table it doesn't create.
+- **Amended 2026-11-29, in T29, with the maintainer's yes:** the scan also reads raw SQL, and it accepts
+  an `algorithm:` whose value has `:concurrently` in it. Raw `CREATE INDEX` builds indexes in 6 migration
+  files, 5 of them without `CONCURRENTLY`. `algorithm: :concurrently` raises `ArgumentError` on SQLite and
+  MySQL (Rails 8.1.4.1, `schema_statements.rb:1537-1541`), so a migration for all three databases writes
+  `algorithm: (:concurrently if postgresql?)`. A plain `add_index` in the other branch of an `if`, the
+  shape of `20260915000001`, fails the scan on purpose. `add_reference` isn't read: no migration adds one
+  to an existing table. Run over every migration, the scan flags 17 from before rc.1.
 
 **Falsifiability.** No clear reversal condition identified: option 2 cannot reach the hosts that need it.
 **Fired-if.** manual

@@ -92,12 +92,21 @@ Comprehensive troubleshooting guide for Rails Error Dashboard. Solutions to comm
    `duplicate column name: instance_variables`, see
    [Stuck at db:migrate](/rails_error_dashboard/docs/upgrading/#stuck-at-dbmigrate-after-installing-040-to-081).
 
-3. **Drop and recreate (DEVELOPMENT ONLY)**:
+3. **`add_group_identity_unique_index_to_error_logs` fails on a foreign key** (an upgrade from 0.11.x or
+   earlier): your app's copy of that migration is from before 1.0.0-rc.2, and it can't merge duplicate
+   error groups that have comments or cascade patterns. The installer skips a migration you already have,
+   so delete your copy (`ls db/migrate | grep add_group_identity_unique_index`, or
+   `db/error_dashboard_migrate` with a separate database), run
+   `bin/rails generate rails_error_dashboard:install --no-interactive` to copy the current one, and run
+   `bin/rails db:migrate` again. Each failed run of the old copy had already added the duplicates' counts
+   to the group that keeps them, so that group's occurrence count can read high.
+
+4. **Drop and recreate (DEVELOPMENT ONLY)**:
    ```bash
    rails db:drop db:create db:migrate
    ```
 
-4. **Check database permissions**:
+5. **Check database permissions**:
    ```sql
    -- PostgreSQL
    GRANT ALL PRIVILEGES ON DATABASE your_db TO your_user;

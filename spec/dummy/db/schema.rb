@@ -16,7 +16,7 @@
 # (MySQL rejects an int -> bigint FK), and the swallowed-exceptions strings
 # carry the 250 limit the MySQL index-key migration leaves them with.
 # bin/check-schema-parity compares this file with the migrations.
-ActiveRecord::Schema[7.0].define(version: 2026_11_21_000001) do
+ActiveRecord::Schema[7.0].define(version: 2026_11_21_000002) do
   create_table "rails_error_dashboard_error_occurrence_contexts", force: :cascade do |t|
     t.bigint "error_occurrence_id", null: false
     t.bigint "error_log_id", null: false
