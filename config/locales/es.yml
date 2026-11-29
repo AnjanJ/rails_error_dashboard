@@ -229,6 +229,9 @@ es:
       show:
         page_title: Error n.º %{id}
         breadcrumb_errors: Errores
+        open_duplicate:
+          body: "Este grupo ya está abierto como otro error."
+          link: "Ir al error #%{id}"
         hero:
           reopened: Reabierto
           occurrences_html:
@@ -1347,6 +1350,9 @@ es:
         invalid: "Ese nivel de prioridad no existe"
       assign:
         blank: "Introduce un nombre para asignar este error"
+      open_duplicate:
+        named: "No se cambió nada: el error #%{id} ya está abierto para el mismo grupo. Trabaje en ese."
+        unknown: "No se cambió nada: ya hay otro error abierto para el mismo grupo."
       not_enabled: "%{feature} no está activado. Actívelo en %{file}"
       not_enabled_plural: "%{feature} no están activados. Actívelos en %{file}"
       not_enabled_options: "%{feature} no está activado. Active %{options} en %{file}"

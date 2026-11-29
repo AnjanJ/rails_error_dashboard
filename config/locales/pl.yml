@@ -229,6 +229,9 @@ pl:
       show:
         page_title: 'Błąd #%{id}'
         breadcrumb_errors: Błędy
+        open_duplicate:
+          body: "Ta grupa jest już otwarta jako inny błąd."
+          link: "Przejdź do błędu #%{id}"
         hero:
           reopened: Otwarty ponownie
           occurrences_html:
@@ -1369,6 +1372,9 @@ pl:
         invalid: "Taki poziom priorytetu nie istnieje"
       assign:
         blank: "Podaj nazwę osoby, do której chcesz przypisać ten błąd"
+      open_duplicate:
+        named: "Nic nie zmieniono: błąd #%{id} jest już otwarty dla tej samej grupy. Pracuj nad nim."
+        unknown: "Nic nie zmieniono: inny błąd jest już otwarty dla tej samej grupy."
       not_enabled: "%{feature} nie jest włączone. Włącz w %{file}"
       not_enabled_plural: "%{feature} nie są włączone. Włącz je w %{file}"
       not_enabled_options: "%{feature} nie jest włączone. Włącz %{options} w %{file}"

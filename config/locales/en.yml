@@ -355,6 +355,9 @@ en:
         # %{id} is the error's database id.
         page_title: "Error #%{id}"
         breadcrumb_errors: "Errors"
+        open_duplicate:
+          body: "This group is already open as another error."
+          link: "Go to error #%{id}"
 
         hero:
           reopened: "Reopened"
@@ -1746,6 +1749,11 @@ en:
         invalid: "That priority level does not exist"
       assign:
         blank: "Enter a name to assign this error to"
+      # REQ-79: a resolved error can't be reopened while an open error holds
+      # its group. %{id} is the open error's database id.
+      open_duplicate:
+        named: "Nothing changed: error #%{id} is already open for the same group. Work on that one."
+        unknown: "Nothing changed: another error is already open for the same group."
 
       # The "X is not enabled" notice was written out eleven times with only
       # the feature name changing. Two keys rather than one because English

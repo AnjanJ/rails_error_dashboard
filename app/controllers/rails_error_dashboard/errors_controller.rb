@@ -173,7 +173,9 @@ module RailsErrorDashboard
 
     def assign
       result = Commands::AssignError.call(params[:id], assigned_to: params[:assigned_to])
-      flash[:alert] = red_t("red.flash.assign.blank") unless result[:success]
+      unless result[:success]
+        flash[:alert] = result[:reason] == :open_duplicate ? open_duplicate_alert(result[:open_error]) : red_t("red.flash.assign.blank")
+      end
       redirect_to error_path(result[:error], **app_context_params)
     end
 
@@ -222,6 +224,8 @@ module RailsErrorDashboard
       # change look like a successful one.
       if result[:success]
         flash[:notice] = red_t("red.flash.status.updated", status: status_flash_label(error.status))
+      elsif result[:reason] == :open_duplicate
+        flash[:alert] = open_duplicate_alert(result[:open_error])
       elsif result[:reason] == :invalid_transition
         flash[:alert] = red_t("red.flash.status.invalid_transition",
                               from: status_flash_label(error.status), to: status_flash_label(params[:status]))
@@ -926,6 +930,16 @@ module RailsErrorDashboard
     # value ("new" has no key) falls back to the raw text.
     def status_flash_label(status)
       red_t("red.errors.row.status.#{status}", default: status.to_s.tr("_", " "))
+    end
+
+    # A resolved error couldn't be reopened because an open error holds its
+    # group (REQ-79). The message names the open error; the error page links it
+    # from the id left here, since a flash is shown as text.
+    def open_duplicate_alert(open_error)
+      return red_t("red.flash.open_duplicate.unknown") unless open_error
+
+      flash[:open_duplicate_id] = open_error.id
+      red_t("red.flash.open_duplicate.named", id: open_error.id)
     end
 
     # Longest name the actor columns take: MySQL's limit for a string column.

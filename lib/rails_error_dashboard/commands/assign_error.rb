@@ -4,8 +4,9 @@ module RailsErrorDashboard
   module Commands
     # Command: Assign an error to a user
     # This is a write operation that updates assignment fields on an ErrorLog record
-    # Returns {success: bool, error: ErrorLog}; a failure also carries
-    # reason: :blank_assignee and writes nothing.
+    # Returns {success: bool, error: ErrorLog}; a failure also carries a reason
+    # and writes nothing: :blank_assignee, or :open_duplicate with the
+    # open_error that already holds a resolved error's group (REQ-79).
     class AssignError
       MAX_ASSIGNEE_LENGTH = 255
 
@@ -26,11 +27,22 @@ module RailsErrorDashboard
         assignee = @assigned_to.is_a?(String) ? @assigned_to.strip.presence : nil
         return { success: false, error: error, reason: :blank_assignee } unless assignee
 
-        error.update!(
-          assigned_to: assignee.truncate(MAX_ASSIGNEE_LENGTH, omission: ""),
-          assigned_at: Time.current,
-          **status_attributes(error)
-        )
+        begin
+          # A savepoint: on PostgreSQL the refusal below would otherwise abort
+          # a transaction around this command.
+          ErrorLog.transaction(requires_new: true) do
+            error.update!(
+              assigned_to: assignee.truncate(MAX_ASSIGNEE_LENGTH, omission: ""),
+              assigned_at: Time.current,
+              **status_attributes(error)
+            )
+          end
+        rescue ActiveRecord::RecordNotUnique
+          # Assigning reopens a resolved error, and an unresolved one already
+          # holds its group identity (REQ-79). Nothing changes.
+          error.reload
+          return { success: false, error: error, reason: :open_duplicate, open_error: Queries::UnresolvedTwin.call(error) }
+        end
         # The stat cards are cached; a reopened error must show up at once.
         Services::AnalyticsCacheManager.clear if error.saved_change_to_resolved?
 

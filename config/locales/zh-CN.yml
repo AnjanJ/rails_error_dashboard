@@ -215,6 +215,9 @@ zh-CN:
       show:
         page_title: '错误 #%{id}'
         breadcrumb_errors: 错误
+        open_duplicate:
+          body: "该分组已作为另一条错误处于未解决状态。"
+          link: "前往错误 #%{id}"
         hero:
           reopened: 已重新打开
           occurrences_html:
@@ -1154,6 +1157,9 @@ zh-CN:
         invalid: "该优先级不存在"
       assign:
         blank: "请输入要分配此错误的人员姓名"
+      open_duplicate:
+        named: "未作更改：同一分组的错误 #%{id} 已处于未解决状态。请在那条错误上处理。"
+        unknown: "未作更改：同一分组已有另一条未解决的错误。"
       not_enabled: "%{feature}未启用。请在 %{file} 中启用。"
       not_enabled_plural: "%{feature}未启用。请在 %{file} 中启用。"
       not_enabled_options: "%{feature}未启用。请在 %{file} 中启用 %{options}。"

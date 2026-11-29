@@ -228,6 +228,9 @@ it:
       show:
         page_title: 'Errore #%{id}'
         breadcrumb_errors: Errori
+        open_duplicate:
+          body: "Questo gruppo è già aperto come un altro errore."
+          link: "Vai all'errore #%{id}"
         hero:
           reopened: Riaperto
           occurrences_html:
@@ -1337,6 +1340,9 @@ it:
         invalid: "Questo livello di priorità non esiste"
       assign:
         blank: "Inserisci un nome a cui assegnare questo errore"
+      open_duplicate:
+        named: "Nessuna modifica: l'errore #%{id} è già aperto per lo stesso gruppo. Lavora su quello."
+        unknown: "Nessuna modifica: un altro errore è già aperto per lo stesso gruppo."
       not_enabled: "%{feature} non è abilitato. Abilitalo in %{file}"
       not_enabled_plural: "%{feature} non sono abilitati. Abilitali in %{file}"
       not_enabled_options: "%{feature} non è abilitato. Abilita %{options} in %{file}"

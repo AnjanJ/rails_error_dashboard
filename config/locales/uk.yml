@@ -229,6 +229,9 @@ uk:
       show:
         page_title: 'Помилка #%{id}'
         breadcrumb_errors: Помилки
+        open_duplicate:
+          body: "Ця група вже відкрита як інша помилка."
+          link: "Перейти до помилки #%{id}"
         hero:
           reopened: Відкрито знову
           occurrences_html:
@@ -1367,6 +1370,9 @@ uk:
         invalid: "Такого рівня пріоритету не існує"
       assign:
         blank: "Введіть ім'я того, кому призначити цю помилку"
+      open_duplicate:
+        named: "Нічого не змінено: помилка #%{id} уже відкрита для тієї самої групи. Працюйте з нею."
+        unknown: "Нічого не змінено: для тієї самої групи вже відкрита інша помилка."
       not_enabled: "%{feature} не увімкнено. Увімкніть у %{file}"
       not_enabled_plural: "%{feature} не увімкнено. Увімкніть їх у %{file}"
       not_enabled_options: "%{feature} не увімкнено. Увімкніть %{options} у %{file}"

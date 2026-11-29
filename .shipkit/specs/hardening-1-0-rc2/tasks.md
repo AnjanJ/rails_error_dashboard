@@ -536,8 +536,10 @@ Each pull request merges before the next branch starts from main. Rules for ever
   - After: T19, T28, T37
   - Done when: `rspec spec/migrations spec/db/migrations spec/docs` → 0 failures on SQLite, PostgreSQL, MySQL
     and MariaDB, and the full suite → 0 failures on SQLite and MySQL
-- [ ] **T46** Reopening a resolved duplicate refuses and links the open group → REQ-79
-  - Files: lib/rails_error_dashboard/commands/assign_error.rb, lib/rails_error_dashboard/commands/update_error_status.rb, app/controllers/rails_error_dashboard/errors_controller.rb, app/controllers/rails_error_dashboard/webhooks_controller.rb, config/locales/, spec/commands/assign_error_spec.rb, spec/commands/update_error_status_spec.rb, spec/requests/open_duplicate_refusal_spec.rb, spec/controllers/webhooks_controller_spec.rb
+- [x] **T46** Reopening a resolved duplicate refuses and links the open group → REQ-79
+  - Files: lib/rails_error_dashboard/commands/assign_error.rb, lib/rails_error_dashboard/commands/update_error_status.rb, app/controllers/rails_error_dashboard/errors_controller.rb, app/controllers/rails_error_dashboard/webhooks_controller.rb, config/locales/, spec/commands/assign_error_spec.rb, spec/commands/update_error_status_spec.rb, spec/requests/open_duplicate_refusal_spec.rb, spec/controllers/webhooks_controller_spec.rb, lib/rails_error_dashboard/queries/unresolved_twin.rb, lib/rails_error_dashboard.rb, spec/queries/unresolved_twin_spec.rb, app/views/rails_error_dashboard/errors/show.html.erb
+    A flash is shown as text (the layout HTML-escapes it; probe: `tasks/scratch/t46/flash_xss_probe.log`), so
+    the message names the open error and the error page links it from `flash[:open_duplicate_id]`.
   - Test: spec/commands/assign_error_spec.rb, spec/commands/update_error_status_spec.rb and
     spec/requests/open_duplicate_refusal_spec.rb, on SQLite, PostgreSQL and MySQL (after T38), with a
     resolved and an unresolved error holding one identity:

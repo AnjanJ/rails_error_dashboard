@@ -29,16 +29,26 @@ module RailsErrorDashboard
           return { success: false, error: error, reason: :invalid_transition }
         end
 
-        error.transaction do
-          error.update!(status_attributes(error))
+        begin
+          # A savepoint: on PostgreSQL the refusal below would otherwise abort
+          # a transaction around this command.
+          ErrorLog.transaction(requires_new: true) do
+            error.update!(status_attributes(error))
 
-          # Add comment about status change
-          if @comment.present?
-            error.comments.create!(
-              author_name: error.assigned_to || "System",
-              body: "Status changed to #{@status}: #{@comment}"
-            )
+            # Add comment about status change
+            if @comment.present?
+              error.comments.create!(
+                author_name: error.assigned_to || "System",
+                body: "Status changed to #{@status}: #{@comment}"
+              )
+            end
           end
+        rescue ActiveRecord::RecordNotUnique
+          # Moving a resolved error to "new" reopens it, and an unresolved one
+          # already holds its group identity (REQ-79). Nothing changes, the
+          # comment included.
+          error.reload
+          return { success: false, error: error, reason: :open_duplicate, open_error: Queries::UnresolvedTwin.call(error) }
         end
 
         # The stat cards are cached; a user action must show up at once.
