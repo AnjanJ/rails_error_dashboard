@@ -341,7 +341,7 @@ Each pull request merges before the next branch starts from main. Rules for ever
       that spans a line break keeps its class on both rows.
   - After: T22
   - Done when: `rspec spec/requests/csp_compatibility_spec.rb spec/system/csp_compatibility_spec.rb` → 0 failures; `rspec spec/requests/cdn_integrity_spec.rb` → 0 failures
-- [ ] **T24** MTTR computed in SQL → REQ-44
+- [x] **T24** MTTR computed in SQL → REQ-44
   - Files: lib/rails_error_dashboard/queries/mttr_stats.rb, spec/queries/mttr_stats_spec.rb
   - Test: spec/queries/mttr_stats_spec.rb:
     - a fixture with known durations gives the same overall, by-platform, by-severity and weekly values
