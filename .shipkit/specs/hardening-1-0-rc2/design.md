@@ -825,6 +825,18 @@ reaches them.
 
 **Decision.** Option 1. The duplicate-merge code is copied into the new migration, because a migration
 can't rely on another migration's class.
+- **Amended 2026-11-29, in T28, with the maintainer's yes:** the copied merge is extended, and it runs
+  before the drop. A probe on PostgreSQL 16 ran `20260915000001`'s merge on today's schema. A losing
+  duplicate with a comment or a cascade pattern fails it on a foreign key, after the survivor's count is
+  already summed, so each retry sums it again. Event-count buckets and occurrence contexts are left on the
+  deleted ids. An invalid index stops nothing, so on a host where it sat for months the duplicates have
+  such rows. The repair moves occurrences, comments and occurrence contexts to the survivor, adds the
+  losers' event-count buckets into the survivor's, and deletes their cascade patterns, which the detection
+  job builds again from occurrences. Each group merges in its own transaction with its rows locked, so a
+  capture's increment during a deploy is kept. The order is merge, drop, build: after any failure the
+  index is still there and still invalid, and the next `db:migrate` repairs it. `down` does nothing,
+  because the index is `20260915000001`'s, so `db:rollback` still stops at `20260915000001`. Not changed:
+  `20260915000001` has the same merge bug for a host that hasn't run it yet.
 
 REQ-49 is a spec. For migrations with a timestamp after the last one in rc.1, it scans `db/migrate/` and
 requires `algorithm: :concurrently` and `disable_ddl_transaction!` when a migration calls `add_index` on
