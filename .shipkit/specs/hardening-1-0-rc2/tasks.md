@@ -569,7 +569,7 @@ Each pull request merges before the next branch starts from main. Rules for ever
     and raises nothing, on the increment path and on the create-race retry.
   - After: T38
   - Done when: `rspec spec/commands/find_or_increment_error_spec.rb` → 0 failures on SQLite, PostgreSQL and MySQL
-- [ ] **T49** The environment backfill leaves a colliding error as it is and says how many → REQ-81
+- [x] **T49** The environment backfill leaves a colliding error as it is and says how many → REQ-81
   - Files: lib/rails_error_dashboard/commands/backfill_environments.rb, lib/tasks/rails_error_dashboard_tasks.rake, spec/commands/backfill_environments_spec.rb
   - Test: spec/commands/backfill_environments_spec.rb, on SQLite, PostgreSQL and MySQL (after T38): with one
     NULL-environment error whose environment an open twin holds and others that don't collide, the others
