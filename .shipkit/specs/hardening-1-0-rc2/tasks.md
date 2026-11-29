@@ -349,7 +349,7 @@ Each pull request merges before the next branch starts from main. Rules for ever
     - no `ErrorLog` is instantiated.
   - After: none
   - Done when: `rspec spec/queries` → 0 failures, here and on the PostgreSQL and MySQL adapter jobs in CI
-- [ ] **T25** Filter options cached per application → REQ-45
+- [x] **T25** Filter options cached per application → REQ-45
   - Files: lib/rails_error_dashboard/queries/filter_options.rb, spec/queries/filter_options_spec.rb, lib/rails_error_dashboard/commands/unassign_error.rb
     Amended 2026-11-29, in T25: `UnassignError` didn't clear the cache (design.md, REQ-45).
   - Test: spec/queries/filter_options_spec.rb:

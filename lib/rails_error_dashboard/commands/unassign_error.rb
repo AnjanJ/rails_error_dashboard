@@ -19,6 +19,9 @@ module RailsErrorDashboard
           assigned_to: nil,
           assigned_at: nil
         )
+        # The assignee filter is cached (Queries::FilterOptions), as the stat
+        # cards are; a user action must show up at once.
+        Services::AnalyticsCacheManager.clear
         error
       end
     end
