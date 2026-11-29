@@ -561,7 +561,7 @@ Each pull request merges before the next branch starts from main. Rules for ever
       fails, and the file's header comment says so.
   - After: T29, T38
   - Done when: `rspec spec/migrations/concurrent_index_spec.rb` → 0 failures
-- [ ] **T48** A capture that gives a group its environment joins the open group holding that identity → REQ-80
+- [x] **T48** A capture that gives a group its environment joins the open group holding that identity → REQ-80
   - Files: lib/rails_error_dashboard/commands/find_or_increment_error.rb, spec/commands/find_or_increment_error_spec.rb
   - Test: spec/commands/find_or_increment_error_spec.rb, on SQLite, PostgreSQL and MySQL (after T38): an open
     NULL-environment group seen recently and an open "production" twin quiet for more than a day, both with

@@ -307,9 +307,32 @@ module RailsErrorDashboard
         { environment: @attributes[:environment] }
       end
 
+      # Writes attrs to an open group and returns the group that counted the
+      # occurrence. Giving a group the capture's environment changes its group
+      # identity, and an open group may hold that identity already: pre-0.12
+      # history, reopened, keeps group_window NULL. The unique index refuses,
+      # and the occurrence is counted on that group instead (REQ-80). Only that
+      # write takes a savepoint, as in reopen_existing, because on PostgreSQL a
+      # unique violation poisons the enclosing transaction; every other
+      # increment writes as before.
+      def update_or_claim(error, attrs)
+        unless attrs.key?(:environment)
+          error.update!(attrs)
+          return error
+        end
+
+        begin
+          ErrorLog.transaction(requires_new: true) { error.update!(attrs) }
+          error
+        rescue ActiveRecord::RecordNotUnique
+          group_window = error.respond_to?(:group_window) ? error.group_window : nil
+          claim_conflicting_row(environment: attrs[:environment], group_window: group_window, error_hash: error.error_hash) || raise
+        end
+      end
+
       def increment_existing(error)
         refreshed = latest_context
-        error.update!(
+        update_or_claim(error,
           occurrence_count: error.occurrence_count + 1,
           last_seen_at: Time.current,
           user_id: @attributes[:user_id] || error.user_id,
@@ -322,7 +345,6 @@ module RailsErrorDashboard
           **backtrace_upgrade(error),
           **environment_adoption(error)
         )
-        error
       end
 
       def reopen_existing(error)
@@ -410,13 +432,12 @@ module RailsErrorDashboard
         retry_existing = find_unresolved
 
         if retry_existing
-          retry_existing.update!(
+          update_or_claim(retry_existing,
             occurrence_count: retry_existing.occurrence_count + 1,
             last_seen_at: Time.current,
             **latest_context,
             **environment_adoption(retry_existing)
           )
-          retry_existing
         else
           # Also check resolved in race condition path
           retry_resolved = with_environment(
