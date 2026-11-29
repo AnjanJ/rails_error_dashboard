@@ -17,7 +17,7 @@ Eleven pull requests, in this order:
 6. T17-T19: data lifecycle.
 7. T20-T21: the audit actor.
 8. T22-T27: dashboard and queries.
-9. T28-T29: migrations.
+9. T28-T29: migrations. T37 joined them on 2026-11-29, under the maintainer's No Known Gaps rule.
 10. T30-T31: host conditions. They wait for S1's amendment, which may change T30's file list.
 11. T33-T34: capture failures, from S2's amendment (2026-11-20). T36 joined them on 2026-11-27, with the
     maintainer's yes.
@@ -491,6 +491,17 @@ Each pull request merges before the next branch starts from main. Rules for ever
     PR 8 takes the conflict.
   - Done when: the read-through above passes, and `git grep -n "enable_internal_logging"` in `docs/` and
     `_getting_started/` shows no line saying it is needed for errors
+
+## Migrations, added under the No Known Gaps rule (2026-11-29)
+- [ ] **T37** The shipped group-identity migration merges everything that points at a duplicate → REQ-70
+  - Files: db/migrate/20260915000001_add_group_identity_unique_index_to_error_logs.rb, spec/db/migrations/group_identity_merge_spec.rb, docs/TROUBLESHOOTING.md, _reference/troubleshooting.md
+  - Test: spec/db/migrations/group_identity_merge_spec.rb, on SQLite and PostgreSQL (MySQL builds no such index):
+    - a losing duplicate's occurrence, occurrence context, comment and event-count buckets go to the survivor,
+      and its cascade patterns are deleted;
+    - a foreign key the migration doesn't know stops it with no count changed, and the next run finishes;
+    - on PostgreSQL, a capture holding a duplicate's row lock is waited for.
+  - After: T28, T34
+  - Done when: `rspec spec/db/migrations` → 0 failures on SQLite, PostgreSQL and MySQL
 
 ## After the gate
 Release steps, not tasks: each needs the maintainer's yes.

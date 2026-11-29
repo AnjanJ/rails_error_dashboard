@@ -244,6 +244,11 @@ was last seen less than `retention_days` ago (`RetentionCleanupJob.expired_scope
   index.
 - **REQ-49.** Every migration added after 1.0.0-rc.1 that adds an index to an existing RED table shall
   build it concurrently on PostgreSQL.
+- **REQ-70.** When `20260915000001` merges duplicate error groups, it shall move every row that points at a
+  losing duplicate to the survivor, or merge it there, and a merge that fails shall change no count.
+
+  Added 2026-11-29, in PR 9, under the maintainer's No Known Gaps rule (CLAUDE.md). A probe ran this
+  migration's merge on today's schema: see design.md, the repair decision's first amendment.
 
 ### Chaos
 - **REQ-50.** The pre-release chaos tests shall cover a deploy from two release directories, a report

@@ -72,8 +72,8 @@ class AddGroupIdentityUniqueIndexToErrorLogs < ActiveRecord::Migration[7.0]
     # A host upgrading may already hold duplicates created by the very race
     # this index prevents. Building the index over them would fail, so merge
     # them first: the survivor keeps the summed occurrence_count and the widest
-    # time range, and the losers are deleted after their occurrence rows are
-    # re-pointed at the survivor.
+    # time range, everything that points at a loser moves to the survivor, and
+    # the losers are deleted.
     deduplicate_existing_groups!
 
     if postgresql?
@@ -131,27 +131,64 @@ class AddGroupIdentityUniqueIndexToErrorLogs < ActiveRecord::Migration[7.0]
       scope = environment.nil? ? scope.where(environment: nil) : scope.where(environment: environment)
       scope = group_window.nil? ? scope.where(group_window: nil) : scope.where(group_window: group_window)
 
-      rows = scope.order(:id).to_a
-      next if rows.size < 2
+      # One transaction per group, so a failure changes no count and a re-run
+      # starts again.
+      merged = ErrorLogRow.transaction(requires_new: true) { merge_group!(scope) }
+      say "merged #{merged[:losers]} duplicate group(s) into error log #{merged[:survivor]}", true if merged
+    end
+  end
 
-      survivor = rows.first
-      losers = rows[1..]
+  # The rows are locked where the database can: a capture that increments one
+  # of them during a deploy finishes first, and its count is in the sum.
+  def merge_group!(scope)
+    rows = scope.order(:id).lock.to_a
+    return if rows.size < 2
 
-      total = rows.sum { |r| r.occurrence_count.to_i }
-      first_seen = rows.filter_map { |r| r.occurred_at }.min
-      last_seen = rows.filter_map { |r| r.last_seen_at || r.occurred_at }.max
+    survivor = rows.first
+    loser_ids = rows[1..].map(&:id)
 
-      if occurrences_table?
-        OccurrenceRow.where(error_log_id: losers.map(&:id)).update_all(error_log_id: survivor.id)
+    move_dependents!(survivor.id, loser_ids)
+
+    updates = { occurrence_count: rows.sum { |r| r.occurrence_count.to_i } }
+    first_seen = rows.filter_map(&:occurred_at).min
+    last_seen = rows.filter_map { |r| r.last_seen_at || r.occurred_at }.max
+    updates[:occurred_at] = first_seen if first_seen
+    updates[:last_seen_at] = last_seen if last_seen
+    ErrorLogRow.where(id: survivor.id).update_all(updates)
+    ErrorLogRow.where(id: loser_ids).delete_all
+
+    { survivor: survivor.id, losers: loser_ids.size }
+  end
+
+  # Comments and cascade patterns have foreign keys to the losers. Tables a
+  # later migration creates are checked for, in case they exist already.
+  def move_dependents!(survivor_id, loser_ids)
+    [ OccurrenceRow, CommentRow, OccurrenceContextRow ].each do |model|
+      model.where(error_log_id: loser_ids).update_all(error_log_id: survivor_id) if table_exists?(model.table_name)
+    end
+
+    merge_event_counts!(survivor_id, loser_ids) if table_exists?(EventCountRow.table_name)
+
+    # Derived from occurrences, which now belong to the survivor: the cascade
+    # detection job builds them again.
+    if table_exists?(CascadePatternRow.table_name)
+      CascadePatternRow.where(parent_error_id: loser_ids).or(CascadePatternRow.where(child_error_id: loser_ids)).delete_all
+    end
+  end
+
+  # One bucket per group and time (a unique index), so a loser's count is
+  # added to the survivor's bucket for the same time instead of moved. One
+  # bucket at a time, which SQLite and PostgreSQL both do the same way.
+  def merge_event_counts!(survivor_id, loser_ids)
+    count = connection.quote_column_name("count")
+    EventCountRow.where(error_log_id: loser_ids).order(:id).each do |bucket|
+      kept = EventCountRow.where(error_log_id: survivor_id, bucket_at: bucket.bucket_at).pick(:id)
+      if kept
+        EventCountRow.where(id: kept).update_all("#{count} = #{count} + #{bucket.read_attribute('count').to_i}")
+        EventCountRow.where(id: bucket.id).delete_all
+      else
+        EventCountRow.where(id: bucket.id).update_all(error_log_id: survivor_id)
       end
-
-      updates = { occurrence_count: total }
-      updates[:occurred_at] = first_seen if first_seen
-      updates[:last_seen_at] = last_seen if last_seen
-      ErrorLogRow.where(id: survivor.id).update_all(updates)
-      ErrorLogRow.where(id: losers.map(&:id)).delete_all
-
-      say "merged #{losers.size} duplicate group(s) into error log #{survivor.id}", true
     end
   end
 
@@ -180,10 +217,6 @@ class AddGroupIdentityUniqueIndexToErrorLogs < ActiveRecord::Migration[7.0]
     postgresql? ? "false" : "0"
   end
 
-  def occurrences_table?
-    table_exists?(:rails_error_dashboard_error_occurrences)
-  end
-
   def postgresql?
     connection.adapter_name.downcase == "postgresql"
   end
@@ -202,6 +235,26 @@ class AddGroupIdentityUniqueIndexToErrorLogs < ActiveRecord::Migration[7.0]
 
   class OccurrenceRow < ActiveRecord::Base
     self.table_name = "rails_error_dashboard_error_occurrences"
+    self.inheritance_column = nil
+  end
+
+  class CommentRow < ActiveRecord::Base
+    self.table_name = "rails_error_dashboard_error_comments"
+    self.inheritance_column = nil
+  end
+
+  class OccurrenceContextRow < ActiveRecord::Base
+    self.table_name = "rails_error_dashboard_error_occurrence_contexts"
+    self.inheritance_column = nil
+  end
+
+  class EventCountRow < ActiveRecord::Base
+    self.table_name = "rails_error_dashboard_event_counts"
+    self.inheritance_column = nil
+  end
+
+  class CascadePatternRow < ActiveRecord::Base
+    self.table_name = "rails_error_dashboard_cascade_patterns"
     self.inheritance_column = nil
   end
 end

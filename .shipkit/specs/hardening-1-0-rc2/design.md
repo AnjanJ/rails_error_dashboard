@@ -844,6 +844,14 @@ can't rely on another migration's class.
   acts unless the index exists and is valid, and drops one only if there is one. After a failure at any
   step the index is invalid or missing, and the next `db:migrate` repairs it. A PostgreSQL host that
   dropped the index on purpose gets it back, with its duplicate groups merged.
+- **Amended 2026-11-29, under the maintainer's No Known Gaps rule (CLAUDE.md):** `20260915000001`'s merge
+  is fixed too (REQ-70, T37). This reverses the first amendment's "Not changed" and the maintainer's
+  earlier yes to leave it alone. Its merge becomes the repair's, but one event-count bucket at a time, the
+  same on SQLite and PostgreSQL, where the repair uses PostgreSQL's `ON CONFLICT`. Hosts keep their own
+  copies of RED's migrations and the installer copies only a missing one, so the fix reaches a host that
+  copies it after rc.2: one upgrading from 0.11.x or earlier. A host already stuck on the old copy's
+  foreign-key failure replaces its copy; TROUBLESHOOTING says how, and that each failed run of the old
+  copy had added the duplicates' counts to the survivor once more.
 
 REQ-49 is a spec. For migrations with a timestamp after the last one in rc.1, it scans `db/migrate/` and
 requires `algorithm: :concurrently` and `disable_ddl_transaction!` when a migration calls `add_index` on
