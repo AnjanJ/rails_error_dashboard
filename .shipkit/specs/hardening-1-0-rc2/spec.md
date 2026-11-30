@@ -37,6 +37,15 @@ the behaviour. The review's evidence and the maintainer's answers are in `intake
   in `design.md`.
 - **REQ-3.** The fingerprint shall include the first app frame's method name and shall not include its
   line number.
+- **REQ-85.** When the first app frame is in a compiled template, the fingerprint shall use the frame's
+  file alone, without the method ActionView compiles the template into.
+
+  Added 2026-11-30, in PR 8 (T53), with the maintainer's yes, under the No Known Gaps rule. ActionView names
+  that method `_<template path>__<String#hash>_<object id>` (actionview 7.1 to 8.1 alike), and `String#hash` is
+  random per process: one error raised in a template got v2 `3048776bfdc49a04` in one process and
+  `c868d064cd041f07` in another, and a new v2 in one process once its template cache was cleared
+  (`tasks/scratch/pr8/t52/template_probe*.log`), so each view error would open a group per worker and per
+  restart. rc.1's v1 used the file path only; this was new in rc.2, before its release.
 - **REQ-4.** When the exception is a `NameError` (including `NoMethodError`), the fingerprint shall
   include the exception's `name`.
 - **REQ-5.** When a capture finds no open group with its v2 fingerprint and finds one with its v1
@@ -298,13 +307,21 @@ was last seen less than `retention_days` ago (`RetentionCleanupJob.expired_scope
   Ruby's (`ruby/...`) and now keep their path. `ErrorHashGenerator.call` (rc.1's v1) is unchanged: it must
   reproduce rc.1's hash.
 - **REQ-84.** `ErrorHashGenerator.from_attributes`' significant frames shall carry each frame's method on every
-  supported Ruby, as Ruby 3.3 writes it (`block in total`, without 3.4's `Order#` owner).
+  supported Ruby, as Ruby 3.3 writes it (`block in total`, without 3.4's `Order#` owner), shall count a frame
+  whatever its file's extension, and shall leave out a compiled template's method (REQ-85).
 
   Added 2026-11-30, in T50, with the maintainer's yes, under the No Known Gaps rule. `extract_file_and_method`
   reads only the backtick quotes of Ruby 3.3 and earlier, so on 3.4 and later a frame is its file alone and
   two crashes in different methods of one file, with one message, share a group
   (`tasks/scratch/pr8/t50/probe_readers_head.log`). Ruby 3.3's hashes don't change; 3.4's and later change
   once, in the same release as REQ-82's, and a later Ruby upgrade no longer changes them.
+
+  Amended 2026-11-30, in PR 8, with the maintainer's yes: frames of any extension. `extract_significant_frames`
+  picks its lines before it drops those whose file doesn't end in `.rb`, so a template's frame (`.erb`,
+  `.haml`), `bin/rails` or `-e` took one of the three places and added nothing: errors in
+  `orders/show.html.erb` and `invoices/show.html.erb` under one controller had the same frames
+  (`tasks/scratch/pr8/t50/probe_non_rb.log`). So the hash also changes, once, on Ruby 3.3, for a trace
+  whose first frames include one.
 
 ### Migrations
 - **REQ-48.** On PostgreSQL, when `index_error_logs_on_group_identity` is invalid or missing, a migration

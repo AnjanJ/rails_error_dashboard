@@ -23,7 +23,7 @@ Thirteen pull requests, in this order:
 7. T20-T21: the audit actor.
 8. T22-T27: dashboard and queries. T39-T40 joined them on 2026-11-29, under the No Known Gaps rule, and T50
    joined them the same day, with the maintainer's yes. T52 joined them on 2026-11-30, with the maintainer's
-   yes, and T50 grew to the capture path.
+   yes, and T50 grew to the capture path; T53 joined them the same day, with the maintainer's yes.
 9. T28-T29: migrations. T37 joined them on 2026-11-29, under the maintainer's No Known Gaps rule.
 10. T30-T31: host conditions. They wait for S1's amendment, which may change T30's file list.
 11. T33-T34: capture failures, from S2's amendment (2026-11-20). T36 joined them on 2026-11-27, with the
@@ -36,7 +36,7 @@ Thirteen pull requests, in this order:
 Each pull request merges before the next branch starts from main. Rules for every task:
 - Code tasks write their test first, see it fail for the right reason, and cite
   `hardening-1-0-rc2/REQ-N`.
-- Capture-path tasks (T3-T5, T7, T11, T13, T30, T32, T33, T36, T50) also run `bin/benchmark`, and their pull
+- Capture-path tasks (T3-T5, T7, T11, T13, T30, T32, T33, T36, T50, T53) also run `bin/benchmark`, and their pull
   request records the capture and storm-check medians against rc.1's.
 
 `rspec` below stands for `env -u RAILS_VERSION mise exec ruby@3.4.5 -- bundle exec rspec`.
@@ -665,10 +665,23 @@ Each pull request merges before the next branch starts from main. Rules for ever
 - [ ] **T52** `from_attributes`' frames carry the method on every Ruby → REQ-84
   - Files: lib/rails_error_dashboard/services/error_normalizer.rb, spec/services/error_normalizer_spec.rb
     Added 2026-11-30, with the maintainer's yes, under the No Known Gaps rule (design.md, the REQ-84 decision).
+    Amended 2026-11-30, with the maintainer's yes: frames of any extension, and a compiled template's method
+    left out (REQ-84 amended).
   - Test: spec/services/error_normalizer_spec.rb: a Ruby 3.4 line (`in 'block in Order#total'`) gives the same
-    frame as Ruby 3.3's (``in `block in total'``), and Ruby 3.3 lines give rc.1's frames.
-  - After: T50
+    frame as Ruby 3.3's (``in `block in total'``), and Ruby 3.3 lines of `.rb` files give rc.1's frames; a
+    template's frame counts by its file, without its compiled method, so errors in two templates differ and one
+    template compiled twice gives one frame; `bin/rails` counts by its file.
+  - After: T50, T53
+    T53 is a code dependency only: T52 reads T53's compiled-template check.
   - Done when: `rspec spec/services/error_normalizer_spec.rb` → 0 failures
+- [ ] **T53** A compiled template's frame is its file in the v2 identity → REQ-85
+  - Files: lib/rails_error_dashboard/services/error_hash_generator.rb, spec/services/error_hash_generator_v2_spec.rb
+    Added 2026-11-30, with the maintainer's yes, under the No Known Gaps rule (design.md, the REQ-85 decision).
+  - Test: spec/services/error_hash_generator_v2_spec.rb: an error raised in a real template, compiled twice,
+    gives one v2 identity, from locations and from strings; its v2 frame is the template's path; a `.rb`
+    file's method whose name looks like a compiled template's is kept.
+  - After: T50
+  - Done when: `rspec spec/services/error_hash_generator_v2_spec.rb` → 0 failures, and `bin/benchmark` passes
 
 ## Known gaps (PR 13, under the No Known Gaps rule, 2026-11-29)
 - [ ] **T41** One log prefix per line → REQ-74

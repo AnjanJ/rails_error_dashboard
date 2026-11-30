@@ -780,6 +780,52 @@ hashes too.
 **Falsifiability.** We would keep the owner if an issue shows two classes' crashes in one file merged by it.
 **Fired-if.** manual
 
+> **Amended 2026-11-30, in PR 8, with the maintainer's yes.** Probe: `tasks/scratch/pr8/t50/probe_non_rb.log`.
+
+**Context.** A frame whose file doesn't end in `.rb` (a template, `bin/rails`, `-e`) took one of the three
+places and added nothing, so a view error lost its template.
+
+**Alternatives.** 1. Count a frame by its file whatever the extension, with a compiled template's method left
+out (REQ-85). 2. Drop such lines before picking three. 3. Keep rc.1's behaviour.
+
+**Decision.** Option 1: the template is the frame that tells view errors apart, which option 2 loses, and option
+3 keeps the gap. Against it: the hash changes once on Ruby 3.3 too, for a trace whose first frames include one;
+T52 changes these hashes once in rc.2 anyway. A line that isn't a frame (`... (7 more lines truncated)`) still
+takes its place, as in rc.1.
+**Falsifiability.** We would drop such frames instead if an issue shows a non-`.rb` frame splitting one error's
+group.
+**Fired-if.** manual
+
+## Decision: A compiled template's frame is its file   (→ REQ-85)
+
+> Decided 2026-11-30, in PR 8, with the maintainer's yes, under the No Known Gaps rule. Probes:
+> `tasks/scratch/pr8/t52/template_probe.log`, `template_probe2.log`.
+
+**Context.** REQ-3 puts the first app frame's method in the v2 identity. For an error raised in a template, that
+is the method ActionView compiles it into, `_<template path>__<String#hash>_<object id>` (`template.rb`,
+`method_name`, in actionview 7.1 to 8.1). `String#hash` is random per process and the id changes when the
+template is compiled again, so one view error got a new v2 in every process. The storm gate's key (path and
+line) and the similarity signature (`.rb` frames only) don't read the label.
+
+**Alternatives.**
+1. When the frame's file doesn't end in `.rb` and its label has ActionView's ending (`_<digits>_<digits>`),
+   the frame is its file alone: `app/views/orders/show.html.erb`.
+2. Strip the two numbers and keep the rest of the label.
+3. Keep the label.
+
+**Case for 1.** The file names the template, so nothing is lost, and it doesn't depend on how ActionView
+spells the rest of the name.
+
+**Case against 1.** It relies on ActionView's naming: a version that names templates otherwise needs the
+pattern changed. Two errors in one template's different blocks share a frame.
+
+**Decision.** Option 1. Option 2 keeps a label that only repeats the template's path; option 3 keeps the gap.
+It is checked only for the frame chosen, once per identity. `from_attributes` leaves the method out the same
+way (REQ-84, amended).
+**Falsifiability.** We would change the pattern if a supported ActionView's `Template#method_name` stops
+ending in `_<hash>_<id>`.
+**Fired-if.** manual
+
 ## Decision: Occurrence retention and the overdue banner   (→ REQ-23 to REQ-26)
 
 **Context.**
