@@ -662,7 +662,7 @@ Each pull request merges before the next branch starts from main. Rules for ever
   - After: T26, T5, T33
     T5 and T33 are file overlaps only (error_hash_generator.rb).
   - Done when: `rspec spec/services spec/lib/rails_error_dashboard/services/backtrace_processor_spec.rb` → 0 failures, and `bin/benchmark` passes
-- [ ] **T52** `from_attributes`' frames carry the method on every Ruby → REQ-84
+- [x] **T52** `from_attributes`' frames carry the method on every Ruby → REQ-84
   - Files: lib/rails_error_dashboard/services/error_normalizer.rb, spec/services/error_normalizer_spec.rb
     Added 2026-11-30, with the maintainer's yes, under the No Known Gaps rule (design.md, the REQ-84 decision).
     Amended 2026-11-30, with the maintainer's yes: frames of any extension, and a compiled template's method
