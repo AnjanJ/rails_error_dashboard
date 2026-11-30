@@ -180,6 +180,11 @@ module RailsErrorDashboard
       # The prefixes Location#label adds and #base_label drops.
       LABEL_PREFIX = /\A(?:(?:block(?: \(\d+ levels\))?|rescue|ensure) in )+/
 
+      # The method ActionView compiles a template into (Template#method_name,
+      # actionview 7.1 to 8.1): "_<template path>__<String#hash>_<object id>",
+      # "-" made "_". String#hash is random per process (REQ-85).
+      COMPILED_TEMPLATE = /\A_[a-z_]+_\d+_\d+\z/
+
       # Both identities of one exception, before the application is added.
       #
       # v2 is the recipe from 1.0.0-rc.2 on (stable for all of 1.x): the error
@@ -235,7 +240,8 @@ module RailsErrorDashboard
       end
 
       # The first app frame as "<path relative to Rails.root>#<method>"
-      # (REQ-1, REQ-3), or nil when there is none. Skips gem frames,
+      # (REQ-1, REQ-3), its path alone in a compiled template (REQ-85), or nil
+      # when there is none. Skips gem frames,
       # "<internal:" frames, frames under Ruby's library directory, and a frame
       # whose next kept frame has the same path and line: a C method reported
       # at its caller's line (REQ-2). If every kept frame matches the next, the
@@ -259,7 +265,14 @@ module RailsErrorDashboard
         end
 
         relative = relative_to_root(path)
-        label ? "#{relative}##{label}" : relative
+        label && !compiled_template?(path, label) ? "#{relative}##{label}" : relative
+      end
+
+      # Whether a frame is in a template ActionView compiled: its file isn't a
+      # .rb file and its method has ActionView's ending. The method changes
+      # with every compile, so it can't be part of an identity (REQ-85).
+      def self.compiled_template?(path, label)
+        !path.end_with?(".rb") && COMPILED_TEMPLATE.match?(label)
       end
 
       # The storm gate's per-event key (design.md, the gate amendment of

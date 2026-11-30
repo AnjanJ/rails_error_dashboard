@@ -290,6 +290,63 @@ RSpec.describe RailsErrorDashboard::Services::ErrorHashGenerator, ".identities" 
     end
   end
 
+  describe "an error raised in a template (hardening-1-0-rc2/REQ-85)" do
+    around do |example|
+      Dir.mktmpdir("red-v2-") do |tmp|
+        @root = File.realpath(tmp)
+        @views = File.join(@root, "app/views")
+        FileUtils.mkdir_p(File.join(@views, "orders"))
+        File.write(File.join(@views, "orders/show.html.erb"), "<p>Order</p>\n<%= @order.name %>\n")
+        example.run
+      end
+    end
+
+    before { allow(Rails).to receive(:root).and_return(Pathname.new(@root)) }
+
+    # The template compiled afresh each time, as in another process: a view
+    # class with an empty template cache.
+    def render_error
+      ActionView::Base.with_empty_template_cache.with_view_paths([ @views ], { order: nil }).render(template: "orders/show")
+      raise "expected the template to raise"
+    rescue ActionView::Template::Error => e
+      e
+    end
+
+    def template_label(error)
+      error.backtrace_locations.find { _1.path.end_with?(".erb") }.base_label
+    end
+
+    it "gives one v2 identity however many times the template is compiled" do
+      first = render_error
+      second = render_error
+      expect(template_label(second)).not_to eq(template_label(first)) # ActionView's method names differ
+
+      expect(identities(second)[:v2]).to eq(identities(first)[:v2])
+
+      # The same backtraces as strings (a Template::Error can't be rebuilt from its message)
+      from_strings = [ first, second ].map { |error| RuntimeError.new("boom").tap { _1.set_backtrace(error.backtrace) } }
+      expect(identities(from_strings[1])[:v2]).to eq(identities(from_strings[0])[:v2])
+    end
+
+    it "names the template's file as the frame, without its compiled method" do
+      expect(described_class.send(:app_frame_v2, render_error)).to eq("app/views/orders/show.html.erb")
+    end
+
+    it "keeps the method of a .rb file's frame whose name looks like a compiled template's" do
+      file = File.join(@root, "app/services/report_v_2.rb")
+      FileUtils.mkdir_p(File.dirname(file))
+      File.write(file, <<~RUBY)
+        module ErrorHashGeneratorV2Report
+          def self._report_v_2_10(value) = Integer(value)
+        end
+      RUBY
+      silence_warnings { load file }
+      error = capture { ErrorHashGeneratorV2Report._report_v_2_10("x") }
+
+      expect(described_class.send(:app_frame_v2, error)).to eq("app/services/report_v_2.rb#_report_v_2_10")
+    end
+  end
+
   describe "custom_fingerprint (hardening-1-0-rc2/REQ-7)" do
     after { RailsErrorDashboard.reset_configuration! }
 
