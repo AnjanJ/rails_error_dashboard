@@ -638,7 +638,7 @@ Each pull request merges before the next branch starts from main. Rules for ever
   - After: T17, T20, T30, T33, T34
     T34 is a file overlap only (the guide, its copy and the template).
   - Done when: `rspec spec/services/baseline_calculator_spec.rb spec/lib/rails_error_dashboard/configuration_validation_spec.rb spec/queries/baseline_stats_spec.rb` → 0 failures
-- [ ] **T50** Ruby's and gems' frames are known by where they are → REQ-82
+- [x] **T50** Ruby's and gems' frames are known by where they are → REQ-82
   - Files: lib/rails_error_dashboard/services/backtrace_parser.rb, lib/rails_error_dashboard/services/issue_body_formatter.rb, lib/rails_error_dashboard/services/error_normalizer.rb, lib/rails_error_dashboard/services/backtrace_processor.rb, lib/rails_error_dashboard/services/error_hash_generator.rb, spec/services/backtrace_parser_spec.rb, spec/services/issue_body_formatter_spec.rb, spec/services/error_normalizer_spec.rb, spec/lib/rails_error_dashboard/services/backtrace_processor_spec.rb, spec/services/error_hash_generator_v2_spec.rb
     Added 2026-11-29, with the maintainer's yes, under the No Known Gaps rule (design.md, the REQ-82 decision).
     Amended 2026-11-30, with the maintainer's yes (twice): gems' frames by a gem directory's shape, the
