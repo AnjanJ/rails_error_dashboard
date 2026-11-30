@@ -307,8 +307,8 @@ was last seen less than `retention_days` ago (`RetentionCleanupJob.expired_scope
   Ruby's (`ruby/...`) and now keep their path. `ErrorHashGenerator.call` (rc.1's v1) is unchanged: it must
   reproduce rc.1's hash.
 - **REQ-84.** `ErrorHashGenerator.from_attributes`' significant frames shall carry each frame's method on every
-  supported Ruby, as Ruby 3.3 writes it (`block in total`, without 3.4's `Order#` owner), shall count a frame
-  whatever its file's extension, and shall leave out a compiled template's method (REQ-85).
+  supported Ruby, as Ruby 3.3 writes it (`block in total`, without 3.4's `Order#` owner), and shall count a
+  compiled template's frame, whatever its file's extension, by its file alone (REQ-85).
 
   Added 2026-11-30, in T50, with the maintainer's yes, under the No Known Gaps rule. `extract_file_and_method`
   reads only the backtick quotes of Ruby 3.3 and earlier, so on 3.4 and later a frame is its file alone and
@@ -322,6 +322,12 @@ was last seen less than `retention_days` ago (`RetentionCleanupJob.expired_scope
   `orders/show.html.erb` and `invoices/show.html.erb` under one controller had the same frames
   (`tasks/scratch/pr8/t50/probe_non_rb.log`). So the hash also changes, once, on Ruby 3.3, for a trace
   whose first frames include one.
+
+  Narrowed 2026-11-30, in T52, with the maintainer's yes: a compiled template's frame only. Counted by its
+  file, a binstub's frame put a machine's path in the hash: one boot crash gave
+  `/home/ana/.rbenv/versions/3.4.5/bin/bundle:load` on one machine and `/home/ben/...` on another
+  (`tasks/scratch/pr8/t52/probe_binstubs.log`). Other lines whose file isn't a `.rb` one (a binstub, `-e`)
+  keep rc.1's handling: they take a place and add nothing.
 
 ### Migrations
 - **REQ-48.** On PostgreSQL, when `index_error_logs_on_group_identity` is invalid or missing, a migration
@@ -398,6 +404,14 @@ was last seen less than `retention_days` ago (`RetentionCleanupJob.expired_scope
   Added 2026-11-29, with the maintainer's yes, under the No Known Gaps rule. No doc names a version, CI runs
   `mysql:8.4` only and has no MariaDB job, and T38's migration was probed on MySQL 8.4.13 and MariaDB 11.4.14
   only. The maintainer picks the versions in T51.
+- **REQ-86.** When RED imports a crash file, it shall store and hash the crash's backtrace shortened as other
+  captures' are, relative to the crashing process's `Rails.root`.
+
+  Added 2026-11-30, in PR 8's T52, with the maintainer's yes, under the No Known Gaps rule. The import stores
+  the backtrace as written, full paths and all (`crash_capture.rb:224`), so `from_attributes` hashed a boot
+  crash's `config/` and `lib/` frames with `/srv/shop/releases/<timestamp>/` in them and each Capistrano
+  deploy opened a new group for one crash (`tasks/scratch/pr8/t52/probe_release_dirs.log`). A crash file
+  written before carries no root and is imported as before.
 
 ## Spikes (they decide requirements; no product code)
 - **S1, host conditions.** Which mechanism stores a capture through a host rollback, through prevented

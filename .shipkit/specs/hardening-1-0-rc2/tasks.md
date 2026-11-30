@@ -31,7 +31,7 @@ Thirteen pull requests, in this order:
 12. T38 and T46-T49: group identity on MySQL, and what an existing duplicate does to the dashboard, a
     capture and the environment backfill. Added 2026-11-29 under the No Known Gaps rule; it goes before PR 8.
 13. T41-T45: known gaps. Added 2026-11-29 under the No Known Gaps rule; it goes after PR 8, before the rc.2 cut.
-    T51 joined them the same day, with the maintainer's yes.
+    T51 joined them the same day, with the maintainer's yes, and T54 on 2026-11-30.
 
 Each pull request merges before the next branch starts from main. Rules for every task:
 - Code tasks write their test first, see it fail for the right reason, and cite
@@ -666,11 +666,11 @@ Each pull request merges before the next branch starts from main. Rules for ever
   - Files: lib/rails_error_dashboard/services/error_normalizer.rb, spec/services/error_normalizer_spec.rb
     Added 2026-11-30, with the maintainer's yes, under the No Known Gaps rule (design.md, the REQ-84 decision).
     Amended 2026-11-30, with the maintainer's yes: frames of any extension, and a compiled template's method
-    left out (REQ-84 amended).
+    left out (REQ-84 amended); narrowed the same day, with the maintainer's yes, to compiled templates' frames.
   - Test: spec/services/error_normalizer_spec.rb: a Ruby 3.4 line (`in 'block in Order#total'`) gives the same
     frame as Ruby 3.3's (``in `block in total'``), and Ruby 3.3 lines of `.rb` files give rc.1's frames; a
     template's frame counts by its file, without its compiled method, so errors in two templates differ and one
-    template compiled twice gives one frame; `bin/rails` counts by its file.
+    template compiled twice gives one frame; a binstub's frame adds nothing, as in rc.1.
   - After: T50, T53
     T53 is a code dependency only: T52 reads T53's compiled-template check.
   - Done when: `rspec spec/services/error_normalizer_spec.rb` → 0 failures
@@ -726,6 +726,17 @@ Each pull request merges before the next branch starts from main. Rules for ever
     MariaDB, in Docker, then on CI's MariaDB job. The docs part is prose.
   - After: T31, T38
   - Done when: `rspec spec/migrations spec/db/migrations` → 0 failures on both oldest versions; the docs name them
+- [ ] **T54** A crash's backtrace is stored relative to the crashing app's root → REQ-86
+  - Files: lib/rails_error_dashboard/services/crash_capture.rb, spec/services/crash_capture_spec.rb
+    Added 2026-11-30, in PR 8's T52, with the maintainer's yes, under the No Known Gaps rule (design.md, the
+    REQ-86 decision).
+  - Test: spec/services/crash_capture_spec.rb: a crash file records the crashing process's `Rails.root`; one
+    boot crash written from two release directories is imported as one group, its backtrace stored as other
+    captures store theirs (`config/initializers/...`); a crash file without a root is imported as before; the
+    at-exit hook still writes its file when `Rails.root` raises.
+  - After: T52
+    A code dependency only: T54 uses T50's `shorten_gem_path(line, root)` and hashes with T52's frames.
+  - Done when: `rspec spec/services/crash_capture_spec.rb spec/services/crash_capture_boot_spec.rb` → 0 failures
 
 ## After the gate
 Release steps, not tasks: each needs the maintainer's yes.

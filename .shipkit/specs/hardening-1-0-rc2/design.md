@@ -796,6 +796,45 @@ takes its place, as in rc.1.
 group.
 **Fired-if.** manual
 
+> **Amended 2026-11-30, in T52, with the maintainer's yes.** Probe: `tasks/scratch/pr8/t52/probe_binstubs.log`.
+
+Option 1 narrowed: a compiled template's frame only (T53's check), by its file. Counted by its file, a
+binstub's frame (rbenv's `~/.rbenv/versions/3.4.5/bin/bundle`, Docker's `/usr/local/bin/bundle`) put a
+machine's path in the hash, so one boot crash hashed differently per machine. Other non-`.rb` lines keep
+rc.1's handling: they take a place and add nothing. They sit at a trace's bottom, so the place they take
+almost never costs a frame; dropping them first would change more hashes for that. The falsifiability
+above stands.
+
+## Decision: A crash's backtrace is stored relative to the crashing app's root   (→ REQ-86)
+
+> Decided 2026-11-30, in PR 8's T52, with the maintainer's yes, under the No Known Gaps rule; done in PR 13
+> (T54). Probe: `tasks/scratch/pr8/t52/probe_release_dirs.log`.
+
+**Context.** `CrashCapture` writes `exception.backtrace` to a file at exit, and the next boot imports it as
+written (`crash_capture.rb:224`), full paths and all, where every other capture stores frames shortened by
+`BacktraceProcessor` since #115. `from_attributes` strips a frame's path up to `app/` only, so a boot crash's
+`config/` and `lib/` frames keep `/srv/shop/releases/<timestamp>/`, and each Capistrano deploy opens a new
+group for one crash.
+
+**Alternatives.**
+1. The crash file records the crashing process's `Rails.root`; the import shortens the backtrace with it
+   (`BacktraceProcessor.shorten_gem_path(line, root)`) before storing and hashing it. A file without a root
+   (written before) is imported as before.
+2. The import strips the importing process's `Rails.root`.
+3. Strip Capistrano's `releases/<timestamp>/`.
+
+**Case for 1.** The root is the crashing app's, so it holds across deploys and machines, and crash rows are
+stored like every other row.
+
+**Case against 1.** The at-exit hook does one more thing (reading `Rails.root`, guarded). Crash rows'
+stored backtraces change shape, and their `from_attributes` hashes change once, in rc.2, with T52's.
+
+**Decision.** Option 1. Option 2 misses a crash imported after a deploy, when the root has changed; option 3
+serves one deploy tool.
+**Falsifiability.** We would revisit if a crash file's recorded root differs from the frames' (an app that
+changes directory before it crashes) in an issue.
+**Fired-if.** manual
+
 ## Decision: A compiled template's frame is its file   (→ REQ-85)
 
 > Decided 2026-11-30, in PR 8, with the maintainer's yes, under the No Known Gaps rule. Probes:
