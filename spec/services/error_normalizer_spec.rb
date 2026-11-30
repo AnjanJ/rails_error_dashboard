@@ -413,5 +413,65 @@ RSpec.describe RailsErrorDashboard::Services::ErrorNormalizer do
           .to eq("app/models/order.rb:total|app/controllers/orders_controller.rb:show|app/controllers/application_controller.rb:authenticate")
       end
     end
+
+    context "each frame's method on every Ruby, and a compiled template's file (hardening-1-0-rc2/REQ-84)" do
+      def frames(*lines)
+        described_class.extract_significant_frames(lines.join("\n"), count: 3)
+      end
+
+      {
+        "Order#total" => "total",
+        "block in Order#total" => "block in total",
+        "block (2 levels) in Order#total" => "block (2 levels) in total",
+        "rescue in Order#total" => "rescue in total",
+        "Order.find_for" => "find_for",
+        "Billing::Invoice#total" => "total",
+        "Money#+" => "+",
+        "Kernel#Integer" => "Integer",
+        "<class:Order>" => "<class:Order>",
+        "<main>" => "<main>"
+      }.each do |ruby34, ruby33|
+        it "gives Ruby 3.4's '#{ruby34}' the frame Ruby 3.3's `#{ruby33}' gives" do
+          expect(frames("app/models/order.rb:12:in '#{ruby34}'")).to eq(frames("app/models/order.rb:12:in `#{ruby33}'"))
+          expect(frames("app/models/order.rb:12:in `#{ruby33}'")).to eq("app/models/order.rb:#{ruby33}")
+        end
+      end
+
+      it "gives rc.1's frames for Ruby 3.3's lines of .rb files" do
+        backtrace = [
+          "/srv/shop/app/models/order.rb:12:in `block (2 levels) in total'",
+          "/srv/shop/app/models/order.rb:10:in `each'",
+          "(eval at /srv/shop/app/models/order.rb:20):3:in `discount'",
+          "app/controllers/orders_controller.rb:8",
+          "C:/shop/app/jobs/sync_job.rb:4:in `perform'"
+        ]
+        backtrace.each_cons(3) do |lines|
+          trace = lines.join("\n")
+          expect(described_class.extract_significant_frames(trace, count: 3)).to eq(FrameCorpus::Rc1.extract_significant_frames(trace, count: 3))
+        end
+      end
+
+      it "counts a template's frame by its file, without the method ActionView compiles it into" do
+        show = "app/views/orders/show.html.erb:2:in '_app_views_orders_show_html_erb___3100015107463727280_7576'"
+        recompiled = "app/views/orders/show.html.erb:2:in `block in _app_views_orders_show_html_erb__4129284580433250396_7600'"
+        invoices = "app/views/invoices/show.html.erb:2:in '_app_views_invoices_show_html_erb___3100015107463727280_7592'"
+        controller = "app/controllers/orders_controller.rb:8:in 'OrdersController#show'"
+
+        expect(frames(show, FrameCorpus::GEMS[0], controller)).to eq("app/views/orders/show.html.erb|app/controllers/orders_controller.rb:show")
+        expect(frames(recompiled, controller)).to eq(frames(show, controller))
+        expect(frames(invoices, controller)).not_to eq(frames(show, controller))
+      end
+
+      it "adds nothing for a binstub's frame, as rc.1 did, so no machine's path enters the hash" do
+        boot = lambda do |bindir|
+          frames("/srv/shop/config/initializers/pricing.rb:3:in '<main>'", "#{bindir}/bundle:25:in 'Kernel#load'",
+                 "/srv/shop/app/models/order.rb:5:in '<class:Order>'")
+        end
+
+        expect(boot.call("/home/ana/.rbenv/versions/3.4.5/bin")).to eq("/srv/shop/config/initializers/pricing.rb:<main>|app/models/order.rb:<class:Order>")
+        expect(boot.call("/home/ben/.rbenv/versions/3.4.5/bin")).to eq(boot.call("/home/ana/.rbenv/versions/3.4.5/bin"))
+        expect(frames("bin/rails:4:in `<main>'", "-e:1:in `<main>'")).to be_nil
+      end
+    end
   end
 end
