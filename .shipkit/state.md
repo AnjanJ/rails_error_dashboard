@@ -1,12 +1,13 @@
 # Handoff
 
-> Written 2026-11-29 on feat/hardening-dashboard-queries (PR 8), from main `caccfffe`. Nothing is pushed.
+> Written 2026-11-30 on feat/hardening-dashboard-queries (PR 8), from main `caccfffe`. Nothing is pushed.
 > The push, opening the PR, each later push and the merge each need the maintainer's yes.
 
 ## In flight
-- **`hardening-1-0-rc2`**: T1-T21, T28-T38 and T46-T49 are done. PRs 1-7 and 9-12 are squash-merged (#373,
-  #375, #377, #378, #379, #381, #383, #384, #385, #386, #387). PR 8 (T22-T27 with T39-T40) has started on this
-  branch. Then PR 13 (T41-T45, known gaps), then the rc.2 cut, due 2026-12-11.
+- **`hardening-1-0-rc2`**: T1-T40, T46-T50, T52 and T53 are done. PRs 1-7 and 9-12 are squash-merged (#373,
+  #375, #377, #378, #379, #381, #383, #384, #385, #386, #387). PR 8 (T22-T27, T39, T40, T50, T52, T53) is done
+  on this branch and waits for the maintainer's yes to push and open its pull request. Then PR 13 (T41-T45,
+  T51, T54: known gaps), then the rc.2 cut, due 2026-12-11.
 - The tracking issue is #374: items 1-7 and 9-12 ticked. Item 8 is PR 8 and item 13 is PR 13. Never close it.
 
 ## Core rule
@@ -15,25 +16,27 @@
   current PR when it's in that PR's area; otherwise a task in the current spec, due before the next release,
   and the maintainer is told. PostgreSQL is about 99% of users: a PostgreSQL-only gap is never an edge case.
 
-## Done (2026-11-29, PR 12, #387, each with the maintainer's yes)
-- T38: `20261129000001` gives MySQL and MariaDB a virtual `group_identity` column with a unique index, after
-  merging the duplicates a host holds; the three old down guards now refuse there too.
-- T47: the index scan requires `ALGORITHM=INPLACE, LOCK=NONE` on MySQL and keeps `add_index` off it.
-- T48: a capture adopting an environment counts on the open twin (REQ-80).
-- T49: the environment backfill leaves a colliding row and says how many (REQ-81).
-- T46: assigning or reopening a resolved duplicate refuses and links the open error; the webhook logs one
-  line (REQ-79).
-- Merged as `caccfffe`, whose tree matches the branch's last commit; CI green on it. The branch, the MySQL
-  and MariaDB containers and the PostgreSQL database `red_t38` were removed afterwards.
+## Done (2026-11-29 to 2026-11-30, PR 8, on this branch, each task with the maintainer's yes)
+- T22-T27, T39 and T40: keyboard shortcuts, CSP nonces and `style-src-attr`, MTTR in SQL, cached filter
+  options, local-variable capture by location, example plugins, the resolver recorded, baselines counting
+  buckets. Each commit body has its tests and breaks.
+- T50 (REQ-82, amended twice): Ruby's and gems' frames by where the file is, in five readers; Rails' frames
+  labelled; gem names and stored app paths on the error page. `spec/support/frame_corpus.rb` holds typical
+  installs' frames and copies of rc.1's rules.
+- T53 (REQ-85): a view error's v2 identity no longer holds ActionView's per-process method name.
+- T52 (REQ-84, amended and narrowed): `from_attributes` reads Ruby 3.4's labels as 3.3's and counts a
+  compiled template's frame.
+- a5905cbd: two workflow examples T39 missed. REQ-86 and T54 (crash backtraces relative to the crashing
+  app's root) were added to PR 13.
+- Before the push: full suite 0 failures on SQLite, PostgreSQL 16.16 and MySQL 8.4.13; the shipkit reviewer
+  PASS (14 of 14 MET); the added lines and messages checked for private data and closing keywords.
 
 ## Next step
-1. T22 test first (REQ-40, REQ-41), then T23-T27, T39 and T40 in tasks.md's order. Recreate the PostgreSQL and
-   MySQL test databases when a task needs them (T24, T39, T40).
+1. With the maintainer's yes: push the branch and open PR 8 with `tasks/scratch/pr8/pr_body.md` (git-ignored).
+   Then watch CI; merge (squash) only after a yes. Then PR 13 from main.
 
 ## Open questions
-- MySQL and MariaDB versions: the docs name no minimum, and CI tests only `mysql:8.4` and has no MariaDB job.
-  T38's ALTERs were probed on MySQL 8.4.13 and MariaDB 11.4.14 only. Decide the supported versions, document
-  them, and probe the oldest before rc.2.
+- MySQL and MariaDB versions: T51 in PR 13; the maintainer picks them.
 - The 9 "Host conditions" CI rows: adding them to main's ruleset is a GitHub setting and needs a yes.
 - Release-please's #376 must not be merged; rc.2 is cut with a `Release-As: 1.0.0-rc.2` commit after PR 13. The
   rc.2 notes must say a manual `gem push` needs MFA, that notifications now retry (duplicates; the delivery
@@ -45,11 +48,20 @@
   `20261129000001` merges duplicate groups and adds a virtual `group_identity` column with a unique index (host
   code that copies an error log's attributes into `insert_all` must leave it out); reopening or assigning a
   resolved duplicate refuses with a link; the environment backfill reports rows it left.
+  From PR 8: see its pull request's "For the rc.2 notes" (view errors keep one group; apps in folders named
+  ruby/ or gems/ keep their frames; crash groups change once on Ruby 3.4+ and with templates or <internal:
+  frames; CSP style nonce and style-src-attr; line-numbers plugin gone; shortcuts; the resolver recorded;
+  "System" comments; filter options cached 5 minutes; the 84-day retention warning gone; example plugins).
 - The Upgrade Path job runs only on release PRs and migration PRs (a CI change needs a yes).
 - Not code, untouched: dependabot #371, #372, #380; four old worktrees and about 30 old local branches.
 
 ## Do not forget
 - **No Known Gaps:** never offer "known, not changed"; size a failure window by reproducing it.
+- **Probe frames as RED stores them:** since #115 stored frames are shortened (`gems/...`, `ruby/...`,
+  root-relative). Probe a frame filter with whole traces, not one line: `from_attributes` picks three lines
+  before dropping unparseable ones.
+- **Run the full suite before a push:** lefthook runs only changed specs, so a stale example in another file
+  (a5905cbd) survives until a full run.
 - **A new migration joins registries:** `spec/db/migrations/round_trip_spec.rb` lists every migration with an
   `*_exists?` call; `spec/docs/rollback_docs_spec.rb` counts every file containing the word
   `IrreversibleMigration`, comments included. `bin/check-schema-parity` must pass, and

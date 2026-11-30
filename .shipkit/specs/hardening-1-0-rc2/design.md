@@ -933,7 +933,8 @@ the counts.** (→ REQ-64 to REQ-66)
   - The rake task previews the occurrences it will delete, and runs when only `occurrence_retention_days` is
     set.
   - `occurrence_retention_days` must be nil or a whole number of 1 or more (REQ-65). Under 84 with
-    `enable_baseline_alerts` on, boot warns (REQ-66).
+    `enable_baseline_alerts` on, boot warns (REQ-66). Superseded 2026-11-30, in T40: baselines count the
+    buckets too (REQ-73), so the warning went (REQ-66, amended).
 - **Falsifiability.** We would drop the buckets for option 1 if, on a local PostgreSQL, one batch of 1,000
   occurrences, each in a group and 15 minutes of its own, takes longer than 2 seconds. That is the worst
   case: one bucket write per row. T17 measures it.
