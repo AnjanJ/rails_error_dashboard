@@ -108,18 +108,18 @@ module RailsErrorDashboard
 
         private
 
-        # Check if a backtrace line is from gem/vendor code
+        # Whether a backtrace line is a gem's, by where its file is
+        # (BacktraceParser.gem_code?), not "gems/" anywhere in it
+        # (hardening-1-0-rc2/REQ-82)
         def gem_or_vendor_code?(line)
-          line.include?("vendor/bundle") ||
-            line.include?("gems/") ||
-            line.include?(".gem/ruby")
+          BacktraceParser.gem_code?(line)
         end
 
-        # Check if a backtrace line is from Ruby standard library
+        # Whether a backtrace line is Ruby's own library or "<internal:", by
+        # where its file is (BacktraceParser.ruby_code?), not "/ruby/" anywhere
+        # in it (hardening-1-0-rc2/REQ-82)
         def ruby_stdlib_code?(line)
-          line.include?("/ruby/") ||
-            line.include?("/lib/ruby/") ||
-            line.match?(%r{ruby-\d+\.\d+\.\d+/lib})
+          BacktraceParser.ruby_code?(line)
         end
 
         # Extract file path and method name from a backtrace line

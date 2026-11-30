@@ -26,9 +26,77 @@ RSpec.describe RailsErrorDashboard::Services::BacktraceParser do
     end
 
     it "categorizes gem frames correctly" do
-      backtrace = "/usr/local/lib/ruby/gems/3.2.0/gems/activerecord-7.0.0/lib/active_record/base.rb:10:in `find'"
+      backtrace = "/usr/local/lib/ruby/gems/3.2.0/gems/rack-3.1.8/lib/rack/head.rb:10:in `call'"
       result = described_class.parse(backtrace)
       expect(result.first[:category]).to eq(:gem)
+    end
+  end
+
+  describe "where a frame's file is (hardening-1-0-rc2/REQ-82)" do
+    def frame(line)
+      described_class.parse(line).first
+    end
+
+    [ "/home/me/code/ruby/shop", "/home/me/gems/shop", "/home/me/lib/ruby/shop" ].each do |root|
+      it "calls the frames of an app under #{root} the app's" do
+        model = frame("#{root}/app/models/order.rb:12:in 'Order#total'")
+        lib = frame("#{root}/lib/pricing.rb:3:in 'Pricing.call'")
+
+        expect([ model[:category], model[:short_path] ]).to eq([ :app, "app/models/order.rb" ])
+        expect([ lib[:category], lib[:short_path] ]).to eq([ :app, "lib/pricing.rb" ])
+      end
+    end
+
+    it "keeps the path of an app's frame stored relative to Rails.root, and shows Ruby's file name only" do
+      shorts = [ "app/models/order.rb:12:in 'Order#total'", "config/initializers/pricing.rb:3:in '<main>'",
+                 "bin/rails:4:in '<main>'", "ruby/3.4.0/set.rb:10:in 'Set#add'",
+                 "C:/shop/config/initializers/pricing.rb:3:in '<main>'" ].map { frame(_1)[:short_path] }
+
+      expect(shorts).to eq([ "app/models/order.rb", "config/initializers/pricing.rb", "bin/rails", "set.rb", "pricing.rb" ])
+    end
+
+    it "calls the app's a frame stored before T50 under a folder named gems/" do
+      stored = frame("gems/shop/app/models/order.rb:12:in 'Order#total'")
+
+      expect([ stored[:category], stored[:short_path] ]).to eq([ :app, "app/models/order.rb" ])
+    end
+
+    it "never calls Ruby's frames the app's, in full or as stored" do
+      lines = FrameCorpus::RUBY + FrameCorpus::RUBY.map { FrameCorpus.stored(_1) } + [ FrameCorpus::INTERNAL, FrameCorpus::SOURCE_TREE ]
+
+      expect(lines.map { frame(_1)[:category] }.uniq).to eq([ :ruby_core ])
+    end
+
+    it "never calls gems' frames the app's, in full or as stored" do
+      lines = FrameCorpus::GEMS + FrameCorpus::GEMS.map { FrameCorpus.stored(_1) }
+      categories = lines.to_h { [ _1, frame(_1)[:category] ] }
+
+      expect(categories.values.uniq - [ :gem, :framework ]).to eq([]), categories.reject { _2 == :gem }.inspect
+    end
+
+    it "labels Rails' own frames Rails', and other gems' a gem's" do
+      expect(frame("gems/activerecord-8.1.3/lib/active_record/base.rb:10:in 'find'")[:category]).to eq(:framework)
+      expect(frame("gems/activemodel-8.1.3/lib/active_model/validations.rb:10:in 'valid?'")[:category]).to eq(:framework)
+      expect(frame("/usr/local/bundle/gems/railties-8.1.3/lib/rails/engine.rb:10:in 'call'")[:category]).to eq(:framework)
+      expect(frame("gems/rails-abc123def456/activerecord/lib/active_record/base.rb:10:in 'find'")[:category]).to eq(:framework)
+      expect(frame("gems/rails-html-sanitizer-1.6.2/lib/rails/html/sanitizer.rb:1:in 'sanitize'")[:category]).to eq(:gem)
+      expect(frame("gems/rack-3.1.8/lib/rack/head.rb:15:in 'call'")[:category]).to eq(:gem)
+    end
+
+    {
+      "rails-html-sanitizer-1.6.2/lib/rails/html/sanitizer.rb" => "rails-html-sanitizer/lib/rails/html/sanitizer.rb",
+      "aws-sdk-s3-1.170.0/lib/aws-sdk-s3/client.rb" => "aws-sdk-s3/lib/aws-sdk-s3/client.rb",
+      "nokogiri-1.18.0-arm64-darwin/lib/nokogiri.rb" => "nokogiri/lib/nokogiri.rb",
+      "rails-abc123def456/actionpack/lib/action_controller.rb" => "rails/actionpack/lib/action_controller.rb",
+      "rails-0a1b2c3d4e5f/actionpack/lib/action_controller.rb" => "rails/actionpack/lib/action_controller.rb"
+    }.each do |in_gems, short|
+      it "names the gem without its version in #{in_gems}'s short path, in full and as stored" do
+        gems_dir = in_gems.match?(%r{\A[^/]+-\h{12}/}) ? "/usr/local/bundle/bundler/gems" : "/usr/local/bundle/gems"
+        full = frame("#{gems_dir}/#{in_gems}:1:in 'x'")
+        stored = frame("gems/#{in_gems}:1:in 'x'")
+
+        expect([ full[:short_path], stored[:short_path] ]).to eq([ short, short ])
+      end
     end
   end
 

@@ -722,7 +722,7 @@ root-relative app frames); full paths come from crash captures and rows stored b
 **Alternatives.**
 1. In the display readers, gems by a gem directory's shape: `gems/<name>-<version>/` with the version starting
    with a digit, Bundler's git checkout `gems/<name>-<12 hex>/`, a gem home's `gems/<ruby version>/`, plus
-   `vendor/bundle/` and `/bundler/gems/`. On the capture path, `/gems/` and `/lib/ruby/` looked for only
+   `vendor/bundle/`. On the capture path, `/gems/` and `/lib/ruby/` looked for only
    below `Rails.root` when a frame is under it, and HEAD's rule otherwise.
 2. The shape rule on the capture path too.
 3. On the capture path, gems by `Gem.path`, as REQ-46 does.
@@ -741,9 +741,12 @@ storm gate, which walks the gem frames above the first app frame against a 15 µ
 hashes for a path gem or a `$LOAD_PATH` entry under a `gems/` folder, which HEAD calls gems. Option 4 leaves
 the gap. `ErrorHashGenerator.call` (v1) keeps `/gems/` anywhere: it must reproduce rc.1's hash for the lookup
 fallback. Also decided, with the same yes:
-- Ruby's library is this Ruby's `rubylibprefix`, `<internal:`, Fedora's `/usr/share/ruby/`, or a `ruby/`
-  segment followed by a version with any suffix (`3.4.0`, a development build's `3.5.0+1`), `site_ruby`,
-  `vendor_ruby`, `stdlib` or `bin` (Homebrew's `opt/ruby/bin/bundle`).
+- Ruby's library is `<internal:`, Fedora's `/usr/share/ruby/`, a `ruby/` segment followed by a version with
+  any suffix (`3.4.0`, a development build's `3.5.0+1`), `site_ruby`, `vendor_ruby`, `stdlib` or `bin`
+  (Homebrew's `opt/ruby/bin/bundle`), or a source tree's `ruby-3.4.5/lib/` (rc.1's own extra rule).
+  Amended 2026-11-30, in T50: this Ruby's `rubylibprefix`, `/bundler/gems/` and `.gem/ruby` were dropped,
+  because a broader rule already matches every frame they would, so no deliberate break of them failed a
+  test. A Ruby run from its source tree is Ruby's only in full: stored, it is `lib/set.rb`, the app's.
 - `from_attributes` skips `<internal:` frames. The alternative, keeping rc.1's slot for them as a special case,
   keeps a frame that adds nothing to the hash.
 - Rails' frames are known by their gem directory's name (railties, actionpack, ..., rails), before the gem

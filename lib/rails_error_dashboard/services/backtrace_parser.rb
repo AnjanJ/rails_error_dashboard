@@ -10,8 +10,44 @@ module RailsErrorDashboard
       # /path/file.rb:123:in 'ClassName#method'
       FRAME_PATTERN = %r{^(.+):(\d+)(?::in [`'](.+)['`])?$}
 
+      # Ruby's own library, wherever a frame was captured: "<internal:",
+      # Fedora's /usr/share/ruby/, any install's ruby/ followed by a version
+      # (3.4.0, a development build's 3.5.0+1), site_ruby, vendor_ruby, stdlib
+      # (JRuby) or bin (Homebrew's opt/ruby/bin/bundle), and a source tree's
+      # ruby-3.4.5/lib/.
+      RUBY_LIBRARY = %r{(?:\A|/)(?:ruby/(?:\d+\.\d+[^/]*|site_ruby|vendor_ruby|stdlib|bin)|ruby-\d+\.\d+\.\d+/lib)/}
+      RUBY_LIBRARY_DIRS = [ "<internal:", "/usr/share/ruby/" ].freeze
+
+      # A gem's own directory, wherever a frame was captured: gems/<name>-<version>/
+      # (a version starts with a digit), Bundler's git checkout gems/<name>-<12 hex>/,
+      # or a gem home's gems/<ruby version>/. GEM_FILE finds the last one in a
+      # path, the one the file is in.
+      GEM_DIRECTORY = %r{(?:\A|/)gems/(?:[^/]+-(?:\d[^/]*|\h{12})|\d+\.\d+[^/]*)/}
+      GEM_FILE = %r{\A(?:.*/)?gems/(?<directory>[^/]+-(?:\d[^/]*|\h{12})|\d+\.\d+[^/]*)/(?<path>.*)\z}
+      GEM_VERSION = /-(?:\h{12}|\d.*)\z/
+
+      # Rails' own gems, labelled Rails' rather than a gem's.
+      RAILS_GEMS = %w[rails railties actionpack actionview activerecord activemodel activesupport actioncable
+                      activejob actionmailer activestorage actionmailbox actiontext].freeze
+
       def self.parse(backtrace_string)
         new(backtrace_string).parse
+      end
+
+      # Whether a frame's file is Ruby's own, by where it is, not because its
+      # path contains "/ruby/" somewhere: an app under ~/code/ruby/shop is the
+      # app (hardening-1-0-rc2/REQ-82). Works on a frame from any machine.
+      def self.ruby_code?(file_path)
+        path = file_path.to_s
+        path.start_with?(*RUBY_LIBRARY_DIRS) || path.match?(RUBY_LIBRARY)
+      end
+
+      # Whether a frame's file is a gem's, by the shape of a gem's directory,
+      # not because its path contains "gems/" somewhere: an app under
+      # ~/gems/shop is the app (hardening-1-0-rc2/REQ-82).
+      def self.gem_code?(file_path)
+        path = file_path.to_s
+        path.match?(GEM_DIRECTORY) || path.include?("vendor/bundle/")
       end
 
       # Convert Thread::Backtrace::Location objects to frame hashes
@@ -83,11 +119,12 @@ module RailsErrorDashboard
         # Application code (highest priority)
         return :app if app_code?(file_path)
 
+        # Rails framework, before the gem check: Rails' gems are gems too, and
+        # after it this label never showed (hardening-1-0-rc2/REQ-82)
+        return :framework if rails_code?(file_path)
+
         # Gem code (dependencies)
         return :gem if gem_code?(file_path)
-
-        # Rails framework
-        return :framework if rails_code?(file_path)
 
         # Ruby core/stdlib
         :ruby_core
@@ -108,44 +145,35 @@ module RailsErrorDashboard
       end
 
       def ruby_code?(file_path)
-        file_path.include?("/ruby/") || file_path.start_with?("ruby/")
+        self.class.ruby_code?(file_path)
       end
 
       def gem_code?(file_path)
-        file_path.include?("/gems/") || file_path.start_with?("gems/") ||
-          file_path.include?("/bundler/gems/") ||
-          file_path.include?("/vendor/bundle/")
+        self.class.gem_code?(file_path)
       end
 
+      # A file in one of Rails' own gems, by its gem directory's name, so
+      # rails-html-sanitizer stays a gem
       def rails_code?(file_path)
-        file_path.include?("/railties-") ||
-          file_path.include?("/actionpack-") ||
-          file_path.include?("/actionview-") ||
-          file_path.include?("/activerecord-") ||
-          file_path.include?("/activesupport-") ||
-          file_path.include?("/actioncable-") ||
-          file_path.include?("/activejob-") ||
-          file_path.include?("/actionmailer-") ||
-          file_path.include?("/activestorage-") ||
-          file_path.include?("/actionmailbox-") ||
-          file_path.include?("/actiontext-") ||
-          file_path.include?("/rails-")
+        gem = GEM_FILE.match(file_path)
+        gem ? RAILS_GEMS.include?(gem[:directory].sub(GEM_VERSION, "")) : false
       end
 
       def shorten_path(file_path)
-        # Remove gem version numbers and long paths
-        # /Users/.../.gem/ruby/3.4.0/gems/activerecord-8.0.4/lib/... → activerecord/.../file.rb
-        if file_path.include?("/gems/")
-          parts = file_path.split("/gems/").last
-          gem_and_path = parts.split("/", 2)
-          gem_name = gem_and_path.first.split("-").first # Remove version
-          path_in_gem = gem_and_path.last
-          "#{gem_name}/#{path_in_gem}"
+        # A gem's file: the gem's name without its version, then the path in it.
+        # /Users/.../gems/activerecord-8.0.4/lib/... and, as stored,
+        # gems/activerecord-8.0.4/lib/... → activerecord/lib/...
+        if (gem = GEM_FILE.match(file_path))
+          "#{gem[:directory].sub(GEM_VERSION, "")}/#{gem[:path]}"
         # /path/to/app/controllers/... → app/controllers/...
         elsif file_path.include?("/app/")
           file_path.split("/app/").last.prepend("app/")
-        elsif file_path.include?("/lib/") && !file_path.include?("/ruby/")
+        elsif file_path.include?("/lib/") && !ruby_code?(file_path)
           file_path.split("/lib/").last.prepend("lib/")
+        # Already relative to Rails.root, as BacktraceProcessor stores the app's frames
+        # (not /..., C:/... or uri:...)
+        elsif !file_path.match?(%r{\A(?:/|\w+:)}) && !ruby_code?(file_path) && !gem_code?(file_path)
+          file_path
         else
           # Just show filename for Ruby core
           File.basename(file_path)

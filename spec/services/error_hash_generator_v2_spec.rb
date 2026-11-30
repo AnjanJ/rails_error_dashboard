@@ -233,6 +233,63 @@ RSpec.describe RailsErrorDashboard::Services::ErrorHashGenerator, ".identities" 
     end
   end
 
+  describe "an app under a folder named gems/ (hardening-1-0-rc2/REQ-82)" do
+    around do |example|
+      Dir.mktmpdir("red-v2-") do |tmp|
+        @root = File.join(File.realpath(tmp), "gems", "shop")
+        example.run
+      end
+    end
+
+    # An app file that calls a gem installed under the app's vendor/bundle,
+    # or in a gems/ directory of its own.
+    def raise_through_vendored_gem(gems_dir = "vendor/bundle/ruby/3.4.0/gems")
+      gem_file = File.join(@root, gems_dir, "foo-1.0.0/lib/foo.rb")
+      app_file = File.join(@root, "app/services/gems_widget.rb")
+      FileUtils.mkdir_p([ File.dirname(gem_file), File.dirname(app_file) ])
+      File.write(gem_file, <<~RUBY)
+        module ErrorHashGeneratorV2GemsFoo
+          def self.fetch!(key)
+            raise KeyError, "key not found: \#{key}"
+          end
+        end
+      RUBY
+      File.write(app_file, <<~RUBY)
+        module ErrorHashGeneratorV2GemsWidget
+          def self.explode
+            ErrorHashGeneratorV2GemsFoo.fetch!(:id)
+          end
+        end
+      RUBY
+      silence_warnings { [ gem_file, app_file ].each { load _1 } }
+      capture { ErrorHashGeneratorV2GemsWidget.explode }
+    end
+
+    it "gives the v2 identity and the storm gate's key the app's frame, not the vendored gem's" do
+      error = raise_through_vendored_gem
+      allow(Rails).to receive(:root).and_return(Pathname.new(@root))
+
+      expect(described_class.send(:app_frame_v2, error)).to eq("app/services/gems_widget.rb#explode")
+      expect(described_class.send(:app_frame_v2, strings_only(error))).to eq("app/services/gems_widget.rb#explode")
+      expect(described_class.send(:first_kept_frame, error)).to eq("#{@root}/app/services/gems_widget.rb:3")
+    end
+
+    it "calls a gem in the root's own gems/ directory a gem's, and the app's frame the app's" do
+      error = raise_through_vendored_gem("gems")
+      allow(Rails).to receive(:root).and_return(Pathname.new(@root))
+
+      expect(described_class.send(:app_frame_v2, error)).to eq("app/services/gems_widget.rb#explode")
+    end
+
+    it "still calls a frame under a gems/ folder outside Rails.root a gem's, as before" do
+      error = raise_through_vendored_gem
+      allow(Rails).to receive(:root).and_return(Pathname.new(File.dirname(@root, 2)).join("elsewhere"))
+
+      expect(described_class.send(:app_frame_v2, error)).not_to include("gems_widget")
+      expect(described_class.send(:first_kept_frame, error)).not_to include("gems/shop")
+    end
+  end
+
   describe "custom_fingerprint (hardening-1-0-rc2/REQ-7)" do
     after { RailsErrorDashboard.reset_configuration! }
 

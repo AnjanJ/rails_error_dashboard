@@ -361,5 +361,57 @@ RSpec.describe RailsErrorDashboard::Services::ErrorNormalizer do
         expect(result).to eq("app/models/user.rb:name")
       end
     end
+
+    context "where a frame's file is (hardening-1-0-rc2/REQ-82)" do
+      def app_lines(root)
+        [
+          "#{root}/app/models/order.rb:12:in `total'",
+          "#{root}/app/controllers/orders_controller.rb:8:in `show'",
+          "#{root}/app/controllers/application_controller.rb:5:in `authenticate'"
+        ]
+      end
+
+      [ "/home/me/code/ruby/shop", "/home/me/gems/shop", "/home/me/lib/ruby/shop" ].each do |root|
+        it "returns the frames of an app under #{root}" do
+          backtrace = [ app_lines(root)[0], FrameCorpus::GEMS[0], app_lines(root)[1] ].join("\n")
+
+          expect(described_class.extract_significant_frames(backtrace, count: 3))
+            .to eq("app/models/order.rb:total|app/controllers/orders_controller.rb:show")
+        end
+      end
+
+      it "gives rc.1's frames for an app beside Ruby's and gems' frames, in full and as stored" do
+        corpus = FrameCorpus::RUBY + FrameCorpus::GEMS
+        traces = [ corpus + [ FrameCorpus::SOURCE_TREE ], corpus.map { FrameCorpus.stored(_1) } ].flat_map do |lines|
+          lines.each_slice(3).map { |slice| [ *slice, *app_lines("/srv/shop") ].join("\n") } +
+            lines.each_slice(2).map { |slice| [ app_lines("/srv/shop")[0], *slice, app_lines("/srv/shop")[1] ].join("\n") }
+        end
+        stored_ruby = FrameCorpus::RUBY.map { FrameCorpus.stored(_1) }.select { _1.start_with?("ruby/") }
+        traces.reject! { |trace| trace.split("\n").intersect?(stored_ruby) } # rc.1 missed these: the next example
+
+        differ = traces.reject do |trace|
+          described_class.extract_significant_frames(trace, count: 3) == FrameCorpus::Rc1.extract_significant_frames(trace, count: 3)
+        end
+        expect(differ).to eq([])
+        expect(traces.size).to be > 40
+      end
+
+      it "skips Ruby's frames as stored (ruby/3.4.0/...), which rc.1 kept" do
+        backtrace = [ "ruby/3.4.0/set.rb:10:in `add'", *app_lines("/srv/shop") ].join("\n")
+
+        expect(described_class.extract_significant_frames(backtrace, count: 3))
+          .to eq("app/models/order.rb:total|app/controllers/orders_controller.rb:show|app/controllers/application_controller.rb:authenticate")
+      end
+
+      it "skips an <internal: frame, which rc.1 counted among its three" do
+        lines = app_lines("/srv/shop")
+        backtrace = [ lines[0], FrameCorpus::INTERNAL, lines[1], lines[2] ].join("\n")
+
+        expect(FrameCorpus::Rc1.extract_significant_frames(backtrace, count: 3))
+          .to eq("app/models/order.rb:total|app/controllers/orders_controller.rb:show")
+        expect(described_class.extract_significant_frames(backtrace, count: 3))
+          .to eq("app/models/order.rb:total|app/controllers/orders_controller.rb:show|app/controllers/application_controller.rb:authenticate")
+      end
+    end
   end
 end

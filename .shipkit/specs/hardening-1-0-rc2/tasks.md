@@ -655,7 +655,10 @@ Each pull request merges before the next branch starts from main. Rules for ever
       full and as stored, stay Ruby's or gems'; `shorten_gem_path` stores them as rc.1 did; and they give the
       same significant frames as rc.1's `ErrorNormalizer` but for `<internal:` frames, which are skipped;
     - the error page's short path names a gem without its version (`rails-html-sanitizer/lib/...`), for a
-      frame in full and as stored, and labels Rails' frames as Rails', not a gem's.
+      frame in full and as stored, and labels Rails' frames as Rails', not a gem's;
+    - the short path of an app frame stored relative to the root is that path (`app/models/order.rb`, not
+      `order.rb`), and the issue body drops gems' and Ruby's frames as stored (`gems/...`, `ruby/...`).
+      Amended 2026-11-30, in T50: two gaps the same rules had, found in its probes.
   - After: T26, T5, T33
     T5 and T33 are file overlaps only (error_hash_generator.rb).
   - Done when: `rspec spec/services spec/lib/rails_error_dashboard/services/backtrace_processor_spec.rb` → 0 failures, and `bin/benchmark` passes

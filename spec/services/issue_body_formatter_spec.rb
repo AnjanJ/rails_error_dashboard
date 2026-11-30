@@ -88,6 +88,28 @@ RSpec.describe RailsErrorDashboard::Services::IssueBodyFormatter do
     end
   end
 
+  describe "the backtrace's frames, by where each file is (hardening-1-0-rc2/REQ-82)" do
+    def backtrace_section(lines)
+      described_class.call(make_error(backtrace: lines.join("\n")))[/### Backtrace\n\n```\n(.*?)\n```/m, 1].split("\n")
+    end
+
+    [ "/home/me/code/ruby/shop", "/home/me/gems/shop", "/srv/vendor/shop" ].each do |root|
+      it "keeps the frames of an app under #{root}, and drops Ruby's and gems'" do
+        app = [ "#{root}/app/models/order.rb:12:in 'Order#total'", "#{root}/app/controllers/orders_controller.rb:8:in 'show'" ]
+
+        expect(backtrace_section([ app[0], FrameCorpus::RUBY[0], FrameCorpus::GEMS[0], app[1] ])).to eq(app)
+      end
+    end
+
+    it "drops Ruby's and gems' frames as stored" do
+      app = "app/models/order.rb:12:in 'Order#total'"
+      stored = [ FrameCorpus.stored(FrameCorpus::RUBY[0]), FrameCorpus.stored(FrameCorpus::GEMS[0]) ]
+      expect(stored).to eq([ "ruby/3.4.0/json/common.rb:220:in 'JSON.parse'", "gems/actionpack-8.1.3/lib/action_controller/metal.rb:252:in 'dispatch'" ])
+
+      expect(backtrace_section([ app, *stored ])).to eq([ app ])
+    end
+  end
+
   describe "environment in metadata" do
     it "lists the environment when present" do
       error = create(:error_log, environment: "staging")
