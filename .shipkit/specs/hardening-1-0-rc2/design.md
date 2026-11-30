@@ -708,6 +708,75 @@ requires the same significant frames.
 **Falsifiability.** We would add a segment if an issue shows a Ruby or gem frame counted as the app's.
 **Fired-if.** manual
 
+> **Amended 2026-11-30, in T50, with the maintainer's yes (twice).** Probes in `tasks/scratch/pr8/`:
+> `t26/gems_probe.log`, and `probe_readers_head.log`, `probe_lines.log`, `internal_frames.log` and
+> `bench_foreign.log` in `t50/`.
+
+**Context.** Option 1 kept the gem check as it was, `/gems/` or `gems/` anywhere, so an app under
+`/home/me/gems/shop` got no app frame from any reader. Two readers on the capture path use the same check.
+`BacktraceProcessor.shorten_gem_path` decides what is stored (since #115): that app's frames were stored as
+`gems/shop/app/...`. `ErrorHashGenerator.foreign_frame?` picks the v2 identity's app frame and the storm gate's
+key: it found none. Most frames reach the display readers as stored (`gems/rack-3.1.8/...`, `ruby/3.4.0/...`,
+root-relative app frames); full paths come from crash captures and rows stored before #115.
+
+**Alternatives.**
+1. In the display readers, gems by a gem directory's shape: `gems/<name>-<version>/` with the version starting
+   with a digit, Bundler's git checkout `gems/<name>-<12 hex>/`, a gem home's `gems/<ruby version>/`, plus
+   `vendor/bundle/` and `/bundler/gems/`. On the capture path, `/gems/` and `/lib/ruby/` looked for only
+   below `Rails.root` when a frame is under it, and HEAD's rule otherwise.
+2. The shape rule on the capture path too.
+3. On the capture path, gems by `Gem.path`, as REQ-46 does.
+4. Keep the gem check.
+
+**Case for 1.** The display readers read frames from any machine, so only the path's shape can tell. The capture
+path reads this process's own frames, so the root tells exactly, and with no regex: an app whose root path has
+no `/gems/` or `/lib/ruby/` keeps byte-identical v2 hashes and stored frames.
+
+**Case against 1.** Two rules for one question. An app in a folder shaped like a gem (`~/gems/shop-2`) still
+reads as a gem on the display side. The error page's short path for a gem frame changes: it names the gem
+(`rails-html-sanitizer/lib/...`), where since #115 a stored gem frame showed `lib/...`.
+
+**Decision.** Option 1. Option 2 costs 107 ns more per gem frame than the substring (203 against 96 ns) in the
+storm gate, which walks the gem frames above the first app frame against a 15 µs budget. Option 3 changes v2
+hashes for a path gem or a `$LOAD_PATH` entry under a `gems/` folder, which HEAD calls gems. Option 4 leaves
+the gap. `ErrorHashGenerator.call` (v1) keeps `/gems/` anywhere: it must reproduce rc.1's hash for the lookup
+fallback. Also decided, with the same yes:
+- Ruby's library is this Ruby's `rubylibprefix`, `<internal:`, Fedora's `/usr/share/ruby/`, or a `ruby/`
+  segment followed by a version with any suffix (`3.4.0`, a development build's `3.5.0+1`), `site_ruby`,
+  `vendor_ruby`, `stdlib` or `bin` (Homebrew's `opt/ruby/bin/bundle`).
+- `from_attributes` skips `<internal:` frames. The alternative, keeping rc.1's slot for them as a special case,
+  keeps a frame that adds nothing to the hash.
+- Rails' frames are known by their gem directory's name (railties, actionpack, ..., rails), before the gem
+  check, so `rails-html-sanitizer` stays a gem.
+
+**Falsifiability.** We would add a segment or a gem directory shape if an issue shows a Ruby or gem frame
+counted as the app's, or an app's frame counted as a gem's.
+**Fired-if.** manual
+
+## Decision: `from_attributes`' frames carry the method on every Ruby   (→ REQ-84)
+
+> Decided 2026-11-30, in T50, with the maintainer's yes, under the No Known Gaps rule. Probe:
+> `tasks/scratch/pr8/t50/probe_readers_head.log`.
+
+**Context.** `ErrorNormalizer.extract_file_and_method` matches ``in `method'``, Ruby 3.3's quoting. Ruby 3.4
+writes `in 'Order#total'`, so on 3.4 and later its frames lose the method and `from_attributes` groups crashes
+by file.
+
+**Alternatives.**
+1. Read either quote, and drop 3.4's owner (`Order#`, `Order.`), so a 3.4 line gives 3.3's text: `block in total`.
+2. Read either quote and keep 3.4's label as it is.
+3. Use the base label (`total`), as v2 does.
+
+**Case for 1.** Ruby 3.3's hashes don't change, and a host that upgrades from 3.3 keeps them.
+
+**Case against 1.** An owner is information: `Order#total` and `Invoice#total` in one file give one frame. And
+3.4's hashes change, once.
+
+**Decision.** Option 1. Option 2 changes the hash again at every host's upgrade from 3.3; option 3 changes 3.3's
+hashes too.
+**Falsifiability.** We would keep the owner if an issue shows two classes' crashes in one file merged by it.
+**Fired-if.** manual
+
 ## Decision: Occurrence retention and the overdue banner   (→ REQ-23 to REQ-26)
 
 **Context.**

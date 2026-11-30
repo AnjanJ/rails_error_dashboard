@@ -22,7 +22,8 @@ Thirteen pull requests, in this order:
 6. T17-T19: data lifecycle.
 7. T20-T21: the audit actor.
 8. T22-T27: dashboard and queries. T39-T40 joined them on 2026-11-29, under the No Known Gaps rule, and T50
-   joined them the same day, with the maintainer's yes.
+   joined them the same day, with the maintainer's yes. T52 joined them on 2026-11-30, with the maintainer's
+   yes, and T50 grew to the capture path.
 9. T28-T29: migrations. T37 joined them on 2026-11-29, under the maintainer's No Known Gaps rule.
 10. T30-T31: host conditions. They wait for S1's amendment, which may change T30's file list.
 11. T33-T34: capture failures, from S2's amendment (2026-11-20). T36 joined them on 2026-11-27, with the
@@ -35,8 +36,8 @@ Thirteen pull requests, in this order:
 Each pull request merges before the next branch starts from main. Rules for every task:
 - Code tasks write their test first, see it fail for the right reason, and cite
   `hardening-1-0-rc2/REQ-N`.
-- Capture-path tasks (T3-T5, T7, T11, T13, T30, T32, T33, T36) also run `bin/benchmark`, and their pull request
-  records the capture and storm-check medians against rc.1's.
+- Capture-path tasks (T3-T5, T7, T11, T13, T30, T32, T33, T36, T50) also run `bin/benchmark`, and their pull
+  request records the capture and storm-check medians against rc.1's.
 
 `rspec` below stands for `env -u RAILS_VERSION mise exec ruby@3.4.5 -- bundle exec rspec`.
 
@@ -638,16 +639,33 @@ Each pull request merges before the next branch starts from main. Rules for ever
     T34 is a file overlap only (the guide, its copy and the template).
   - Done when: `rspec spec/services/baseline_calculator_spec.rb spec/lib/rails_error_dashboard/configuration_validation_spec.rb spec/queries/baseline_stats_spec.rb` → 0 failures
 - [ ] **T50** Ruby's and gems' frames are known by where they are → REQ-82
-  - Files: lib/rails_error_dashboard/services/backtrace_parser.rb, lib/rails_error_dashboard/services/issue_body_formatter.rb, lib/rails_error_dashboard/services/error_normalizer.rb, spec/services/backtrace_parser_spec.rb, spec/services/issue_body_formatter_spec.rb, spec/services/error_normalizer_spec.rb
+  - Files: lib/rails_error_dashboard/services/backtrace_parser.rb, lib/rails_error_dashboard/services/issue_body_formatter.rb, lib/rails_error_dashboard/services/error_normalizer.rb, lib/rails_error_dashboard/services/backtrace_processor.rb, lib/rails_error_dashboard/services/error_hash_generator.rb, spec/services/backtrace_parser_spec.rb, spec/services/issue_body_formatter_spec.rb, spec/services/error_normalizer_spec.rb, spec/lib/rails_error_dashboard/services/backtrace_processor_spec.rb, spec/services/error_hash_generator_v2_spec.rb
     Added 2026-11-29, with the maintainer's yes, under the No Known Gaps rule (design.md, the REQ-82 decision).
+    Amended 2026-11-30, with the maintainer's yes (twice): gems' frames by a gem directory's shape, the
+    capture path's two readers, `<internal:` frames in `from_attributes`, and Rails' frames (REQ-82 amended).
   - Test:
-    - for an app under `/home/me/code/ruby/shop`, `BacktraceParser` calls its frames the app's, the issue
-      body keeps them, and `ErrorNormalizer.extract_significant_frames` returns them;
-    - frames from rbenv, rvm, asdf, mise, Homebrew, Docker's `/usr/local`, Debian's `/usr/lib/ruby` and
-      `vendor_ruby`, `<internal:` and gem directories stay Ruby's or gems', and give the same significant
-      frames as rc.1's `ErrorNormalizer`.
-  - After: T26
-  - Done when: `rspec spec/services` → 0 failures
+    - for apps under `/home/me/code/ruby/shop` and `/home/me/gems/shop`, given their frames in full,
+      `BacktraceParser` calls them the app's, the issue body keeps them, and
+      `ErrorNormalizer.extract_significant_frames` returns them;
+    - with `Rails.root` under a `gems/` or `lib/ruby/` folder, `BacktraceProcessor.shorten_gem_path` stores the
+      app's frames relative to the root and the v2 identity gets its app frame, while gems under the root's
+      `vendor/bundle` stay gems';
+    - Ruby's and gems' frames from rbenv, rvm, asdf, mise, chruby, Homebrew, Docker's `/usr/local`, Debian,
+      Fedora, Windows, JRuby, Heroku, a development build of Ruby, Bundler's git checkouts and gem homes, in
+      full and as stored, stay Ruby's or gems'; `shorten_gem_path` stores them as rc.1 did; and they give the
+      same significant frames as rc.1's `ErrorNormalizer` but for `<internal:` frames, which are skipped;
+    - the error page's short path names a gem without its version (`rails-html-sanitizer/lib/...`), for a
+      frame in full and as stored, and labels Rails' frames as Rails', not a gem's.
+  - After: T26, T5, T33
+    T5 and T33 are file overlaps only (error_hash_generator.rb).
+  - Done when: `rspec spec/services spec/lib/rails_error_dashboard/services/backtrace_processor_spec.rb` → 0 failures, and `bin/benchmark` passes
+- [ ] **T52** `from_attributes`' frames carry the method on every Ruby → REQ-84
+  - Files: lib/rails_error_dashboard/services/error_normalizer.rb, spec/services/error_normalizer_spec.rb
+    Added 2026-11-30, with the maintainer's yes, under the No Known Gaps rule (design.md, the REQ-84 decision).
+  - Test: spec/services/error_normalizer_spec.rb: a Ruby 3.4 line (`in 'block in Order#total'`) gives the same
+    frame as Ruby 3.3's (``in `block in total'``), and Ruby 3.3 lines give rc.1's frames.
+  - After: T50
+  - Done when: `rspec spec/services/error_normalizer_spec.rb` → 0 failures
 
 ## Known gaps (PR 13, under the No Known Gaps rule, 2026-11-29)
 - [ ] **T41** One log prefix per line → REQ-74

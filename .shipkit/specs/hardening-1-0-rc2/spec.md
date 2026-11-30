@@ -273,13 +273,38 @@ was last seen less than `retention_days` ago (`RetentionCleanupJob.expired_scope
 - **REQ-47.** The three built-in plugins shall describe themselves as examples.
 - **REQ-82.** The error page's backtrace, the issue body and `ErrorHashGenerator.from_attributes`'
   significant frames shall tell Ruby's and gems' frames from the app's by where the file is (Ruby's library
-  directories, gem directories), not because its path contains `/ruby/`.
+  directories, gem directories), not because its path contains `/ruby/` or `gems/`, and the error page shall
+  tell Rails' own frames from other gems'. For a frame under `Rails.root`, the stored backtrace, the v2
+  identity and the storm gate's key shall look for gem and Ruby directories only below the root.
 
   Added 2026-11-29, before T26, with the maintainer's yes, under the No Known Gaps rule (CLAUDE.md). For an
   app under `~/code/ruby/shop`, `BacktraceParser` called every app frame Ruby's (no View Source, no app
   frames) and `ErrorNormalizer` kept no frame (`tasks/scratch/pr8/ruby_path_probe.log`). An app whose frames'
   paths don't contain `/ruby/` keeps its `from_attributes` hashes; one whose app frames do gets new groups for
   those errors, once.
+
+  Amended 2026-11-30, in T50, with the maintainer's yes (twice), under the No Known Gaps rule. Gems' frames
+  too: for an app under `/home/me/gems/shop`, `BacktraceParser` called every frame a gem's and
+  `ErrorNormalizer` kept none (`tasks/scratch/pr8/t26/gems_probe.log`). The capture path too: since #115,
+  `BacktraceProcessor.shorten_gem_path` stored that app's frames as `gems/shop/app/...`, so View Source looked
+  under `Rails.root/gems/shop/`, and `ErrorHashGenerator.foreign_frame?` gave its v2 identity no app frame
+  (`tasks/scratch/pr8/t50/probe_readers_head.log`). Rails' frames, which the error page has labelled gems'
+  since 5e2d195c because the gem check ran first. `from_attributes` also skips `<internal:` frames, which
+  Ruby 3.2 to 3.4 put in backtraces (`tasks/scratch/pr8/t50/internal_frames.log`): it counted them among its
+  three frames while they added nothing. So its hash changes, once, for a crash whose first frames include
+  one (and for a row created without a hash whose stored frames include Ruby's `ruby/3.4.0/...`, which it
+  didn't recognise without a leading slash), and v2's for an app whose own path contains `/gems/`. Every other app keeps its v2 hashes byte for
+  byte, and its stored frames too, but for those in its own `lib/ruby/` directory, which were stored as
+  Ruby's (`ruby/...`) and now keep their path. `ErrorHashGenerator.call` (rc.1's v1) is unchanged: it must
+  reproduce rc.1's hash.
+- **REQ-84.** `ErrorHashGenerator.from_attributes`' significant frames shall carry each frame's method on every
+  supported Ruby, as Ruby 3.3 writes it (`block in total`, without 3.4's `Order#` owner).
+
+  Added 2026-11-30, in T50, with the maintainer's yes, under the No Known Gaps rule. `extract_file_and_method`
+  reads only the backtick quotes of Ruby 3.3 and earlier, so on 3.4 and later a frame is its file alone and
+  two crashes in different methods of one file, with one message, share a group
+  (`tasks/scratch/pr8/t50/probe_readers_head.log`). Ruby 3.3's hashes don't change; 3.4's and later change
+  once, in the same release as REQ-82's, and a later Ruby upgrade no longer changes them.
 
 ### Migrations
 - **REQ-48.** On PostgreSQL, when `index_error_logs_on_group_identity` is invalid or missing, a migration
@@ -378,3 +403,5 @@ Amended 2026-11-29, with the maintainer's yes, under the No Known Gaps rule: edi
 merge (REQ-70, T37, in PR 9) and the MySQL unique-index gap (REQ-71, T38) are now in scope. The rest stand.
 Amended again 2026-11-29, with the maintainer's yes: the frame rule `from_attributes` reads (REQ-82, T50) is in
 scope. The rest of its recipe stands.
+Amended 2026-11-30, with the maintainer's yes: the method part of `from_attributes`' frames (REQ-84, T52) is in
+scope too. The rest of its recipe (three frames, the message, the controller and action) stands.
