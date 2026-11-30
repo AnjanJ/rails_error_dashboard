@@ -674,7 +674,7 @@ Each pull request merges before the next branch starts from main. Rules for ever
   - After: T50, T53
     T53 is a code dependency only: T52 reads T53's compiled-template check.
   - Done when: `rspec spec/services/error_normalizer_spec.rb` → 0 failures
-- [ ] **T53** A compiled template's frame is its file in the v2 identity → REQ-85
+- [x] **T53** A compiled template's frame is its file in the v2 identity → REQ-85
   - Files: lib/rails_error_dashboard/services/error_hash_generator.rb, spec/services/error_hash_generator_v2_spec.rb
     Added 2026-11-30, with the maintainer's yes, under the No Known Gaps rule (design.md, the REQ-85 decision).
   - Test: spec/services/error_hash_generator_v2_spec.rb: an error raised in a real template, compiled twice,
