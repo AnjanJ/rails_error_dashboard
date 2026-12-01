@@ -2890,25 +2890,6 @@ en:
         streaming_unsupported: "Streaming is not supported by this browser."
         request_failed: "Request failed."
 
-      # Section pills on the error detail page. Short by design — they sit in a
-      # horizontally scrolling bar, so a translation that runs long will scroll
-      # rather than wrap. "N+1" is the standard name for the pattern and stays
-      # as-is, like the rest of the error-domain jargon in the glossary.
-      sections:
-        error: "Error"
-        request: "Request"
-        deprecations: "Deprecations"
-        n_plus_one: "N+1"
-        cache: "Cache"
-        breadcrumbs: "Breadcrumbs"
-        similar: "Similar"
-        co_occurring: "Co-occurring"
-        timeline: "Timeline"
-        issue: "Issue"
-        discussion: "Discussion"
-        cascades: "Cascades"
-        patterns: "Patterns"
-
       # Chart.js axis titles and series labels. Chart.js renders these itself,
       # so they are values in a JS config object rather than page text.
       charts:

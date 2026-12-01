@@ -74,6 +74,63 @@ RSpec.describe "Dashboard CSP compatibility", type: :request do
     end
   end
 
+  # hardening-1-0-rc2/REQ-42, REQ-43. A host whose policy puts a nonce on
+  # style-src refused the layout's <style> and every inline style attribute.
+  describe "under a host policy with a nonce on script-src and style-src" do
+    def csp_header
+      response.headers["Content-Security-Policy"]
+    end
+
+    def style_nonces
+      Nokogiri::HTML(response.body).css("style").map { |style| style["nonce"] }
+    end
+
+    it "puts the request's nonce on the layout's <style>, and allows the dashboard's style attributes" do
+      with_host_csp { get "/error_dashboard/errors", headers: auth_headers }
+
+      nonce = csp_header[/style-src [^;]*'nonce-([^']+)'/, 1]
+      expect(nonce).to be_present
+      expect(style_nonces).to eq([ nonce ])
+      expect(csp_header).to include("style-src-attr 'unsafe-inline'")
+      expect(csp_header).to include("default-src 'self'")
+    end
+
+    it "puts it on the overview's own <style> too" do
+      with_host_csp { get "/error_dashboard/overview", headers: auth_headers }
+
+      nonce = csp_header[/style-src [^;]*'nonce-([^']+)'/, 1]
+      expect(style_nonces).to eq([ nonce, nonce ])
+    end
+
+    it "leaves a page outside the dashboard with the host's policy as it was" do
+      with_host_csp do
+        get "/error_dashboard/errors", headers: auth_headers
+        get "/host_page"
+      end
+
+      expect(response.body).to include("host page")
+      expect(csp_header).to include("default-src 'self'")
+      expect(csp_header).not_to include("style-src-attr")
+    end
+  end
+
+  # hardening-1-0-rc2/REQ-43: the dashboard's addition starts no policy of its own.
+  it "adds no Content-Security-Policy header when the host has no policy" do
+    get "/error_dashboard/errors", headers: auth_headers
+
+    expect(response).to have_http_status(:ok)
+    expect(response.headers).not_to have_key("Content-Security-Policy")
+  end
+
+  # hardening-1-0-rc2/REQ-42
+  it "templates every <style> open-tag in the dashboard's views with the nonce, the mailers' excepted" do
+    view_files = Dir[Rails.root.join("..", "..", "app/views/**/*.erb").to_s].reject { |f| f.include?("_mailer/") }
+    bad = view_files.flat_map do |f|
+      File.read(f).scan(/<style\b[^>]*>/i).reject { |tag| tag.include?("red_csp_nonce") }.map { |tag| "#{f}: #{tag}" }
+    end
+    expect(bad).to be_empty, "Found <style> tags missing the nonce template:\n#{bad.join("\n")}"
+  end
+
   describe "inline <script> tags carry the host nonce when available" do
     # The render path uses `red_csp_nonce` which calls
     # `content_security_policy_nonce` if it's defined on the controller. So

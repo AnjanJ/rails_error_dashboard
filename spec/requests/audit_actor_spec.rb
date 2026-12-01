@@ -152,6 +152,56 @@ RSpec.describe "Audit actor", type: :request do
     end
   end
 
+  # hardening-1-0-rc2/REQ-72: a status change to resolved records the resolver
+  # as resolving does, and the status and snooze comments name who acted. The
+  # error is assigned to someone else and carries an earlier resolver's name.
+  describe "a status change and a snooze" do
+    let(:error) do
+      create(:error_log, application: application, status: "investigating", assigned_to: "dana",
+                         resolved_by_name: "Earlier Resolver")
+    end
+
+    before { allow(RailsErrorDashboard::Services::ResolutionCallbacks).to receive(:call).and_call_original }
+
+    def resolve_by_status
+      post "/error_dashboard/errors/#{error.id}/update_status", params: { status: "resolved", comment: "fixed" }
+      expect(response).to have_http_status(:redirect)
+      error.reload
+    end
+
+    def snooze(target)
+      post "/error_dashboard/errors/#{target.id}/snooze", params: { hours: 1, reason: "deploy" }
+      expect(response).to have_http_status(:redirect)
+      target.reload.comments.last.author_name
+    end
+
+    it "records the setting's name, verified, in the comment and for the callbacks" do
+      config.dashboard_actor = -> { "a@x" }
+
+      resolve_by_status
+
+      expect(error.attributes.values_at("status", "resolved_by_name", "resolved_by_verified")).to eq([ "resolved", "a@x", true ])
+      expect(error.comments.last.author_name).to eq("a@x")
+      expect(RailsErrorDashboard::Services::ResolutionCallbacks).to have_received(:call).with(error, resolved_by: "a@x")
+    end
+
+    it "records no name without the setting, neither the assignee's nor the earlier one" do
+      resolve_by_status
+
+      expect(error.attributes.values_at("status", "resolved_by_name", "resolved_by_verified")).to eq([ "resolved", nil, false ])
+      expect(error.comments.last.author_name).to eq("System")
+      expect(RailsErrorDashboard::Services::ResolutionCallbacks).to have_received(:call).with(error, resolved_by: nil)
+    end
+
+    it "writes the snooze comment in the setting's name, else as System, never the assignee's" do
+      config.dashboard_actor = -> { "a@x" }
+      expect(snooze(error)).to eq("a@x")
+
+      config.dashboard_actor = nil
+      expect(snooze(create(:error_log, application: application, assigned_to: "dana"))).to eq("System")
+    end
+  end
+
   it "clears the verified mark with the name on unmute, one or in a batch (hardening-1-0-rc2/REQ-69)" do
     config.dashboard_actor = -> { "a@x" }
     single, first, second = Array.new(3) { create(:error_log, application: application) }

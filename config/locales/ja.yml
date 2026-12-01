@@ -1933,20 +1933,6 @@ ja:
         streaming: ストリーミング中...
         streaming_unsupported: このブラウザはストリーミングに対応していません。
         request_failed: リクエストに失敗しました。
-      sections:
-        error: エラー
-        request: リクエスト
-        deprecations: 非推奨
-        n_plus_one: N+1
-        cache: キャッシュ
-        breadcrumbs: Breadcrumb
-        similar: 類似
-        co_occurring: 同時発生
-        timeline: タイムライン
-        issue: イシュー
-        discussion: ディスカッション
-        cascades: 連鎖
-        patterns: パターン
       charts:
         axis_date: 日付
         axis_hour: 時刻

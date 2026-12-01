@@ -75,37 +75,55 @@ module RailsErrorDashboard
         []
       end
 
-      # { [error_type, platform] => { hourly:, daily:, weekly: } } in ONE grouped
-      # query, counted in the units the baselines were built from (occurrence
-      # rows when that table exists). The week is the widest window, so it is
-      # the WHERE; the day and the hour are conditional sums inside it.
+      # { [error_type, platform] => { hourly:, daily:, weekly: } } in ONE query,
+      # counted in the units the baselines were built from: occurrence rows
+      # (group rows before that table exists) and event-count buckets
+      # (hardening-1-0-rc2/REQ-73). Both are this week's rows of one UNION ALL,
+      # so the busiest pairs are ranked on their whole count: a pair whose
+      # events are all in storm buckets ranks too. The day and the hour are
+      # conditional sums inside the week.
       def self.current_counts_by_pair(application_id: nil)
         logs = ErrorLog.table_name
-        column = Services::BaselineCalculator.time_column
         now = Time.current
+        windows = [ now.beginning_of_week, now.beginning_of_day, now.beginning_of_hour ]
 
-        relation = if defined?(ErrorOccurrence) && ErrorOccurrence.table_exists?
+        rows = if defined?(ErrorOccurrence) && ErrorOccurrence.table_exists?
           ErrorOccurrence.joins(:error_log)
         else
           ErrorLog.all
         end
-        relation = relation.where(logs => { application_id: application_id }) if application_id.present?
-        relation = relation.merge(ErrorLog.platform_listed)
+        sources = [ pair_events(rows, Services::BaselineCalculator.time_column, "1", windows, application_id) ]
+        if defined?(EventCount) && EventCount.table_exists?
+          sources << pair_events(EventCount.joins(:error_log), Services::BaselineCalculator.bucket_column,
+                                 "#{EventCount.table_name}.count", windows, application_id)
+        end
 
-        since = ->(time) { ErrorLog.sanitize_sql_array([ "SUM(CASE WHEN #{column} >= ? THEN 1 ELSE 0 END)", time ]) }
+        counts = ErrorLog.connection.select_rows(<<~SQL)
+          SELECT error_type, platform, SUM(weekly), SUM(daily), SUM(hourly)
+          FROM (#{sources.join(" UNION ALL ")}) events
+          GROUP BY error_type, platform
+          ORDER BY SUM(weekly) DESC
+          LIMIT #{MAX_ANOMALY_PAIRS.to_i}
+        SQL
 
-        rows = relation
-                 .where("#{column} >= ?", now.beginning_of_week)
-                 .group("#{logs}.error_type", "#{logs}.platform")
-                 .order(Arel.sql("COUNT(*) DESC"))
-                 .limit(MAX_ANOMALY_PAIRS)
-                 .pluck(Arel.sql("#{logs}.error_type"), Arel.sql("#{logs}.platform"), Arel.sql("COUNT(*)"),
-                        Arel.sql(since.call(now.beginning_of_day)), Arel.sql(since.call(now.beginning_of_hour)))
-
-        rows.to_h do |error_type, platform, weekly, daily, hourly|
+        counts.to_h do |error_type, platform, weekly, daily, hourly|
           [ [ error_type, platform ], { weekly: weekly.to_i, daily: daily.to_i, hourly: hourly.to_i } ]
         end
       end
+
+      # This week's rows of one event source as SQL: each row's pair and how
+      # many events it holds in the week, the day and the hour.
+      def self.pair_events(relation, column, amount, (week, day, hour), application_id)
+        logs = ErrorLog.table_name
+        relation = relation.where(logs => { application_id: application_id }) if application_id.present?
+        within = ->(time, name) { ErrorLog.sanitize_sql_array([ "CASE WHEN #{column} >= ? THEN #{amount} ELSE 0 END AS #{name}", time ]) }
+        relation.merge(ErrorLog.platform_listed)
+                .where("#{column} >= ?", week)
+                .select(Arel.sql("#{logs}.error_type AS error_type"), Arel.sql("#{logs}.platform AS platform"),
+                        Arel.sql("#{amount} AS weekly"), Arel.sql(within.call(day, "daily")), Arel.sql(within.call(hour, "hourly")))
+                .to_sql
+      end
+      private_class_method :pair_events
 
       # { [error_type, platform, baseline_type] => ErrorBaseline }, the most recent
       # row of each, in ONE query. Baseline rows accumulate (one per calculation
@@ -228,17 +246,30 @@ module RailsErrorDashboard
       end
 
       # Events so far in the current hour / day / week, counted in the same
-      # units the baselines were built from (Services::BaselineCalculator).
+      # units the baselines were built from (Services::BaselineCalculator):
+      # occurrence rows and event-count buckets, one query each. A capture
+      # runs this when baseline alerts are on.
       # @return [Hash] { hourly: Integer, daily: Integer, weekly: Integer }
       def current_counts(application_id: nil)
-        relation = Services::BaselineCalculator.counting_relation(@error_type, @platform, application_id: application_id)
-        column = Services::BaselineCalculator.time_column
         now = Time.current
-        {
-          hourly: relation.where("#{column} >= ?", now.beginning_of_hour).count,
-          daily: relation.where("#{column} >= ?", now.beginning_of_day).count,
-          weekly: relation.where("#{column} >= ?", now.beginning_of_week).count
-        }
+        windows = { hourly: now.beginning_of_hour, daily: now.beginning_of_day, weekly: now.beginning_of_week }
+        calculator = Services::BaselineCalculator
+        counts = window_sums(calculator.counting_relation(@error_type, @platform, application_id: application_id),
+                             calculator.time_column, "1", windows)
+        buckets = calculator.bucket_relation(@error_type, @platform, application_id: application_id)
+        return counts unless buckets
+
+        counts.merge(window_sums(buckets, calculator.bucket_column, "#{EventCount.table_name}.count", windows)) { |_, rows, shed| rows + shed }
+      end
+
+      # { window => events since its start } for one source, in one query over
+      # the widest window.
+      def window_sums(relation, column, amount, windows)
+        sums = windows.values.map do |since|
+          Arel.sql(ErrorLog.sanitize_sql_array([ "SUM(CASE WHEN #{column} >= ? THEN #{amount} ELSE 0 END)", since ]))
+        end
+        values = relation.where("#{column} >= ?", windows.values.min).pick(*sums)
+        windows.keys.zip(Array(values).map(&:to_i)).to_h
       end
 
       # The anomaly check for right now: current counts against their baselines.

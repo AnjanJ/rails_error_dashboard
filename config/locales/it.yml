@@ -2202,20 +2202,6 @@ it:
         streaming: Streaming in corso...
         streaming_unsupported: Questo browser non supporta lo streaming.
         request_failed: Richiesta non riuscita.
-      sections:
-        error: Errore
-        request: Richiesta
-        deprecations: Deprecations
-        n_plus_one: N+1
-        cache: Cache
-        breadcrumbs: Breadcrumbs
-        similar: Simili
-        co_occurring: Concomitanti
-        timeline: Cronologia
-        issue: Segnalazione
-        discussion: Discussione
-        cascades: Cascate
-        patterns: Schemi
       charts:
         axis_date: Data
         axis_hour: Ora

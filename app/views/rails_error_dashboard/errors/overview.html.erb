@@ -290,6 +290,6 @@
   <% end %>
 </div>
 
-<style>
+<style<%= " nonce=\"#{red_csp_nonce}\"".html_safe if red_csp_nonce %>>
 .top-error-row:hover { background: var(--surface-hover); }
 </style>

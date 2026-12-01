@@ -177,10 +177,7 @@ RSpec.describe "Detail partial translations (part 2)", type: :request do
     # the prose cannot drift from the data.
     #
     # Rendered directly rather than through a request: the card only appears
-    # when the correlation query returns rows, and every id or title this page
-    # carries also appears in the layout's section-navigation script, so a
-    # "render it and check if the card showed up" guard silently passes whether
-    # or not the card is there.
+    # when the correlation query returns rows.
     it "renders the window from the same value the query uses" do
       allow(error).to receive(:co_occurring_errors).and_return([
         { error: create(:error_log, application: application, error_type: "ArgumentError"),

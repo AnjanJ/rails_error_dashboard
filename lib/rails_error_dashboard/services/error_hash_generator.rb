@@ -180,6 +180,11 @@ module RailsErrorDashboard
       # The prefixes Location#label adds and #base_label drops.
       LABEL_PREFIX = /\A(?:(?:block(?: \(\d+ levels\))?|rescue|ensure) in )+/
 
+      # The method ActionView compiles a template into (Template#method_name,
+      # actionview 7.1 to 8.1): "_<template path>__<String#hash>_<object id>",
+      # "-" made "_". String#hash is random per process (REQ-85).
+      COMPILED_TEMPLATE = /\A_[a-z_]+_\d+_\d+\z/
+
       # Both identities of one exception, before the application is added.
       #
       # v2 is the recipe from 1.0.0-rc.2 on (stable for all of 1.x): the error
@@ -235,7 +240,8 @@ module RailsErrorDashboard
       end
 
       # The first app frame as "<path relative to Rails.root>#<method>"
-      # (REQ-1, REQ-3), or nil when there is none. Skips gem frames,
+      # (REQ-1, REQ-3), its path alone in a compiled template (REQ-85), or nil
+      # when there is none. Skips gem frames,
       # "<internal:" frames, frames under Ruby's library directory, and a frame
       # whose next kept frame has the same path and line: a C method reported
       # at its caller's line (REQ-2). If every kept frame matches the next, the
@@ -259,7 +265,14 @@ module RailsErrorDashboard
         end
 
         relative = relative_to_root(path)
-        label ? "#{relative}##{label}" : relative
+        label && !compiled_template?(path, label) ? "#{relative}##{label}" : relative
+      end
+
+      # Whether a frame is in a template ActionView compiled: its file isn't a
+      # .rb file and its method has ActionView's ending. The method changes
+      # with every compile, so it can't be part of an identity (REQ-85).
+      def self.compiled_template?(path, label)
+        !path.end_with?(".rb") && COMPILED_TEMPLATE.match?(label)
       end
 
       # The storm gate's per-event key (design.md, the gate amendment of
@@ -362,8 +375,22 @@ module RailsErrorDashboard
         previous
       end
 
+      # Not the app's: "<internal:", under Ruby's library directory, or a gem's.
+      # Under Rails.root (or its real path), only "/gems/" at or below the
+      # root's own "/" makes a frame a gem's (vendor/bundle): an app in a
+      # folder named gems/ is the app (hardening-1-0-rc2/REQ-82). Elsewhere
+      # "/gems/" anywhere, as before. Only a path with "/gems/" looks the root
+      # up, and only one under it looks for which prefix: the storm gate runs
+      # this per frame.
       def self.foreign_frame?(path)
-        path.nil? || path.include?("/gems/") || path.start_with?("<internal:") || path.start_with?(RUBY_LIB_DIR)
+        return true if path.nil? || path.start_with?("<internal:") || path.start_with?(RUBY_LIB_DIR)
+        return false unless path.include?("/gems/")
+
+        prefixes = root_prefixes
+        return true unless path.start_with?(*prefixes)
+
+        root = prefixes.find { |prefix| path.start_with?(prefix) }
+        !path.index("/gems/", root.length - 1).nil?
       end
 
       # What Location#base_label gives for a label: no "block in", "rescue in"
@@ -387,12 +414,18 @@ module RailsErrorDashboard
 
       # Rails.root and its real path, longest first, each ending in "/". The
       # real path is a filesystem call, so it is cached per Rails.root value.
+      # The same Rails.root object (an app's never changes) is a hit with no
+      # allocation: foreign_frame? asks per gem frame, in the storm gate.
       def self.root_prefixes
-        root = defined?(Rails) && Rails.respond_to?(:root) && Rails.root ? Rails.root.to_s : nil
-        return [] if root.nil? || root.empty?
+        root_path = defined?(Rails) && Rails.respond_to?(:root) ? Rails.root : nil
+        return [] if root_path.nil?
 
         cached = @root_prefixes
-        return cached[1] if cached && cached[0] == root
+        return cached[2] if cached && cached[0].equal?(root_path)
+
+        root = root_path.to_s
+        return [] if root.empty?
+        return cached[2] if cached && cached[1] == root
 
         real = begin
           File.realpath(root)
@@ -400,7 +433,7 @@ module RailsErrorDashboard
           root
         end
         prefixes = [ root, real ].uniq.map { |dir| dir.end_with?("/") ? dir : "#{dir}/" }.sort_by { -_1.length }
-        @root_prefixes = [ root, prefixes.freeze ].freeze
+        @root_prefixes = [ root_path, root, prefixes.freeze ].freeze
         prefixes
       end
 

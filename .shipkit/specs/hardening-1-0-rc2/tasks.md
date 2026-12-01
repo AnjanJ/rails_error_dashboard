@@ -21,7 +21,9 @@ Thirteen pull requests, in this order:
 5. T14-T16: notifications.
 6. T17-T19: data lifecycle.
 7. T20-T21: the audit actor.
-8. T22-T27: dashboard and queries. T39-T40 joined them on 2026-11-29, under the No Known Gaps rule.
+8. T22-T27: dashboard and queries. T39-T40 joined them on 2026-11-29, under the No Known Gaps rule, and T50
+   joined them the same day, with the maintainer's yes. T52 joined them on 2026-11-30, with the maintainer's
+   yes, and T50 grew to the capture path; T53 joined them the same day, with the maintainer's yes.
 9. T28-T29: migrations. T37 joined them on 2026-11-29, under the maintainer's No Known Gaps rule.
 10. T30-T31: host conditions. They wait for S1's amendment, which may change T30's file list.
 11. T33-T34: capture failures, from S2's amendment (2026-11-20). T36 joined them on 2026-11-27, with the
@@ -29,12 +31,13 @@ Thirteen pull requests, in this order:
 12. T38 and T46-T49: group identity on MySQL, and what an existing duplicate does to the dashboard, a
     capture and the environment backfill. Added 2026-11-29 under the No Known Gaps rule; it goes before PR 8.
 13. T41-T45: known gaps. Added 2026-11-29 under the No Known Gaps rule; it goes after PR 8, before the rc.2 cut.
+    T51 joined them the same day, with the maintainer's yes, and T54 on 2026-11-30.
 
 Each pull request merges before the next branch starts from main. Rules for every task:
 - Code tasks write their test first, see it fail for the right reason, and cite
   `hardening-1-0-rc2/REQ-N`.
-- Capture-path tasks (T3-T5, T7, T11, T13, T30, T32, T33, T36) also run `bin/benchmark`, and their pull request
-  records the capture and storm-check medians against rc.1's.
+- Capture-path tasks (T3-T5, T7, T11, T13, T30, T32, T33, T36, T50, T53) also run `bin/benchmark`, and their pull
+  request records the capture and storm-check medians against rc.1's.
 
 `rspec` below stands for `env -u RAILS_VERSION mise exec ruby@3.4.5 -- bundle exec rspec`.
 
@@ -299,24 +302,47 @@ Each pull request merges before the next branch starts from main. Rules for ever
   - Done when: `rspec spec/requests` → 0 failures; the i18n check passes on every locale
 
 ## Dashboard and queries
-- [ ] **T22** Shortcuts ignore modifier keys and `<select>` → REQ-40, REQ-41
-  - Files: app/views/layouts/rails_error_dashboard.html.erb, spec/system/keyboard_shortcuts_spec.rb
+- [x] **T22** Shortcuts ignore modifier keys and `<select>` → REQ-40, REQ-41
+  - Files: app/views/layouts/rails_error_dashboard.html.erb, spec/system/keyboard_shortcuts_spec.rb, app/views/rails_error_dashboard/errors/_show_scripts.html.erb, config/locales/, spec/requests/ui_js_i18n_spec.rb, spec/requests/detail_partials_i18n_b_spec.rb
+    Amended 2026-11-29, with the maintainer's yes: the sidebar's `S` handler and REQ-40's rule for symbols
+    (design.md, REQ-40 and REQ-41 in the smaller changes). Corrected the same day, with the maintainer's yes:
+    the error page's `[` and `]` handler had been dead since v0.6.0, so T22 deletes it, with the section bar's
+    CSS, its 13 labels in every locale, the spec that checked those labels render, and a spec comment that
+    leaned on the script.
   - Test: spec/system/keyboard_shortcuts_spec.rb:
     - Ctrl+A, Meta+A and Alt+A stay on the page;
     - `a` in a focused `<select>` stays;
-    - a plain `a` goes to Analytics.
-  - After: T18
+    - a plain `a` goes to Analytics;
+    - Ctrl+S, Meta+S and Alt+S leave the sidebar as it was, and so does `s` in a `<select>`; Ctrl+/ leaves
+      focus where it was;
+    - `/` and `?` typed with Ctrl+Alt (AltGr on Windows) or Alt (Option on macOS) focus the search and open
+      the shortcuts list.
+  - After: T18, T21
+    T21 is a file overlap only (`config/locales/`).
   - Done when: `rspec spec/system/keyboard_shortcuts_spec.rb` → 0 failures
-- [ ] **T23** A nonce on `<style>`, and a dashboard-only policy for style attributes → REQ-42, REQ-43
-  - Files: app/views/layouts/rails_error_dashboard.html.erb, app/controllers/rails_error_dashboard/application_controller.rb, docs/SOURCE_CODE_INTEGRATION.md, spec/requests/csp_compatibility_spec.rb
+- [x] **T23** A nonce on `<style>`, and a dashboard-only policy for style attributes → REQ-42, REQ-43
+  - Files: app/views/layouts/rails_error_dashboard.html.erb, app/controllers/rails_error_dashboard/application_controller.rb, docs/SOURCE_CODE_INTEGRATION.md, spec/requests/csp_compatibility_spec.rb, app/views/rails_error_dashboard/errors/overview.html.erb, _features/source-code-integration.md, spec/system/csp_compatibility_spec.rb, spec/support/capybara.rb, spec/support/vendor/highlightjs-line-numbers.min.js, spec/support/vendor/README.md, CLAUDE.md, spec/support/host_csp.rb, spec/dummy/config/routes.rb, spec/dummy/config/source_viewer_fixture.rb, spec/requests/cdn_integrity_spec.rb
+    Amended 2026-11-29, with the maintainer's yes (design.md, the content security policy decision's
+    amendment): every `<style>`; the line-numbers plugin goes (its script tag, its vendored copy and its
+    README row, CLAUDE.md's CDN list) and RED numbers the lines; the guide's Jekyll copy; a browser test, for
+    which `capybara.rb` serves the vendored highlight.js.
+    Amended 2026-11-30, in T23: `host_csp.rb` gives the dummy app a host policy for an example; the dummy app
+    gains a page of its own (`routes.rb`) and a source file for the viewer; `cdn_integrity_spec.rb` counts 9
+    CDN files, not 10.
   - Test: spec/requests/csp_compatibility_spec.rb:
     - with a host policy and a nonce generator, `<style>` carries the nonce and the header has
       `style-src-attr 'unsafe-inline'`;
     - with no host policy, no CSP header is added;
-    - a host route outside the engine keeps its header unchanged.
+    - a host route outside the engine keeps its header unchanged;
+    - every `<style>` in app/views, the mailers' excepted, is templated with the nonce, as `<script>` is.
+
+    spec/system/csp_compatibility_spec.rb, under a host policy with a nonce on `script-src` and `style-src`:
+    - the error list, the overview and the error page with its source viewer load with no policy violation;
+    - the source viewer numbers its rows from the excerpt's first line and marks the error line, and a token
+      that spans a line break keeps its class on both rows.
   - After: T22
-  - Done when: `rspec spec/requests/csp_compatibility_spec.rb` → 0 failures; `rspec spec/requests/cdn_integrity_spec.rb` → 0 failures
-- [ ] **T24** MTTR computed in SQL → REQ-44
+  - Done when: `rspec spec/requests/csp_compatibility_spec.rb spec/system/csp_compatibility_spec.rb` → 0 failures; `rspec spec/requests/cdn_integrity_spec.rb` → 0 failures
+- [x] **T24** MTTR computed in SQL → REQ-44
   - Files: lib/rails_error_dashboard/queries/mttr_stats.rb, spec/queries/mttr_stats_spec.rb
   - Test: spec/queries/mttr_stats_spec.rb:
     - a fixture with known durations gives the same overall, by-platform, by-severity and weekly values
@@ -324,24 +350,28 @@ Each pull request merges before the next branch starts from main. Rules for ever
     - no `ErrorLog` is instantiated.
   - After: none
   - Done when: `rspec spec/queries` → 0 failures, here and on the PostgreSQL and MySQL adapter jobs in CI
-- [ ] **T25** Filter options cached per application → REQ-45
-  - Files: lib/rails_error_dashboard/queries/filter_options.rb, spec/queries/filter_options_spec.rb
+- [x] **T25** Filter options cached per application → REQ-45
+  - Files: lib/rails_error_dashboard/queries/filter_options.rb, spec/queries/filter_options_spec.rb, lib/rails_error_dashboard/commands/unassign_error.rb
+    Amended 2026-11-29, in T25: `UnassignError` didn't clear the cache (design.md, REQ-45).
   - Test: spec/queries/filter_options_spec.rb:
     - a second call inside 5 minutes runs no query;
-    - `AnalyticsCacheManager.clear` makes the next call query;
+    - `AnalyticsCacheManager.clear` makes the next call query, and so does unassigning an error;
     - a capture does not;
     - a cache store that raises falls back to the query.
   - After: none
   - Done when: `rspec spec/queries` → 0 failures
-- [ ] **T26** Local-variable capture skips frames by location → REQ-46
-  - Files: lib/rails_error_dashboard/services/local_variable_capturer.rb, spec/services/local_variable_capturer_spec.rb
+- [x] **T26** Local-variable capture skips frames by location → REQ-46
+  - Files: lib/rails_error_dashboard/services/local_variable_capturer.rb, spec/services/local_variable_capturer_spec.rb, spec/dummy/app/ruby/local_capture_fixture.rb
+    Amended 2026-11-30, in T26: a dummy-app file under `app/ruby/` for the end-to-end example, and the design
+    entry's amendment (RED's own code by its directories).
   - Test: spec/services/local_variable_capturer_spec.rb:
     - `Rails.root/app/ruby/x.rb` and a root path containing `rails_error_dashboard` are captured;
     - a gem path, `Rails.root/vendor/`, RED's `Engine.root` and a path outside the root are skipped.
   - After: none
   - Done when: `rspec spec/services` → 0 failures; `bin/benchmark` capture median within 0.2 ms of rc.1's
-- [ ] **T27** The built-in plugins call themselves examples → REQ-47
-  - Files: lib/rails_error_dashboard/plugins/audit_log_plugin.rb, lib/rails_error_dashboard/plugins/metrics_plugin.rb, lib/rails_error_dashboard/plugins/jira_integration_plugin.rb, docs/PLUGIN_SYSTEM.md, spec/lib/rails_error_dashboard/example_plugins_spec.rb
+- [x] **T27** The built-in plugins call themselves examples → REQ-47
+  - Files: lib/rails_error_dashboard/plugins/audit_log_plugin.rb, lib/rails_error_dashboard/plugins/metrics_plugin.rb, lib/rails_error_dashboard/plugins/jira_integration_plugin.rb, docs/PLUGIN_SYSTEM.md, spec/lib/rails_error_dashboard/example_plugins_spec.rb, _features/plugin-system.md
+    Amended 2026-11-30, in T27: the guide's Jekyll copy. T34 lists it too and comes after T27.
   - Test: spec/lib/rails_error_dashboard/example_plugins_spec.rb: each `description` starts with "Example:"
   - After: T8
   - Done when: `rspec spec/lib` → 0 failures; PLUGIN_SYSTEM.md no longer shows the Jira plugin registered in production
@@ -550,7 +580,8 @@ Each pull request merges before the next branch starts from main. Rules for ever
     - an issue reopened on the forge leaves the resolved error as it is, logs one line naming the open
       error and no database message, and answers 200 (spec/controllers/webhooks_controller_spec.rb);
     - without an open twin, both commands and the webhook reopen as before.
-  - After: T21, T38
+  - After: T21, T38, T22
+    T22 is a file overlap only (`config/locales/`, its 13 deleted labels): T46 landed first, in PR 12.
   - Done when: `rspec spec/commands/assign_error_spec.rb spec/commands/update_error_status_spec.rb spec/requests/open_duplicate_refusal_spec.rb` → 0 failures on SQLite, PostgreSQL and MySQL
 - [x] **T47** New index migrations build online on MySQL too → REQ-49
   - Files: spec/migrations/concurrent_index_spec.rb
@@ -580,21 +611,77 @@ Each pull request merges before the next branch starts from main. Rules for ever
   - Done when: `rspec spec/commands/backfill_environments_spec.rb` → 0 failures on SQLite, PostgreSQL and MySQL
 
 ## Added to PR 8 under the No Known Gaps rule (2026-11-29)
-- [ ] **T39** A status change to resolved records the resolver → REQ-72
-  - Files: lib/rails_error_dashboard/commands/update_error_status.rb, app/controllers/rails_error_dashboard/errors_controller.rb, spec/commands/update_error_status_spec.rb, spec/requests/audit_actor_spec.rb
+- [x] **T39** A status change to resolved records the resolver → REQ-72
+  - Files: lib/rails_error_dashboard/commands/update_error_status.rb, app/controllers/rails_error_dashboard/errors_controller.rb, spec/commands/update_error_status_spec.rb, spec/requests/audit_actor_spec.rb, lib/rails_error_dashboard/commands/snooze_error.rb, spec/commands/snooze_error_spec.rb, spec/system/query_integration_spec.rb
+    Amended 2026-11-29, with the maintainer's yes: the status and snooze comments (REQ-72 amended).
+    Amended 2026-11-30, in T39: a system example that expected the snooze comment under the assignee's name.
   - Test: spec/requests/audit_actor_spec.rb and spec/commands/update_error_status_spec.rb:
     - with `dashboard_actor` set, a status change to resolved records its name, verified;
     - without it, no name is recorded, because the status form asks for none;
-    - the resolution callbacks get that name, never the assignee's.
+    - the resolution callbacks get that name, never the assignee's;
+    - the status-change and snooze comments carry `dashboard_actor`'s name when it gives one, else "System",
+      never the assignee's (spec/commands/snooze_error_spec.rb too).
   - After: T20, T46
-  - Done when: `rspec spec/requests/audit_actor_spec.rb spec/commands/update_error_status_spec.rb` → 0 failures
-- [ ] **T40** Baselines count event-count buckets → REQ-73
-  - Files: lib/rails_error_dashboard/services/baseline_calculator.rb, spec/services/baseline_calculator_spec.rb, lib/rails_error_dashboard/configuration.rb, spec/lib/rails_error_dashboard/configuration_validation_spec.rb
+  - Done when: `rspec spec/requests/audit_actor_spec.rb spec/commands/update_error_status_spec.rb spec/commands/snooze_error_spec.rb` → 0 failures
+- [x] **T40** Baselines count event-count buckets → REQ-73
+  - Files: lib/rails_error_dashboard/services/baseline_calculator.rb, spec/services/baseline_calculator_spec.rb, lib/rails_error_dashboard/configuration.rb, spec/lib/rails_error_dashboard/configuration_validation_spec.rb, lib/rails_error_dashboard/queries/baseline_stats.rb, spec/queries/baseline_stats_spec.rb, docs/guides/CONFIGURATION.md, _guides/configuration.md, lib/generators/rails_error_dashboard/install/templates/initializer.rb
+    Amended 2026-11-29, in T40: the anomaly check's current counts, which must count in the baselines' units
+    (design.md, REQ-73).
+    Amended 2026-11-30, in T40: the configuration guide, its Jekyll copy and the installer template, which
+    told readers to keep `occurrence_retention_days` at 84 or more and that boot warns below it; REQ-66's
+    text.
   - Test: spec/services/baseline_calculator_spec.rb: a bucket's events count in the hourly, daily and weekly
     baselines as occurrence rows do; spec/lib/rails_error_dashboard/configuration_validation_spec.rb: with
-    `occurrence_retention_days` under 84 and baseline alerts on, boot no longer warns (REQ-66 amended).
-  - After: T17, T20, T30, T33
-  - Done when: `rspec spec/services/baseline_calculator_spec.rb spec/lib/rails_error_dashboard/configuration_validation_spec.rb` → 0 failures
+    `occurrence_retention_days` under 84 and baseline alerts on, boot no longer warns (REQ-66 amended);
+    spec/queries/baseline_stats_spec.rb: the current hour, day and week count a bucket's events too, in both
+    `current_counts` and `current_counts_by_pair`, and `current_counts` makes two queries.
+  - After: T17, T20, T30, T33, T34
+    T34 is a file overlap only (the guide, its copy and the template).
+  - Done when: `rspec spec/services/baseline_calculator_spec.rb spec/lib/rails_error_dashboard/configuration_validation_spec.rb spec/queries/baseline_stats_spec.rb` → 0 failures
+- [x] **T50** Ruby's and gems' frames are known by where they are → REQ-82
+  - Files: lib/rails_error_dashboard/services/backtrace_parser.rb, lib/rails_error_dashboard/services/issue_body_formatter.rb, lib/rails_error_dashboard/services/error_normalizer.rb, lib/rails_error_dashboard/services/backtrace_processor.rb, lib/rails_error_dashboard/services/error_hash_generator.rb, spec/services/backtrace_parser_spec.rb, spec/services/issue_body_formatter_spec.rb, spec/services/error_normalizer_spec.rb, spec/lib/rails_error_dashboard/services/backtrace_processor_spec.rb, spec/services/error_hash_generator_v2_spec.rb
+    Added 2026-11-29, with the maintainer's yes, under the No Known Gaps rule (design.md, the REQ-82 decision).
+    Amended 2026-11-30, with the maintainer's yes (twice): gems' frames by a gem directory's shape, the
+    capture path's two readers, `<internal:` frames in `from_attributes`, and Rails' frames (REQ-82 amended).
+  - Test:
+    - for apps under `/home/me/code/ruby/shop` and `/home/me/gems/shop`, given their frames in full,
+      `BacktraceParser` calls them the app's, the issue body keeps them, and
+      `ErrorNormalizer.extract_significant_frames` returns them;
+    - with `Rails.root` under a `gems/` or `lib/ruby/` folder, `BacktraceProcessor.shorten_gem_path` stores the
+      app's frames relative to the root and the v2 identity gets its app frame, while gems under the root's
+      `vendor/bundle` stay gems';
+    - Ruby's and gems' frames from rbenv, rvm, asdf, mise, chruby, Homebrew, Docker's `/usr/local`, Debian,
+      Fedora, Windows, JRuby, Heroku, a development build of Ruby, Bundler's git checkouts and gem homes, in
+      full and as stored, stay Ruby's or gems'; `shorten_gem_path` stores them as rc.1 did; and they give the
+      same significant frames as rc.1's `ErrorNormalizer` but for `<internal:` frames, which are skipped;
+    - the error page's short path names a gem without its version (`rails-html-sanitizer/lib/...`), for a
+      frame in full and as stored, and labels Rails' frames as Rails', not a gem's;
+    - the short path of an app frame stored relative to the root is that path (`app/models/order.rb`, not
+      `order.rb`), and the issue body drops gems' and Ruby's frames as stored (`gems/...`, `ruby/...`).
+      Amended 2026-11-30, in T50: two gaps the same rules had, found in its probes.
+  - After: T26, T5, T33
+    T5 and T33 are file overlaps only (error_hash_generator.rb).
+  - Done when: `rspec spec/services spec/lib/rails_error_dashboard/services/backtrace_processor_spec.rb` → 0 failures, and `bin/benchmark` passes
+- [x] **T52** `from_attributes`' frames carry the method on every Ruby → REQ-84
+  - Files: lib/rails_error_dashboard/services/error_normalizer.rb, spec/services/error_normalizer_spec.rb
+    Added 2026-11-30, with the maintainer's yes, under the No Known Gaps rule (design.md, the REQ-84 decision).
+    Amended 2026-11-30, with the maintainer's yes: frames of any extension, and a compiled template's method
+    left out (REQ-84 amended); narrowed the same day, with the maintainer's yes, to compiled templates' frames.
+  - Test: spec/services/error_normalizer_spec.rb: a Ruby 3.4 line (`in 'block in Order#total'`) gives the same
+    frame as Ruby 3.3's (``in `block in total'``), and Ruby 3.3 lines of `.rb` files give rc.1's frames; a
+    template's frame counts by its file, without its compiled method, so errors in two templates differ and one
+    template compiled twice gives one frame; a binstub's frame adds nothing, as in rc.1.
+  - After: T50, T53
+    T53 is a code dependency only: T52 reads T53's compiled-template check.
+  - Done when: `rspec spec/services/error_normalizer_spec.rb` → 0 failures
+- [x] **T53** A compiled template's frame is its file in the v2 identity → REQ-85
+  - Files: lib/rails_error_dashboard/services/error_hash_generator.rb, spec/services/error_hash_generator_v2_spec.rb
+    Added 2026-11-30, with the maintainer's yes, under the No Known Gaps rule (design.md, the REQ-85 decision).
+  - Test: spec/services/error_hash_generator_v2_spec.rb: an error raised in a real template, compiled twice,
+    gives one v2 identity, from locations and from strings; its v2 frame is the template's path; a `.rb`
+    file's method whose name looks like a compiled template's is kept.
+  - After: T50
+  - Done when: `rspec spec/services/error_hash_generator_v2_spec.rb` → 0 failures, and `bin/benchmark` passes
 
 ## Known gaps (PR 13, under the No Known Gaps rule, 2026-11-29)
 - [ ] **T41** One log prefix per line → REQ-74
@@ -631,6 +718,25 @@ Each pull request merges before the next branch starts from main. Rules for ever
     and ROADMAP match the repository at the commit.
   - After: T16, T30
   - Done when: `bundle exec rspec` → 0 failures and no SimpleCov deprecation in its output
+- [ ] **T51** Name the MySQL and MariaDB versions RED supports, and prove `20261129000001` on the oldest → REQ-83
+  - Files: README.md, docs/QUICKSTART.md, _getting_started/quickstart.md, .github/workflows/test.yml
+    Added 2026-11-29, with the maintainer's yes, under the No Known Gaps rule. The maintainer picks the
+    versions first; the MariaDB CI job needs its own yes.
+  - Test: `spec/migrations` and `spec/db/migrations` on the oldest supported MySQL and the oldest supported
+    MariaDB, in Docker, then on CI's MariaDB job. The docs part is prose.
+  - After: T31, T38
+  - Done when: `rspec spec/migrations spec/db/migrations` → 0 failures on both oldest versions; the docs name them
+- [ ] **T54** A crash's backtrace is stored relative to the crashing app's root → REQ-86
+  - Files: lib/rails_error_dashboard/services/crash_capture.rb, spec/services/crash_capture_spec.rb
+    Added 2026-11-30, in PR 8's T52, with the maintainer's yes, under the No Known Gaps rule (design.md, the
+    REQ-86 decision).
+  - Test: spec/services/crash_capture_spec.rb: a crash file records the crashing process's `Rails.root`; one
+    boot crash written from two release directories is imported as one group, its backtrace stored as other
+    captures store theirs (`config/initializers/...`); a crash file without a root is imported as before; the
+    at-exit hook still writes its file when `Rails.root` raises.
+  - After: T52
+    A code dependency only: T54 uses T50's `shorten_gem_path(line, root)` and hashes with T52's frames.
+  - Done when: `rspec spec/services/crash_capture_spec.rb spec/services/crash_capture_boot_spec.rb` → 0 failures
 
 ## After the gate
 Release steps, not tasks: each needs the maintainer's yes.

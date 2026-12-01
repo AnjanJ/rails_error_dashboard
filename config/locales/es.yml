@@ -2213,20 +2213,6 @@ es:
         streaming: Transmitiendo…
         streaming_unsupported: Este navegador no admite la transmisión.
         request_failed: La solicitud falló.
-      sections:
-        error: Error
-        request: Solicitud
-        deprecations: Deprecations
-        n_plus_one: N+1
-        cache: Caché
-        breadcrumbs: Breadcrumbs
-        similar: Similares
-        co_occurring: Concurrentes
-        timeline: Cronología
-        issue: Issue
-        discussion: Debate
-        cascades: Cascadas
-        patterns: Patrones
       charts:
         axis_date: Fecha
         axis_hour: Hora

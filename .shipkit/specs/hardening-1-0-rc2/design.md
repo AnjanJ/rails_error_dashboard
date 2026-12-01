@@ -649,6 +649,222 @@ checks both the header and the `<style>` nonce.
 a browser that supports `style-src-attr`.
 **Fired-if.** manual
 
+**Amendment (2026-11-29, before T23, with the maintainer's yes).** A probe in headless Chrome
+(`tasks/scratch/pr8/csp_probe_spec.rb`, log `csp_probe_before.log`) loaded the error page with its source
+viewer under a host policy whose `script-src` and `style-src` carry a nonce, the pair Rails' generated
+initializer suggests. It logged 79 violations: 2 refused `<style>` elements and 77 refused style
+attributes, and the body font fell back to Times. Three things the decision above didn't cover:
+- `errors/overview.html.erb:293` has a `<style>` of its own. REQ-42 now names every `<style>` on a dashboard
+  page, and a scan of the views checks that each carries the nonce, as the `<script>` scan does.
+- The highlightjs-line-numbers plugin adds a `<style>` from script, which no nonce reaches, and its rule
+  draws the numbers (`.hljs-ln-n::before { content: attr(data-line-number) }`): the probe found
+  `content: none` on every number cell. Alternatives: copy the rule into RED's `<style>` (the numbers come
+  back, but the refused element logs a violation on every page and reaches the host's `report-uri`); allow it
+  by hash in the dashboard's policy (a hash switches off the host's `'unsafe-inline'`, so RED would have to
+  work out per request whether that is in force, through `default-src` and `style-src-elem`); or number the
+  lines in RED's own inline script and drop the plugin. Decision: drop it. Its job is a short function: split
+  highlight.js's output at line breaks, closing and reopening the spans a break falls inside, one row per
+  line. One CDN dependency fewer.
+- Rails' `content_security_policy` block falls back to `ActionDispatch::ContentSecurityPolicy.new` when the
+  request has no policy (actionpack 7.2.4, 8.0.5.2 and 8.1.4.1, `metal/content_security_policy.rb:82-84`),
+  which would add a header. The dashboard's block runs only `if:` the request has a policy.
+The request spec stays. A system spec loads the error list, the overview and the error page under that
+policy and expects no violation, with the source viewer showing the file's own line numbers.
+**Falsifiability.** We would bring a line-numbering library back if RED's split mis-numbers a line, or loses
+a token's color across a line break that highlight.js colors correctly, shown by a fixture.
+**Fired-if.** manual
+
+## Decision: Ruby's and gems' frames are known by where they are   (→ REQ-82)
+
+> Decided 2026-11-29, with the maintainer's yes, under the No Known Gaps rule. Probe:
+> `tasks/scratch/pr8/ruby_path_probe.log`.
+
+**Context.** Three readers call a frame Ruby's own when its path contains `/ruby/`:
+`BacktraceParser#ruby_code?` (the error page's categories, View Source and the markdown copy's app frames),
+`IssueBodyFormatter#backtrace_section` (the issue body's lines) and `ErrorNormalizer#ruby_stdlib_code?`
+(`ErrorHashGenerator.from_attributes`' three significant frames, for crash capture and the model callback).
+An app under `~/code/ruby/shop` gets no app frame from any of them. REQ-46 (T26) fixes the same rule in
+local-variable capture, which runs in this process and can use `Rails.root`. These three read frames
+captured on other machines, Rubies and release directories, so neither `Rails.root` nor this Ruby's
+`rubylibdir` is enough.
+
+**Alternatives.**
+1. One predicate on `BacktraceParser`, used by all three: a frame is Ruby's when it starts with `<internal:`
+   or this Ruby's `rubylibdir`, or has a Ruby library segment from any install (`/ruby/<x.y.z>/`,
+   `/ruby/site_ruby/`, `/ruby/vendor_ruby/`, `/ruby/stdlib/`); gems' stay as today (`/gems/`, `vendor/bundle`).
+2. Keep the substring and exempt frames under `Rails.root`.
+3. Fix the two display readers and leave `from_attributes` as it is.
+
+**Case for 1.** It reads only the path, so it holds for frames from any machine, Ruby or release, and it is
+one rule in one place.
+
+**Case against 1.** A frame from a Ruby library layout the segments don't name would count as the app's. And
+`from_attributes` hashes change for an app whose frames contain `/ruby/`: those errors start new groups, once.
+
+**Decision.** Option 1. Option 2 misses frames from another release directory or machine; option 3 leaves a
+known gap in grouping. A spec runs typical installs' paths (rbenv, rvm, asdf, mise, Homebrew, Docker's
+`/usr/local`, Debian's `/usr/lib/ruby` and `vendor_ruby`) through rc.1's `ErrorNormalizer` and the new one and
+requires the same significant frames.
+**Falsifiability.** We would add a segment if an issue shows a Ruby or gem frame counted as the app's.
+**Fired-if.** manual
+
+> **Amended 2026-11-30, in T50, with the maintainer's yes (twice).** Probes in `tasks/scratch/pr8/`:
+> `t26/gems_probe.log`, and `probe_readers_head.log`, `probe_lines.log`, `internal_frames.log` and
+> `bench_foreign.log` in `t50/`.
+
+**Context.** Option 1 kept the gem check as it was, `/gems/` or `gems/` anywhere, so an app under
+`/home/me/gems/shop` got no app frame from any reader. Two readers on the capture path use the same check.
+`BacktraceProcessor.shorten_gem_path` decides what is stored (since #115): that app's frames were stored as
+`gems/shop/app/...`. `ErrorHashGenerator.foreign_frame?` picks the v2 identity's app frame and the storm gate's
+key: it found none. Most frames reach the display readers as stored (`gems/rack-3.1.8/...`, `ruby/3.4.0/...`,
+root-relative app frames); full paths come from crash captures and rows stored before #115.
+
+**Alternatives.**
+1. In the display readers, gems by a gem directory's shape: `gems/<name>-<version>/` with the version starting
+   with a digit, Bundler's git checkout `gems/<name>-<12 hex>/`, a gem home's `gems/<ruby version>/`, plus
+   `vendor/bundle/`. On the capture path, `/gems/` and `/lib/ruby/` looked for only
+   below `Rails.root` when a frame is under it, and HEAD's rule otherwise.
+2. The shape rule on the capture path too.
+3. On the capture path, gems by `Gem.path`, as REQ-46 does.
+4. Keep the gem check.
+
+**Case for 1.** The display readers read frames from any machine, so only the path's shape can tell. The capture
+path reads this process's own frames, so the root tells exactly, and with no regex: an app whose root path has
+no `/gems/` or `/lib/ruby/` keeps byte-identical v2 hashes and stored frames.
+
+**Case against 1.** Two rules for one question. An app in a folder shaped like a gem (`~/gems/shop-2`) still
+reads as a gem on the display side. The error page's short path for a gem frame changes: it names the gem
+(`rails-html-sanitizer/lib/...`), where since #115 a stored gem frame showed `lib/...`.
+
+**Decision.** Option 1. Option 2 costs 107 ns more per gem frame than the substring (203 against 96 ns) in the
+storm gate, which walks the gem frames above the first app frame against a 15 µs budget. Option 3 changes v2
+hashes for a path gem or a `$LOAD_PATH` entry under a `gems/` folder, which HEAD calls gems. Option 4 leaves
+the gap. `ErrorHashGenerator.call` (v1) keeps `/gems/` anywhere: it must reproduce rc.1's hash for the lookup
+fallback. Also decided, with the same yes:
+- Ruby's library is `<internal:`, Fedora's `/usr/share/ruby/`, a `ruby/` segment followed by a version with
+  any suffix (`3.4.0`, a development build's `3.5.0+1`), `site_ruby`, `vendor_ruby`, `stdlib` or `bin`
+  (Homebrew's `opt/ruby/bin/bundle`), or a source tree's `ruby-3.4.5/lib/` (rc.1's own extra rule).
+  Amended 2026-11-30, in T50: this Ruby's `rubylibprefix`, `/bundler/gems/` and `.gem/ruby` were dropped,
+  because a broader rule already matches every frame they would, so no deliberate break of them failed a
+  test. A Ruby run from its source tree is Ruby's only in full: stored, it is `lib/set.rb`, the app's.
+- `from_attributes` skips `<internal:` frames. The alternative, keeping rc.1's slot for them as a special case,
+  keeps a frame that adds nothing to the hash.
+- Rails' frames are known by their gem directory's name (railties, actionpack, ..., rails), before the gem
+  check, so `rails-html-sanitizer` stays a gem.
+
+**Falsifiability.** We would add a segment or a gem directory shape if an issue shows a Ruby or gem frame
+counted as the app's, or an app's frame counted as a gem's.
+**Fired-if.** manual
+
+## Decision: `from_attributes`' frames carry the method on every Ruby   (→ REQ-84)
+
+> Decided 2026-11-30, in T50, with the maintainer's yes, under the No Known Gaps rule. Probe:
+> `tasks/scratch/pr8/t50/probe_readers_head.log`.
+
+**Context.** `ErrorNormalizer.extract_file_and_method` matches ``in `method'``, Ruby 3.3's quoting. Ruby 3.4
+writes `in 'Order#total'`, so on 3.4 and later its frames lose the method and `from_attributes` groups crashes
+by file.
+
+**Alternatives.**
+1. Read either quote, and drop 3.4's owner (`Order#`, `Order.`), so a 3.4 line gives 3.3's text: `block in total`.
+2. Read either quote and keep 3.4's label as it is.
+3. Use the base label (`total`), as v2 does.
+
+**Case for 1.** Ruby 3.3's hashes don't change, and a host that upgrades from 3.3 keeps them.
+
+**Case against 1.** An owner is information: `Order#total` and `Invoice#total` in one file give one frame. And
+3.4's hashes change, once.
+
+**Decision.** Option 1. Option 2 changes the hash again at every host's upgrade from 3.3; option 3 changes 3.3's
+hashes too.
+**Falsifiability.** We would keep the owner if an issue shows two classes' crashes in one file merged by it.
+**Fired-if.** manual
+
+> **Amended 2026-11-30, in PR 8, with the maintainer's yes.** Probe: `tasks/scratch/pr8/t50/probe_non_rb.log`.
+
+**Context.** A frame whose file doesn't end in `.rb` (a template, `bin/rails`, `-e`) took one of the three
+places and added nothing, so a view error lost its template.
+
+**Alternatives.** 1. Count a frame by its file whatever the extension, with a compiled template's method left
+out (REQ-85). 2. Drop such lines before picking three. 3. Keep rc.1's behaviour.
+
+**Decision.** Option 1: the template is the frame that tells view errors apart, which option 2 loses, and option
+3 keeps the gap. Against it: the hash changes once on Ruby 3.3 too, for a trace whose first frames include one;
+T52 changes these hashes once in rc.2 anyway. A line that isn't a frame (`... (7 more lines truncated)`) still
+takes its place, as in rc.1.
+**Falsifiability.** We would drop such frames instead if an issue shows a non-`.rb` frame splitting one error's
+group.
+**Fired-if.** manual
+
+> **Amended 2026-11-30, in T52, with the maintainer's yes.** Probe: `tasks/scratch/pr8/t52/probe_binstubs.log`.
+
+Option 1 narrowed: a compiled template's frame only (T53's check), by its file. Counted by its file, a
+binstub's frame (rbenv's `~/.rbenv/versions/3.4.5/bin/bundle`, Docker's `/usr/local/bin/bundle`) put a
+machine's path in the hash, so one boot crash hashed differently per machine. Other non-`.rb` lines keep
+rc.1's handling: they take a place and add nothing. They sit at a trace's bottom, so the place they take
+almost never costs a frame; dropping them first would change more hashes for that. The falsifiability
+above stands.
+
+## Decision: A crash's backtrace is stored relative to the crashing app's root   (→ REQ-86)
+
+> Decided 2026-11-30, in PR 8's T52, with the maintainer's yes, under the No Known Gaps rule; done in PR 13
+> (T54). Probe: `tasks/scratch/pr8/t52/probe_release_dirs.log`.
+
+**Context.** `CrashCapture` writes `exception.backtrace` to a file at exit, and the next boot imports it as
+written (`crash_capture.rb:224`), full paths and all, where every other capture stores frames shortened by
+`BacktraceProcessor` since #115. `from_attributes` strips a frame's path up to `app/` only, so a boot crash's
+`config/` and `lib/` frames keep `/srv/shop/releases/<timestamp>/`, and each Capistrano deploy opens a new
+group for one crash.
+
+**Alternatives.**
+1. The crash file records the crashing process's `Rails.root`; the import shortens the backtrace with it
+   (`BacktraceProcessor.shorten_gem_path(line, root)`) before storing and hashing it. A file without a root
+   (written before) is imported as before.
+2. The import strips the importing process's `Rails.root`.
+3. Strip Capistrano's `releases/<timestamp>/`.
+
+**Case for 1.** The root is the crashing app's, so it holds across deploys and machines, and crash rows are
+stored like every other row.
+
+**Case against 1.** The at-exit hook does one more thing (reading `Rails.root`, guarded). Crash rows'
+stored backtraces change shape, and their `from_attributes` hashes change once, in rc.2, with T52's.
+
+**Decision.** Option 1. Option 2 misses a crash imported after a deploy, when the root has changed; option 3
+serves one deploy tool.
+**Falsifiability.** We would revisit if a crash file's recorded root differs from the frames' (an app that
+changes directory before it crashes) in an issue.
+**Fired-if.** manual
+
+## Decision: A compiled template's frame is its file   (→ REQ-85)
+
+> Decided 2026-11-30, in PR 8, with the maintainer's yes, under the No Known Gaps rule. Probes:
+> `tasks/scratch/pr8/t52/template_probe.log`, `template_probe2.log`.
+
+**Context.** REQ-3 puts the first app frame's method in the v2 identity. For an error raised in a template, that
+is the method ActionView compiles it into, `_<template path>__<String#hash>_<object id>` (`template.rb`,
+`method_name`, in actionview 7.1 to 8.1). `String#hash` is random per process and the id changes when the
+template is compiled again, so one view error got a new v2 in every process. The storm gate's key (path and
+line) and the similarity signature (`.rb` frames only) don't read the label.
+
+**Alternatives.**
+1. When the frame's file doesn't end in `.rb` and its label has ActionView's ending (`_<digits>_<digits>`),
+   the frame is its file alone: `app/views/orders/show.html.erb`.
+2. Strip the two numbers and keep the rest of the label.
+3. Keep the label.
+
+**Case for 1.** The file names the template, so nothing is lost, and it doesn't depend on how ActionView
+spells the rest of the name.
+
+**Case against 1.** It relies on ActionView's naming: a version that names templates otherwise needs the
+pattern changed. Two errors in one template's different blocks share a frame.
+
+**Decision.** Option 1. Option 2 keeps a label that only repeats the template's path; option 3 keeps the gap.
+It is checked only for the frame chosen, once per identity. `from_attributes` leaves the method out the same
+way (REQ-84, amended).
+**Falsifiability.** We would change the pattern if a supported ActionView's `Template#method_name` stops
+ending in `_<hash>_<id>`.
+**Fired-if.** manual
+
 ## Decision: Occurrence retention and the overdue banner   (→ REQ-23 to REQ-26)
 
 **Context.**
@@ -717,7 +933,8 @@ the counts.** (→ REQ-64 to REQ-66)
   - The rake task previews the occurrences it will delete, and runs when only `occurrence_retention_days` is
     set.
   - `occurrence_retention_days` must be nil or a whole number of 1 or more (REQ-65). Under 84 with
-    `enable_baseline_alerts` on, boot warns (REQ-66).
+    `enable_baseline_alerts` on, boot warns (REQ-66). Superseded 2026-11-30, in T40: baselines count the
+    buckets too (REQ-73), so the warning went (REQ-66, amended).
 - **Falsifiability.** We would drop the buckets for option 1 if, on a local PostgreSQL, one batch of 1,000
   occurrences, each in a group and 15 minutes of its own, takes longer than 2 seconds. That is the worst
   case: one bucket write per row. T17 measures it.
@@ -979,6 +1196,23 @@ safe, but the log line carries the database's message. It refuses the same way: 
 plain line names the open error, and the answer is still 200.
 
 ## Smaller changes (one obvious way each, so no decision record)
+- **REQ-72** (amended 2026-11-29, with the maintainer's yes): `ErrorsController#update_status` passes
+  `recorded_actor(nil)`'s name and mark to `UpdateErrorStatus`. A change to "resolved" writes them as
+  `ResolveError` does (no name, unverified, without `dashboard_actor`, so an earlier resolver's name goes),
+  and the resolution callbacks get that name. The status comment, and `SnoozeError`'s, take
+  `dashboard_actor`'s name when it gives one, else "System".
+- **REQ-73** (added 2026-11-29, with the maintainer's yes): `BaselineCalculator#bucket_counts` adds the
+  event-count buckets' `count` per period to the occurrence rows'. A bucket is 15 minutes wide and starts on
+  a local midnight in every offset in use (`event_count.rb`), so none straddles an hour, a day or a week. The
+  anomaly check's current counts (`BaselineStats#current_counts` and `.current_counts_by_pair`) add them
+  too, or a baseline would be compared with a count in other units. `current_counts` becomes one
+  conditional-sum query per table, two in all where it was three; it runs on the capture path when baseline
+  alerts are on. `current_counts_by_pair` takes both sources in one UNION ALL, so its 500-pair bound ranks a
+  pair on its whole count (amended 2026-11-30, in T40: two lists limited apart could miss a busy pair).
+  REQ-66's boot warning goes.
+- **REQ-83** (added 2026-11-29, with the maintainer's yes): the maintainer picks the versions in T51, the
+  docs name them, and `spec/migrations` and `spec/db/migrations` run on the oldest MySQL and MariaDB in
+  Docker. A MariaDB job in CI needs its own yes.
 - **REQ-80** (added 2026-11-29, with the maintainer's yes): when `FindOrIncrementError` gives a group the
   capture's environment and an open group already holds that identity, the occurrence is counted on the open
   group (`claim_conflicting_row`), in a savepoint, as `reopen_existing` already does. Counting it on the
@@ -996,21 +1230,32 @@ plain line names the open error, and the answer is still 200.
 - **REQ-21:** described in the host-conditions decision above.
 - **REQ-27, REQ-28:** `BatchDeleteErrors` calls `RetentionCleanupJob.delete_with_dependents(ErrorLog.where(id: ids))`,
   then `AnalyticsCacheManager.clear`, then dispatches `on_errors_batch_deleted` with the ids it plucked.
-- **REQ-40, REQ-41:** the keydown handler (`layout:2297-2316`) returns early on `e.ctrlKey || e.metaKey || e.altKey`
-  and on `SELECT`.
+- **REQ-40, REQ-41** (amended 2026-11-29, before T22, with the maintainer's yes): one check in the layout,
+  `window.redShortcutIgnored(e)`, used by its two shortcut handlers, the main one and the sidebar's `S`. It
+  ignores a key typed into an input, a textarea, a `<select>` or editable content; a key pressed with Cmd; a
+  letter pressed with Ctrl or Alt; and a symbol pressed with Ctrl but not Alt, because some layouts type a
+  symbol with AltGr (Ctrl+Alt on Windows) or Option (Alt on macOS), as ABNT2 types `/` and `?`. It was one
+  handler returning early on any of Ctrl, Cmd and Alt. The error page's `[` and `]` handler, which this entry
+  first named as a third, had been dead since v0.6.0 (`9f0e9a94` removed the section bar it served): T22
+  deletes it, with the bar's CSS and its 13 `red.ui_js.sections` labels in every locale.
 - **REQ-45:** `FilterOptions` follows `dashboard_stats.rb:27`:
   - `Rails.cache.fetch(["filter_options", app_id || "all", AnalyticsCacheManager.generation].join("/"), expires_in: 5.minutes)`;
   - the dashboard's write commands already bump the generation;
   - capture does not (`error_log.rb:106-108`), so a new error type appears in the filter within 5 minutes;
-  - a cache error falls back to the query.
+  - a cache error falls back to the query;
+  - `UnassignError` clears it too (amended 2026-11-29, in T25): it didn't, so the assignee filter would have
+    kept an unassigned name for up to 5 minutes.
 - **REQ-46:** `skip_path?` (`local_variable_capturer.rb:151-158`):
-  - skips a `tp.path` that doesn't start with `Rails.root` (computed once);
-  - skips one under `Rails.root/vendor/`;
-  - skips one under RED's own `Engine.root`;
-  - skips `<` and `(` paths, as today.
+  - skips a `tp.path` that doesn't start with `Rails.root` or its real path (computed once per root);
+  - skips one under `Rails.root/vendor/` or a gem directory (`Gem.path`);
+  - skips one under RED's own `app/`, `lib/` and `config/`;
+  - `<` and `(` paths aren't under the root, so they are skipped with the rest.
+  Amended 2026-11-30, in T26: RED's own code by its three directories, not all of `Engine.root`, because
+  RED's repository holds the dummy app the specs run; gem directories and the root's real path (a symlinked
+  `current`) added; the `<` and `(` check dropped as redundant.
   It runs inside a `:raise` TracePoint, so it stays prefix checks only. The same `/ruby/` heuristic in
-  `error_normalizer.rb:120`, `issue_body_formatter.rb:55` and `backtrace_parser.rb:111,147` is out of
-  scope; it affects display, not capture.
+  `error_normalizer.rb:120`, `issue_body_formatter.rb:55` and `backtrace_parser.rb:111,147` was left out of
+  scope as display only; since 2026-11-29 it is REQ-82, decided below.
 - **REQ-47:** the three `description`s start with "Example:". `docs/PLUGIN_SYSTEM.md:312-347` stops showing the
   Jira plugin registered in production.
 - **REQ-13:** wording in `README.md:128`, `:646`, `:668`, plus sync's figures from
@@ -1170,3 +1415,7 @@ alternative worth a record:
 - **Webhook header:** `X-Error-Dashboard-Delivery` → REQ-32.
 - **`CreateIssue` result:** gains `code:` → REQ-35.
 - **Gemspec metadata:** `rubygems_mfa_required` → REQ-14.
+- **Dashboard responses:** under a host policy, the dashboard's copy gains `style-src-attr 'unsafe-inline'`
+  → REQ-43.
+- **CDN:** the highlightjs-line-numbers plugin is no longer loaded; RED numbers the source viewer's lines
+  itself → REQ-42.

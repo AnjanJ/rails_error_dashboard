@@ -3,7 +3,8 @@
 module RailsErrorDashboard
   module Plugins
     # Example plugin: Audit logging
-    # Logs all error dashboard activities to a separate audit log
+    # Writes a JSON line to the logger you pass for new, repeated, resolved and
+    # viewed errors and for batch resolves and deletes. A starting point to copy.
     #
     # Usage:
     #   RailsErrorDashboard.register_plugin(
@@ -20,7 +21,7 @@ module RailsErrorDashboard
       end
 
       def description
-        "Logs all error dashboard activities for compliance and auditing"
+        "Example: writes a JSON audit line for error events to the logger you pass"
       end
 
       def version

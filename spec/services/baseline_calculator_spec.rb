@@ -44,6 +44,32 @@ RSpec.describe RailsErrorDashboard::Services::BaselineCalculator do
     end
   end
 
+  # hardening-1-0-rc2/REQ-73: events with no occurrence row, shed by storm
+  # protection or left in buckets by occurrence_retention_days, count in the
+  # baselines as occurrence rows do.
+  describe "event-count buckets" do
+    let(:platform) { "Web" }
+
+    it "count a bucket's events in the hourly, daily and weekly baselines as occurrence rows" do
+      rows = create(:error_log, error_type: "RowsError", platform: platform)
+      shed = create(:error_log, error_type: "ShedError", platform: platform)
+      [ 2.days.ago, 9.days.ago, 20.days.ago, 40.days.ago ].each do |time|
+        at = time.beginning_of_hour + 5.minutes
+        3.times { create(:error_occurrence, error_log: rows, occurred_at: at) }
+        RailsErrorDashboard::EventCount.create!(error_log_id: shed.id, bucket_at: RailsErrorDashboard::EventCount.bucket_for(at), count: 3)
+      end
+      figures = %w[count mean std_dev percentile_95 percentile_99 sample_size]
+
+      from_rows = described_class.calculate_for_error_type("RowsError", platform)
+      from_buckets = described_class.calculate_for_error_type("ShedError", platform)
+
+      %i[hourly daily weekly].each do |kind|
+        expect(from_rows[kind]&.count).to be_positive, kind.to_s
+        expect(from_buckets[kind]&.attributes&.slice(*figures)).to eq(from_rows[kind].attributes.slice(*figures)), kind.to_s
+      end
+    end
+  end
+
   describe "sampling unit" do
     let(:error_type) { "ReviewBaselineError" }
     let(:platform) { "API" }

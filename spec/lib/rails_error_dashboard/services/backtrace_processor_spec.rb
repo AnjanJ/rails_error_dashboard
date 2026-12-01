@@ -115,6 +115,40 @@ RSpec.describe RailsErrorDashboard::Services::BacktraceProcessor do
     end
   end
 
+  describe ".shorten_gem_path, by where each file is (hardening-1-0-rc2/REQ-82)" do
+    def shorten_under(root, line)
+      allow(Rails).to receive(:root).and_return(Pathname.new(root))
+      described_class.shorten_gem_path(line)
+    end
+
+    [ "/home/me/gems/shop", "/home/me/lib/ruby/shop", "/home/me/code/ruby/shop" ].each do |root|
+      it "stores an app's frames relative to its root under #{root}" do
+        expect(shorten_under(root, "#{root}/app/models/order.rb:12:in 'Order#total'")).to eq("app/models/order.rb:12:in 'Order#total'")
+        expect(shorten_under(root, "#{root}/lib/pricing.rb:3:in 'Pricing.call'")).to eq("lib/pricing.rb:3:in 'Pricing.call'")
+      end
+
+      it "stores a gem under the root's vendor/bundle as a gem's, under #{root}" do
+        line = "#{root}/vendor/bundle/ruby/3.4.0/gems/rack-3.1.8/lib/rack.rb:1:in '<top (required)>'"
+
+        expect(shorten_under(root, line)).to eq("gems/rack-3.1.8/lib/rack.rb:1:in '<top (required)>'")
+      end
+    end
+
+    it "keeps the path of a file in the app's own lib/ruby/" do
+      expect(shorten_under("/srv/shop", "/srv/shop/lib/ruby/parser.rb:3:in 'Parser.call'")).to eq("lib/ruby/parser.rb:3:in 'Parser.call'")
+    end
+
+    [ "/srv/shop", "/app", "/home/me/.rbenv" ].each do |root|
+      it "stores Ruby's and gems' frames as rc.1 did, with Rails.root at #{root}" do
+        differ = (FrameCorpus::RUBY + FrameCorpus::GEMS + [ FrameCorpus::INTERNAL ]).reject do |line|
+          shorten_under(root, line) == FrameCorpus::Rc1.shorten_gem_path(line, "#{root}/")
+        end
+
+        expect(differ).to eq([])
+      end
+    end
+  end
+
   describe ".truncate path shortening" do
     it "shortens gem paths in the stored backtrace" do
       backtrace = [

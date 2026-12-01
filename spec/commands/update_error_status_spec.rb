@@ -99,9 +99,41 @@ RSpec.describe RailsErrorDashboard::Commands::UpdateErrorStatus do
         expect(comment.body).to include('Starting work')
       end
 
-      it 'sets comment author to assigned user or System' do
+      # hardening-1-0-rc2/REQ-72: the assignee need not be who changed it.
+      it 'writes the comment as System, not the assignee, when no actor is given' do
+        error_log.update!(assigned_to: 'gandalf')
         described_class.call(error_log.id, status: 'in_progress', comment: 'test')
         expect(error_log.comments.last.author_name).to eq('System')
+      end
+
+      it "writes the comment in the actor's name when one is given (hardening-1-0-rc2/REQ-72)" do
+        error_log.update!(assigned_to: 'gandalf')
+        described_class.call(error_log.id, status: 'in_progress', comment: 'test', actor_name: 'a@x', actor_verified: true)
+        expect(error_log.comments.last.author_name).to eq('a@x')
+      end
+    end
+
+    # hardening-1-0-rc2/REQ-72: resolving through a status change records who
+    # resolved it as ResolveError does, and the callbacks hear that name.
+    context 'when a status change resolves the error' do
+      let(:error_log) do
+        create(:error_log, status: 'investigating', assigned_to: 'gandalf', resolved_by_name: 'Earlier Resolver')
+      end
+
+      before { allow(RailsErrorDashboard::Services::ResolutionCallbacks).to receive(:call).and_call_original }
+
+      it "records the actor's name, verified, and gives it to the callbacks" do
+        described_class.call(error_log.id, status: 'resolved', actor_name: 'a@x', actor_verified: true)
+
+        expect(error_log.reload.attributes.values_at('resolved_by_name', 'resolved_by_verified')).to eq([ 'a@x', true ])
+        expect(RailsErrorDashboard::Services::ResolutionCallbacks).to have_received(:call).with(error_log, resolved_by: 'a@x')
+      end
+
+      it "records no name without an actor, neither the assignee's nor an earlier resolution's" do
+        described_class.call(error_log.id, status: 'resolved')
+
+        expect(error_log.reload.attributes.values_at('resolved_by_name', 'resolved_by_verified')).to eq([ nil, false ])
+        expect(RailsErrorDashboard::Services::ResolutionCallbacks).to have_received(:call).with(error_log, resolved_by: nil)
       end
     end
 

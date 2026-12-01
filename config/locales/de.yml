@@ -2140,20 +2140,6 @@ de:
         streaming: Wird gestreamt …
         streaming_unsupported: Streaming wird von diesem Browser nicht unterstützt.
         request_failed: Anfrage fehlgeschlagen.
-      sections:
-        error: Fehler
-        request: Anfrage
-        deprecations: Deprecations
-        n_plus_one: N+1
-        cache: Cache
-        breadcrumbs: Breadcrumbs
-        similar: Ähnliche
-        co_occurring: Gemeinsam auftretend
-        timeline: Zeitverlauf
-        issue: Issue
-        discussion: Diskussion
-        cascades: Kaskaden
-        patterns: Muster
       charts:
         axis_date: Datum
         axis_hour: Stunde

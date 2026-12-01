@@ -2217,20 +2217,6 @@ fr:
         streaming: Diffusion en cours…
         streaming_unsupported: La diffusion n'est pas prise en charge par ce navigateur.
         request_failed: Échec de la requête.
-      sections:
-        error: Erreur
-        request: Requête
-        deprecations: Dépréciations
-        n_plus_one: N+1
-        cache: Cache
-        breadcrumbs: Breadcrumbs
-        similar: Similaires
-        co_occurring: Concomitantes
-        timeline: Chronologie
-        issue: Issue
-        discussion: Discussion
-        cascades: Cascades
-        patterns: Motifs
       charts:
         axis_date: Date
         axis_hour: Heure

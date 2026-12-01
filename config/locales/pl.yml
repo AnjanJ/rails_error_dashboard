@@ -2244,20 +2244,6 @@ pl:
         streaming: Przesyłanie strumieniowe...
         streaming_unsupported: Ta przeglądarka nie obsługuje przesyłania strumieniowego.
         request_failed: Żądanie nie powiodło się.
-      sections:
-        error: Błąd
-        request: Żądanie
-        deprecations: Deprecations
-        n_plus_one: N+1
-        cache: Cache
-        breadcrumbs: Breadcrumbs
-        similar: Podobne
-        co_occurring: Współwystępujące
-        timeline: Oś czasu
-        issue: Zgłoszenie
-        discussion: Dyskusja
-        cascades: Kaskady
-        patterns: Wzorce
       charts:
         axis_date: Data
         axis_hour: Godzina
