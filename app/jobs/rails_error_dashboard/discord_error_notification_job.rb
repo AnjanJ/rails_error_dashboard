@@ -27,7 +27,7 @@ module RailsErrorDashboard
       raise
     rescue StandardError => e
       Rails.logger.error("[RailsErrorDashboard] Failed to send Discord notification: #{e.message}")
-      Rails.logger.error(e.backtrace&.first(5)&.join("\n")) if e.backtrace
+      Rails.logger.error("[RailsErrorDashboard] Backtrace: #{e.backtrace.first(5).join("\n")}") if e.backtrace
     end
 
     private

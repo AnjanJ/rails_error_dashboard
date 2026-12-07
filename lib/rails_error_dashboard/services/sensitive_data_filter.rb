@@ -68,7 +68,7 @@ module RailsErrorDashboard
         filtered[:exception_cause] = filter_cause_chain(filter, filtered[:exception_cause])
         filtered
       rescue => e
-        RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] SensitiveDataFilter failed: #{e.message}")
+        RailsErrorDashboard::Logger.debug("SensitiveDataFilter failed: #{e.message}")
         withhold(attributes)
       end
 
@@ -116,7 +116,7 @@ module RailsErrorDashboard
 
         SESSION_DIGEST_PREFIX + OpenSSL::HMAC.hexdigest("SHA256", key, value)[0, 32]
       rescue => e
-        RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] Session ID digest failed: #{e.class}")
+        RailsErrorDashboard::Logger.debug("Session ID digest failed: #{e.class}")
         nil
       end
 
@@ -127,7 +127,7 @@ module RailsErrorDashboard
 
         raw.nil? ? nil : raw.to_s
       rescue => e
-        RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] Session ID handling failed: #{e.class}")
+        RailsErrorDashboard::Logger.debug("Session ID handling failed: #{e.class}")
         nil
       end
 
@@ -166,7 +166,7 @@ module RailsErrorDashboard
         # not a filter failure: the same rules as a message.
         filter_message(filter, json_string)
       rescue => e
-        RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] filter_json_string failed: #{e.message}")
+        RailsErrorDashboard::Logger.debug("filter_json_string failed: #{e.message}")
         FILTERED_REPLACEMENT
       end
       private_class_method :filter_json_string
@@ -192,7 +192,7 @@ module RailsErrorDashboard
         filtered_query = Rack::Utils.build_query(filtered_params)
         "#{path}?#{filtered_query}"
       rescue => e
-        RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] filter_url failed: #{e.message}")
+        RailsErrorDashboard::Logger.debug("filter_url failed: #{e.message}")
         FILTERED_REPLACEMENT
       end
       private_class_method :filter_url
@@ -209,7 +209,7 @@ module RailsErrorDashboard
           "#{separator}#{key}=#{sensitive_key?(filter, name) ? FILTERED_REPLACEMENT : value}"
         end
       rescue => e
-        RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] redact_query failed: #{e.message}")
+        RailsErrorDashboard::Logger.debug("redact_query failed: #{e.message}")
         FILTERED_REPLACEMENT
       end
       private_class_method :redact_query
@@ -246,7 +246,7 @@ module RailsErrorDashboard
         # Scrub credit card numbers from free text
         result.gsub(CREDIT_CARD_REGEX, FILTERED_REPLACEMENT)
       rescue => e
-        RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] filter_message failed: #{e.message}")
+        RailsErrorDashboard::Logger.debug("filter_message failed: #{e.message}")
         FILTERED_REPLACEMENT
       end
       private_class_method :filter_message
@@ -278,7 +278,7 @@ module RailsErrorDashboard
         # Not JSON: an input shape, not a filter failure.
         filter_message(filter, cause_json)
       rescue => e
-        RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] filter_cause_chain failed: #{e.message}")
+        RailsErrorDashboard::Logger.debug("filter_cause_chain failed: #{e.message}")
         FILTERED_REPLACEMENT
       end
       private_class_method :filter_cause_chain
@@ -302,7 +302,7 @@ module RailsErrorDashboard
 
         ActiveSupport::ParameterFilter.new(patterns)
       rescue => e
-        RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] build_parameter_filter failed: #{e.message}")
+        RailsErrorDashboard::Logger.debug("build_parameter_filter failed: #{e.message}")
         nil
       end
       private_class_method :build_parameter_filter

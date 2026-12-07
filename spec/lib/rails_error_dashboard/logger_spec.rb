@@ -79,4 +79,122 @@ RSpec.describe RailsErrorDashboard::Logger do
 
     expect(Rails.logger).not_to have_received(:error)
   end
+
+  it "writes the prefix once when a message already starts with it (hardening-1-0-rc2/REQ-74)" do
+    config.log_level = :debug
+
+    %i[debug info warn error].each { |level| described_class.public_send(level, "[RailsErrorDashboard] #{level} message") }
+
+    %i[debug info warn error].each do |level|
+      expect(Rails.logger).to have_received(level).with("[RailsErrorDashboard] #{level} message")
+    end
+  end
+end
+
+# Each line RED logs starts with "[RailsErrorDashboard]" once (hardening-1-0-rc2,
+# REQ-74). RED's Logger adds it, so a call to it passes none; a call straight to
+# Rails.logger, or any other logger, passes it as the start of a literal
+# message. A capture failure's detail lines go to Logger.debug, so they pass none.
+RSpec.describe "The prefix on each line RED logs" do
+  LOG_PREFIX_LEVELS = %i[debug info warn error fatal unknown].freeze
+  RED_LOGGERS = %w[Logger RailsErrorDashboard::Logger ::RailsErrorDashboard::Logger].freeze
+
+  # Calls whose message the scan can't read, and why each is still prefixed once.
+  UNREAD_MESSAGES = {
+    "lib/rails_error_dashboard/logger.rb" => "RED's Logger adds the prefix to every message it writes",
+    "lib/rails_error_dashboard/deprecation.rb" => "its line is Deprecation::PREFIX and the message; deprecation_spec checks it"
+  }.freeze
+
+  def nodes(node)
+    [ node, *node.compact_child_nodes.flat_map { |child| nodes(child) } ]
+  end
+
+  # The literal text a message starts with, or nil when it starts with code. A
+  # message continued with a backslash nests one interpolated string in another.
+  def message_head(node)
+    case node
+    when Prism::StringNode then node.unescaped
+    when Prism::InterpolatedStringNode then message_head(node.parts.first)
+    end
+  end
+
+  def message_of(call)
+    argument = call.arguments&.arguments&.first
+    return argument unless argument.nil? || argument.is_a?(Prism::BlockArgumentNode)
+
+    call.block.body&.body&.last if call.block.is_a?(Prism::BlockNode)
+  end
+
+  # Every log call in the source that breaks the rule, as "line: reason".
+  def prefix_offences(source, file = "(source)")
+    offences = []
+    nodes(Prism.parse(source).value).grep(Prism::CallNode).each do |call|
+      receiver = call.receiver&.slice
+      next unless receiver
+
+      if call.name == :report && receiver.end_with?("CaptureFailureLog") && call.block.is_a?(Prism::BlockNode)
+        nodes(call.block).each do |node|
+          head = message_head(node)
+          offences << "#{file}:#{node.location.start_line}: a capture failure's detail passes the prefix" if head&.start_with?("[Rails")
+        end
+        next
+      end
+
+      next unless LOG_PREFIX_LEVELS.include?(call.name)
+
+      head = message_head(message_of(call))
+      line = "#{file}:#{call.location.start_line}"
+      if RED_LOGGERS.include?(receiver)
+        offences << "#{line}: RED's Logger is passed a prefix" if head&.start_with?("[Rails")
+      elsif receiver.match?(/logger\z/i)
+        if head.nil?
+          offences << "#{line}: #{receiver} is passed a message that doesn't start with literal text" unless UNREAD_MESSAGES.key?(file)
+        elsif !head.start_with?("[RailsErrorDashboard] ")
+          offences << "#{line}: #{receiver} is passed a message without the prefix"
+        end
+      end
+    end
+    offences.uniq
+  end
+
+  it "finds no log call in lib/ or app/ that writes the prefix twice, or not at all (hardening-1-0-rc2/REQ-74)" do
+    root = RailsErrorDashboard::Engine.root
+    offences = Dir[root.join("{lib,app}/**/*.rb")].sort.flat_map do |path|
+      prefix_offences(File.read(path), Pathname(path).relative_path_from(root).to_s)
+    end
+
+    expect(offences).to be_empty, "#{offences.size} log calls break the rule:\n#{offences.join("\n")}"
+  end
+
+  it "reads each call it can't scan as the reason says (hardening-1-0-rc2/REQ-74)" do
+    UNREAD_MESSAGES.each_key do |file|
+      expect(RailsErrorDashboard::Engine.root.join(file)).to exist
+    end
+    expect(RailsErrorDashboard::Deprecation::PREFIX).to start_with("[RailsErrorDashboard] ")
+  end
+
+  it "catches each way a line can miss the rule (hardening-1-0-rc2/REQ-74)" do
+    {
+      'Logger.debug("[RailsErrorDashboard] twice")' => 1,
+      'RailsErrorDashboard::Logger.error("[Rails Error Dashboard] twice")' => 1,
+      'Rails.logger.error("no prefix")' => 1,
+      'Rails.logger.warn("[Rails Error Dashboard] another spelling")' => 1,
+      'Rails.logger.error(e.backtrace.first(5).join("\n"))' => 1,
+      'Rails.logger.debug { "no prefix" }' => 1,
+      'Rails.logger.debug { "[RailsErrorDashboard] once" }' => 0,
+      'logger.error("no prefix")' => 1,
+      '@logger.info("[RailsErrorDashboard Audit] another spelling")' => 1,
+      'CaptureFailureLog.report("Site", e) { "[RailsErrorDashboard] detail" }' => 1,
+      'Rails.logger.error("[RailsErrorDashboard] once " \\' + "\n" + '"and more")' => 0,
+      'Rails.logger.info("[RailsErrorDashboard] once #{1}")' => 0,
+      'Rails.logger.error("[RailsErrorDashboard] #{x} once " \\' + "\n" + '"and more")' => 0,
+      'Logger.error("[RailsErrorDashboard] #{x} twice " \\' + "\n" + '"and more")' => 1,
+      'CaptureFailureLog.report("Site", e) { "[RailsErrorDashboard] #{x} detail " \\' + "\n" + '"and more" }' => 1,
+      'Logger.debug("no prefix: the Logger adds it")' => 0,
+      'Logger.error(line)' => 0,
+      'CaptureFailureLog.report("Site", e) { "detail" }' => 0
+    }.each do |source, count|
+      expect(prefix_offences(source).size).to eq(count), "#{source}: #{prefix_offences(source).inspect}"
+    end
+  end
 end

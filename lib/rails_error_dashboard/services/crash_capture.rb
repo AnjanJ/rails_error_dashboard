@@ -101,7 +101,7 @@ module RailsErrorDashboard
           end
         rescue => e
           RailsErrorDashboard::Logger.debug(
-            "[RailsErrorDashboard] CrashCapture.import! failed: #{e.class} - #{e.message}"
+            "CrashCapture.import! failed: #{e.class} - #{e.message}"
           )
         end
 
@@ -320,7 +320,7 @@ module RailsErrorDashboard
           File.delete(file)
         rescue => e
           RailsErrorDashboard::Logger.debug(
-            "[RailsErrorDashboard] CrashCapture.import_crash_file failed for #{file}: #{e.class} - #{e.message}"
+            "CrashCapture.import_crash_file failed for #{file}: #{e.class} - #{e.message}"
           )
           # Rename to .failed to prevent infinite reimport while preserving data for debugging
           File.rename(file, "#{file}.failed") rescue nil

@@ -29,7 +29,7 @@ module RailsErrorDashboard
       def self.generation
         Rails.cache.read(GENERATION_KEY).to_i
       rescue => e
-        RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] cache generation unreadable: #{e.class}: #{e.message}")
+        RailsErrorDashboard::Logger.debug("cache generation unreadable: #{e.class}: #{e.message}")
         0
       end
 
@@ -48,7 +48,7 @@ module RailsErrorDashboard
         Rails.cache.write(GENERATION_KEY, [ generation + 1, (Time.now.to_f * 1000).to_i ].max)
         nil
       rescue => e
-        RailsErrorDashboard::Logger.error("[RailsErrorDashboard] Failed to clear analytics cache: #{e.class}: #{e.message}")
+        RailsErrorDashboard::Logger.error("Failed to clear analytics cache: #{e.class}: #{e.message}")
         nil
       end
     end

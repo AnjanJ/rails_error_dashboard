@@ -57,7 +57,7 @@ module RailsErrorDashboard
           context = context.merge(_storm_decision: storm_decision) if storm_decision == :lite
         rescue => e
           Services::CaptureFailureLog.report("Commands::LogError.call (pre-checks)", e, exception) do
-            "[RailsErrorDashboard] Capture pre-checks failed: #{e.class} - #{e.message}"
+            "Capture pre-checks failed: #{e.class} - #{e.message}"
           end
           # Fall through and attempt full capture — fail open, never raise
         end
@@ -77,7 +77,7 @@ module RailsErrorDashboard
       # last layer before the host (hardening-1-0-rc2, REQ-19).
       rescue StandardError, ScriptError => e
         Services::CaptureFailureLog.report("Commands::LogError.call", e, exception) do
-          "[RailsErrorDashboard] LogError.call failed: #{e.class} - #{e.message}"
+          "LogError.call failed: #{e.class} - #{e.message}"
         end
         nil
       end
@@ -245,7 +245,7 @@ module RailsErrorDashboard
               context = context.merge(_serialized_local_variables: Services::VariableSerializer.call(raw_locals))
             end
           rescue => e
-            RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] Async local variable serialization failed: #{e.message}")
+            RailsErrorDashboard::Logger.debug("Async local variable serialization failed: #{e.message}")
           end
         end
 
@@ -261,7 +261,7 @@ module RailsErrorDashboard
               ))
             end
           rescue => e
-            RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] Async instance variable serialization failed: #{e.message}")
+            RailsErrorDashboard::Logger.debug("Async instance variable serialization failed: #{e.message}")
           end
         end
 
@@ -302,7 +302,7 @@ module RailsErrorDashboard
         nil
       rescue StandardError, ScriptError => e
         Services::CaptureFailureLog.report("Commands::LogError.enqueue_after_response", e, exception) do
-          "[RailsErrorDashboard] Capture after the response failed: #{e.class} - #{e.message}"
+          "Capture after the response failed: #{e.class} - #{e.message}"
         end
         nil
       end
@@ -352,7 +352,7 @@ module RailsErrorDashboard
           # so the capture gives up after that one wait (REQ-20).
           if e.is_a?(ActiveRecord::ConnectionTimeoutError) && RailsErrorDashboard.configuration.isolate_capture_writes
             Services::CaptureFailureLog.report("Commands::LogError.enqueue_job (no connection in time)", e, exception) do
-              "[RailsErrorDashboard] Capture gave up: no database connection for the enqueue within the capture's timeout (#{e.class})"
+              "Capture gave up: no database connection for the enqueue within the capture's timeout (#{e.class})"
             end
             return nil
           end
@@ -363,7 +363,7 @@ module RailsErrorDashboard
           # to ErrorReporter, which re-reports it via Rails.error.report →
           # infinite recursion (issue #114).
           Services::CaptureFailureLog.report("Commands::LogError.enqueue_job", e, exception) do
-            "[RailsErrorDashboard] Async enqueue failed (#{e.class}: #{e.message}), falling back to sync logging"
+            "Async enqueue failed (#{e.class}: #{e.message}), falling back to sync logging"
           end
           # The raw exception goes to the sync path, so its message has not
           # been limited, whatever the half-built payload says.
@@ -401,7 +401,7 @@ module RailsErrorDashboard
         # No identity simply means the worker recomputes the hash from the
         # (redacted) payload, which is the pre-existing behaviour.
         RailsErrorDashboard::Logger.debug(
-          "[RailsErrorDashboard] capture_identity_parts failed: #{e.class} - #{e.message}"
+          "capture_identity_parts failed: #{e.class} - #{e.message}"
         )
         {}
       end
@@ -466,7 +466,7 @@ module RailsErrorDashboard
         # either: withhold what redaction was meant to clean (fail closed). The
         # identity was taken from the raw exception, so grouping is unchanged.
         Services::CaptureFailureLog.report("Commands::LogError.redact_async_payload", e) do
-          "[RailsErrorDashboard] Async payload redaction failed: #{e.class} - #{e.message}"
+          "Async payload redaction failed: #{e.class} - #{e.message}"
         end
         withheld = Services::SensitiveDataFilter::FILTERED_REPLACEMENT
         exception_data = exception_data.merge(message: withheld, cause_chain: nil)
@@ -531,7 +531,7 @@ module RailsErrorDashboard
 
         chain.empty? ? nil : chain
       rescue => e
-        RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] Cause chain serialization failed: #{e.message}")
+        RailsErrorDashboard::Logger.debug("Cause chain serialization failed: #{e.message}")
         nil
       end
       private_class_method :serialize_cause_chain
@@ -773,7 +773,7 @@ module RailsErrorDashboard
               attributes[:local_variables] = Services::EncodingSanitizer.scrub_deep(serialized).to_json
             end
           rescue => e
-            RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] Local variable serialization failed: #{e.message}")
+            RailsErrorDashboard::Logger.debug("Local variable serialization failed: #{e.message}")
           end
         end
 
@@ -797,7 +797,7 @@ module RailsErrorDashboard
               attributes[:instance_variables] = Services::EncodingSanitizer.scrub_deep(serialized).to_json
             end
           rescue => e
-            RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] Instance variable serialization failed: #{e.message}")
+            RailsErrorDashboard::Logger.debug("Instance variable serialization failed: #{e.message}")
           end
         end
 
@@ -894,7 +894,7 @@ module RailsErrorDashboard
         # REQ-57, REQ-59).
         Services::CaptureFailureLog.report("Commands::LogError#capture", e, @exception) do
           [
-            "[RailsErrorDashboard] LogError command failed: #{e.class} - #{e.message}",
+            "LogError command failed: #{e.class} - #{e.message}",
             ("Original exception: #{@exception.class} - #{self.class.loggable_message(@exception)}" if @exception),
             "Context: #{self.class.loggable_context(@context).inspect[0, 500]}",
             e.backtrace&.first(5)&.join("\n")
@@ -948,7 +948,7 @@ module RailsErrorDashboard
         # broken webhook config) must not take the capture down with it: the
         # caller asked us to record an error, and we did. Log, don't raise.
         Services::CaptureFailureLog.report("Commands::LogError#maybe_notify", e, @exception) do
-          "[RailsErrorDashboard] Failed to dispatch notification for error #{error_log&.id}: #{e.class} - #{e.message}"
+          "Failed to dispatch notification for error #{error_log&.id}: #{e.class} - #{e.message}"
         end
       end
 
@@ -979,7 +979,7 @@ module RailsErrorDashboard
         end
       rescue => e
         # Fail-open: a cap that cannot decide must not cost a notification.
-        RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] burst cap check failed: #{e.class}: #{e.message}")
+        RailsErrorDashboard::Logger.debug("burst cap check failed: #{e.class}: #{e.message}")
         false
       end
 
@@ -1017,7 +1017,7 @@ module RailsErrorDashboard
         [ completed, v1.is_a?(String) && v1.present? ? Services::ErrorHashGenerator.complete(v1, application.id) : nil ]
       rescue => e
         RailsErrorDashboard::Logger.debug(
-          "[RailsErrorDashboard] queued_hashes failed: #{e.class} - #{e.message}"
+          "queued_hashes failed: #{e.class} - #{e.message}"
         )
         nil
       end
@@ -1041,7 +1041,7 @@ module RailsErrorDashboard
         # A fault in the v2 recipe must not lose the capture: group it as
         # rc.1 did.
         RailsErrorDashboard::Logger.debug(
-          "[RailsErrorDashboard] captured_hashes failed: #{e.class} - #{e.message}"
+          "captured_hashes failed: #{e.class} - #{e.message}"
         )
         [
           Services::ErrorHashGenerator.call(
@@ -1065,7 +1065,7 @@ module RailsErrorDashboard
         raise
       rescue => e
         Services::CaptureFailureLog.report("Commands::LogError#find_or_create_application", e, @exception) do
-          "[RailsErrorDashboard] Failed to find/create application: #{e.message}"
+          "Failed to find/create application: #{e.message}"
         end
         # Fallback: try to find any application or create default
         Application.first || Application.create!(name: "Default Application")
@@ -1120,7 +1120,7 @@ module RailsErrorDashboard
         # on error_logged.rails_error_dashboard would otherwise abort a capture
         # whose row is already persisted.
         Services::CaptureFailureLog.report("Commands::LogError#emit_instrumentation_events", e, @exception) do
-          "[RailsErrorDashboard] Failed to emit instrumentation events for error #{error_log&.id}: #{e.class} - #{e.message}"
+          "Failed to emit instrumentation events for error #{error_log&.id}: #{e.class} - #{e.message}"
         end
       end
 
@@ -1189,7 +1189,7 @@ module RailsErrorDashboard
 
         chain.to_json
       rescue => e
-        RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] Failed to build cause JSON from context: #{e.message}")
+        RailsErrorDashboard::Logger.debug("Failed to build cause JSON from context: #{e.message}")
         nil
       end
 
@@ -1242,7 +1242,7 @@ module RailsErrorDashboard
         [ time.to_time, Time.current ].min
       rescue StandardError => e
         RailsErrorDashboard::Logger.debug(
-          "[RailsErrorDashboard] Unparseable occurred_at (#{e.class}); using capture time"
+          "Unparseable occurred_at (#{e.class}); using capture time"
         )
         nil
       end

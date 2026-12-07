@@ -39,7 +39,7 @@ module RailsErrorDashboard
       scope.exists?
     rescue StandardError => e
       RailsErrorDashboard::Logger.debug(
-        "[RailsErrorDashboard] EventTimingGap.affecting? failed: #{e.class} - #{e.message}"
+        "EventTimingGap.affecting? failed: #{e.class} - #{e.message}"
       )
       false
     end

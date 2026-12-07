@@ -83,7 +83,7 @@ module RailsErrorDashboard
           }
         }
       rescue => e
-        RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] LlmSummary.call failed: #{e.message}")
+        RailsErrorDashboard::Logger.debug("LlmSummary.call failed: #{e.message}")
         nil
       end
     end

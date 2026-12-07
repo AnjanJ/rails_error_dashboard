@@ -157,7 +157,7 @@ module RailsErrorDashboard
         def log_error(message)
           return unless RailsErrorDashboard.configuration.enable_internal_logging
 
-          Rails.logger.warn("[RailsErrorDashboard::UserModelDetector] #{message}")
+          Rails.logger.warn("[RailsErrorDashboard] UserModelDetector: #{message}")
         end
       end
     end

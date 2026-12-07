@@ -106,7 +106,7 @@ module RailsErrorDashboard
           raise if entered
 
           RailsErrorDashboard::Services::CaptureFailureLog.report("Services::CaptureWriteGuard.allow_writes", e) do
-            "[RailsErrorDashboard] Capture could not switch to the writing role (#{e.class})"
+            "Capture could not switch to the writing role (#{e.class})"
           end
           yield
         end
@@ -136,7 +136,7 @@ module RailsErrorDashboard
               raise if held
 
               RailsErrorDashboard::Services::CaptureFailureLog.report("Services::CaptureWriteGuard.lease", e) do
-                "[RailsErrorDashboard] Capture gave up: no database connection within #{connection_timeout}s (#{e.class})"
+                "Capture gave up: no database connection within #{connection_timeout}s (#{e.class})"
               end
               nil
             end
@@ -153,7 +153,7 @@ module RailsErrorDashboard
           transaction ? waiter.wait_for(transaction) : waiter.run
         rescue StandardError, ScriptError => e
           RailsErrorDashboard::Services::CaptureFailureLog.report("Services::CaptureWriteGuard.resume", e) do
-            "[RailsErrorDashboard] Capture after the host's transaction failed (#{e.class})"
+            "Capture after the host's transaction failed (#{e.class})"
           end
           nil
         end
@@ -182,7 +182,7 @@ module RailsErrorDashboard
           transaction = ActiveRecord::Base.current_transaction
           transaction if transaction.open?
         rescue StandardError => e
-          RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] Transaction check failed (#{e.class})")
+          RailsErrorDashboard::Logger.debug("Transaction check failed (#{e.class})")
           nil
         end
 
@@ -193,7 +193,7 @@ module RailsErrorDashboard
             unless state[DROPPING_KEY]
               state[DROPPING_KEY] = true
               RailsErrorDashboard::Services::CaptureFailureLog.report("Services::CaptureWriteGuard.hold", "#{MAX_WAITING} captures already waiting") do
-                "[RailsErrorDashboard] #{MAX_WAITING} captures already wait for the host's transaction to end; dropping further ones"
+                "#{MAX_WAITING} captures already wait for the host's transaction to end; dropping further ones"
               end
             end
             return
@@ -207,7 +207,7 @@ module RailsErrorDashboard
           rescue StandardError => e
             # Rails refused the wait. Write now, as rc.1 did; a callback that
             # was registered finds the waiter done.
-            RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] Could not wait for the host's transaction (#{e.class})")
+            RailsErrorDashboard::Logger.debug("Could not wait for the host's transaction (#{e.class})")
             waiter.run
           end
         end
@@ -215,7 +215,7 @@ module RailsErrorDashboard
         def pool_of(owner)
           owner&.connection_pool
         rescue StandardError => e
-          RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] No connection pool for #{owner} (#{e.class})")
+          RailsErrorDashboard::Logger.debug("No connection pool for #{owner} (#{e.class})")
           nil
         end
 

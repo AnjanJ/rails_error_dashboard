@@ -40,7 +40,7 @@ module RailsErrorDashboard
           plugin.on_register
         rescue => e
           RailsErrorDashboard::Logger.error(
-            "[RailsErrorDashboard] Plugin '#{name}' failed in on_register: #{e.class} - #{e.message}; not registered"
+            "Plugin '#{name}' failed in on_register: #{e.class} - #{e.message}; not registered"
           )
           return false
         end
@@ -128,7 +128,7 @@ module RailsErrorDashboard
         plugin.enabled? ? true : false
       rescue => e
         RailsErrorDashboard::Services::CaptureFailureLog.report("Plugin '#{name_of(plugin) || plugin.class}'#enabled?", e) do
-          "[RailsErrorDashboard] Plugin '#{name_of(plugin) || plugin.class}' failed in enabled?: #{e.class} - #{e.message}; treated as disabled"
+          "Plugin '#{name_of(plugin) || plugin.class}' failed in enabled?: #{e.class} - #{e.message}; treated as disabled"
         end
         false
       end

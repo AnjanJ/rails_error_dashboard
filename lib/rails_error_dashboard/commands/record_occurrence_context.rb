@@ -42,7 +42,7 @@ module RailsErrorDashboard
         trim(limit)
       rescue => e
         RailsErrorDashboard::Services::CaptureFailureLog.report("Commands::RecordOccurrenceContext#call", e) do
-          "[RailsErrorDashboard] Failed to record occurrence context: #{e.class}: #{e.message}"
+          "Failed to record occurrence context: #{e.class}: #{e.message}"
         end
         nil
       end

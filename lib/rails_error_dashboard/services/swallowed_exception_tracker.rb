@@ -65,7 +65,7 @@ module RailsErrorDashboard
             on_raise(tp)
           rescue => e
             RailsErrorDashboard::Logger.debug(
-              "[RailsErrorDashboard] SwallowedExceptionTracker :raise callback error: #{e.class} - #{e.message}"
+              "SwallowedExceptionTracker :raise callback error: #{e.class} - #{e.message}"
             )
           end
 
@@ -73,7 +73,7 @@ module RailsErrorDashboard
             on_rescue(tp)
           rescue => e
             RailsErrorDashboard::Logger.debug(
-              "[RailsErrorDashboard] SwallowedExceptionTracker :rescue callback error: #{e.class} - #{e.message}"
+              "SwallowedExceptionTracker :rescue callback error: #{e.class} - #{e.message}"
             )
           end
 
@@ -116,7 +116,7 @@ module RailsErrorDashboard
           dispatch_flush(raise_snapshot, rescue_snapshot, sync: sync)
         rescue => e
           RailsErrorDashboard::Logger.debug(
-            "[RailsErrorDashboard] SwallowedExceptionTracker.flush! failed: #{e.class} - #{e.message}"
+            "SwallowedExceptionTracker.flush! failed: #{e.class} - #{e.message}"
           )
         end
 
@@ -142,7 +142,7 @@ module RailsErrorDashboard
           nil
         rescue => e
           RailsErrorDashboard::Logger.debug(
-            "[RailsErrorDashboard] SwallowedExceptionTracker.flush_if_due! failed: #{e.class} - #{e.message}"
+            "SwallowedExceptionTracker.flush_if_due! failed: #{e.class} - #{e.message}"
           )
           nil
         end
@@ -310,7 +310,7 @@ module RailsErrorDashboard
           end
         rescue => e
           RailsErrorDashboard::Logger.debug(
-            "[RailsErrorDashboard] SwallowedExceptionTracker.dispatch_flush failed: #{e.class} - #{e.message}"
+            "SwallowedExceptionTracker.dispatch_flush failed: #{e.class} - #{e.message}"
           )
         end
 
@@ -337,7 +337,7 @@ module RailsErrorDashboard
           end
         rescue => e
           RailsErrorDashboard::Logger.debug(
-            "[RailsErrorDashboard] SwallowedExceptionTracker.flush_all_threads! failed: #{e.class} - #{e.message}"
+            "SwallowedExceptionTracker.flush_all_threads! failed: #{e.class} - #{e.message}"
           )
         end
       end

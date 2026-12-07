@@ -38,7 +38,7 @@ module RailsErrorDashboard
             decision
           rescue => e
             RailsErrorDashboard::Services::CaptureFailureLog.report("Services::StormProtection::Gate.admit!", e, exception) do
-              "[RailsErrorDashboard] StormProtection failed open: #{e.class} - #{e.message}"
+              "StormProtection failed open: #{e.class} - #{e.message}"
             end
             :full
           end
@@ -117,7 +117,7 @@ module RailsErrorDashboard
             nil
           rescue => e
             RailsErrorDashboard::Logger.debug(
-              "[RailsErrorDashboard] Gate.flush_if_due! failed: #{e.class} - #{e.message}"
+              "Gate.flush_if_due! failed: #{e.class} - #{e.message}"
             )
             nil
           end
@@ -153,7 +153,7 @@ module RailsErrorDashboard
           rescue => e
             # A drain at shutdown must never raise into whatever is exiting.
             RailsErrorDashboard::Logger.error(
-              "[RailsErrorDashboard] Gate.drain! failed: #{e.class} - #{e.message}"
+              "Gate.drain! failed: #{e.class} - #{e.message}"
             )
             nil
           end
@@ -405,7 +405,7 @@ module RailsErrorDashboard
               # closed episode in place so it is persisted by that retry.
               count_buffer.restore(snapshot[:entries], snapshot[:overflow])
               RailsErrorDashboard::Services::CaptureFailureLog.report("Services::StormProtection::Gate.maybe_flush! (enqueue)", e) do
-                "[RailsErrorDashboard] Storm flush enqueue failed (batch retained for retry): #{e.class} - #{e.message}"
+                "Storm flush enqueue failed (batch retained for retry): #{e.class} - #{e.message}"
               end
               return
             end
@@ -413,7 +413,7 @@ module RailsErrorDashboard
             breaker.clear_closed_episode!
           rescue => e
             RailsErrorDashboard::Services::CaptureFailureLog.report("Services::StormProtection::Gate.maybe_flush!", e) do
-              "[RailsErrorDashboard] Storm flush failed: #{e.class} - #{e.message}"
+              "Storm flush failed: #{e.class} - #{e.message}"
             end
           end
 
@@ -448,7 +448,7 @@ module RailsErrorDashboard
             )
           rescue => e
             RailsErrorDashboard::Services::CaptureFailureLog.report("Services::StormProtection::Gate.maybe_storm_notification", e) do
-              "[RailsErrorDashboard] Storm notification enqueue failed: #{e.class} - #{e.message}"
+              "Storm notification enqueue failed: #{e.class} - #{e.message}"
             end
           end
 

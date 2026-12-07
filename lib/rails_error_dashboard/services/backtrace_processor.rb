@@ -149,7 +149,7 @@ module RailsErrorDashboard
         Digest::SHA256.hexdigest(file_paths.join("|"))[0..15]
       rescue => e
         RailsErrorDashboard::Logger.debug(
-          "[RailsErrorDashboard] signature_from_locations failed: #{e.message}"
+          "signature_from_locations failed: #{e.message}"
         )
         nil
       end

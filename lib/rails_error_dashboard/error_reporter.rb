@@ -76,7 +76,7 @@ module RailsErrorDashboard
         # REQ-59). This failure comes before RED has built the context it stores.
         RailsErrorDashboard::Services::CaptureFailureLog.report("ErrorReporter#report", e, error) do
           [
-            "[RailsErrorDashboard] ErrorReporter failed: #{e.class} - #{e.message}",
+            "ErrorReporter failed: #{e.class} - #{e.message}",
             ("Original error: #{error.class} - #{Commands::LogError.loggable_message(error)}" if error),
             e.backtrace&.first(5)&.join("\n")
           ]

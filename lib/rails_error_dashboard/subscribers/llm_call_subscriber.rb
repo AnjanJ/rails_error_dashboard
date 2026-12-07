@@ -76,7 +76,7 @@ module RailsErrorDashboard
             event = ActiveSupport::Notifications::Event.new(*args)
             handle_event(event, event_name)
           rescue StandardError => e
-            RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] LlmCallSubscriber callback failed: #{e.message}")
+            RailsErrorDashboard::Logger.debug("LlmCallSubscriber callback failed: #{e.message}")
             nil
           end
         end

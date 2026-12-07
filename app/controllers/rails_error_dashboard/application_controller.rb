@@ -61,11 +61,11 @@ module RailsErrorDashboard
     rescue_from StandardError do |exception|
       # Log the error for debugging
       Rails.logger.error("[RailsErrorDashboard] Dashboard controller error: #{exception.class} - #{exception.message}")
-      Rails.logger.error("Request: #{request.path} (#{request.method})")
+      Rails.logger.error("[RailsErrorDashboard] Request: #{request.path} (#{request.method})")
       # filtered_parameters, not params.inspect: the host app's filter_parameters
       # must apply to the dashboard's log lines too.
-      Rails.logger.error("Params: #{request.filtered_parameters.inspect}")
-      Rails.logger.error(exception.backtrace&.first(10)&.join("\n")) if exception.backtrace
+      Rails.logger.error("[RailsErrorDashboard] Params: #{request.filtered_parameters.inspect}")
+      Rails.logger.error("[RailsErrorDashboard] Backtrace: #{exception.backtrace.first(10).join("\n")}") if exception.backtrace
 
       render_dashboard_error(
         icon: "bi-exclamation-triangle",

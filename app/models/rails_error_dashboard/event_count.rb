@@ -103,7 +103,7 @@ module RailsErrorDashboard
       # permanently -- while the lifetime count stayed correct. The caller
       # turns this into an abort-and-retry of the whole batch.
       RailsErrorDashboard::Logger.debug(
-        "[RailsErrorDashboard] EventCount.accumulate hit a transient failure: #{e.class} - #{e.message}"
+        "EventCount.accumulate hit a transient failure: #{e.class} - #{e.message}"
       )
       raise
     rescue StandardError => e
@@ -114,7 +114,7 @@ module RailsErrorDashboard
       #
       # This is the only case the old comment actually described.
       RailsErrorDashboard::Logger.debug(
-        "[RailsErrorDashboard] EventCount.accumulate failed permanently: #{e.class} - #{e.message}"
+        "EventCount.accumulate failed permanently: #{e.class} - #{e.message}"
       )
       :unavailable
     end

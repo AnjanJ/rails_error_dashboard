@@ -10,7 +10,7 @@ module RailsErrorDashboard
   # raise during boot. Not RailsErrorDashboard::Logger either: it's silent unless
   # enable_internal_logging is on, which would hide this from most apps.
   module Deprecation
-    PREFIX = "[Rails Error Dashboard] DEPRECATION:"
+    PREFIX = "[RailsErrorDashboard] DEPRECATION:"
 
     @reported = Set.new
     @lock = Mutex.new

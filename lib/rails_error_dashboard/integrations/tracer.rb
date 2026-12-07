@@ -104,7 +104,7 @@ module RailsErrorDashboard
           # during setup. Re-raise anything that escaped the block itself.
           raise if entered
 
-          Logger.debug("[RailsErrorDashboard] Tracer.in_span(#{name.inspect}) failed: #{e.class}: #{e.message}")
+          Logger.debug("Tracer.in_span(#{name.inspect}) failed: #{e.class}: #{e.message}")
           yield NOOP_SPAN
         end
 
@@ -157,7 +157,7 @@ module RailsErrorDashboard
             RailsErrorDashboard::VERSION
           )
         rescue StandardError => e
-          Logger.debug("[RailsErrorDashboard] Tracer initialization failed: #{e.class}: #{e.message}")
+          Logger.debug("Tracer initialization failed: #{e.class}: #{e.message}")
           nil
         end
 

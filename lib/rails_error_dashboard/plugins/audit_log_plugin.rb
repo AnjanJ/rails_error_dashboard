@@ -89,7 +89,7 @@ module RailsErrorDashboard
       private
 
       def log_event(data)
-        @logger.info("[RailsErrorDashboard Audit] #{data.to_json}")
+        @logger.info("[RailsErrorDashboard] Audit: #{data.to_json}")
       end
     end
   end
