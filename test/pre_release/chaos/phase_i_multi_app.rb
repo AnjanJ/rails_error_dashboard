@@ -142,7 +142,7 @@ PreReleaseTestHarness.section("I6: New error stays in correct app scope")
 
 if alpha_app
   new_error = begin
-    raise RuntimeError, "isolation verify #{SecureRandom.hex(8)}"
+    raise RuntimeError, "isolation verify p#{SecureRandom.hex(8)}"
   rescue => e
     log_error_and_find(e, { controller_name: "isolation_test", platform: "Web" })
   end
