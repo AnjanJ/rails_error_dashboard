@@ -1,6 +1,6 @@
 # Rails Error Dashboard — Roadmap
 
-> Last updated: November 8, 2026 | Current version: v0.18.1 | Next: 1.0.0.rc1
+> Last updated: December 7, 2026 | Current version: v1.0.0-rc.1 | Next: 1.0.0-rc.2 (due December 11), then 1.0.0 by December 31
 >
 > **Working analysis docs are local-only, by design.** Earlier revisions of this file linked to
 > `DEEP_INTROSPECTION_ANALYSIS.md`, `FAULTLINE_COMPARISON.md`, `TIMESERIES_ANALYSIS.md` and
@@ -9,7 +9,7 @@
 > public repo. The links are removed here rather than repaired.
 >
 > **The safety knowledge itself is committed and current** — `HOST_APP_SAFETY.md` was distilled
-> into `.claude/skills/host-app-safety/SKILL.md`, which carries its rules (7 expanded to 10),
+> into `.claude/skills/host-app-safety/SKILL.md`, which carries its rules (7 expanded to 11),
 > performance budgets, incident post-mortems and code-review checklist. `CLAUDE.md` rule 1 is the
 > one-line form. Nothing load-bearing depends on the uncommitted originals.
 
@@ -117,8 +117,8 @@ These features depend on running inside the process. Not all of them are unique 
 - **Impact:** Credibility +++ — found 2026-08-27 while verifying README copy
 - **Implemented:** the overwrite option. `FindOrIncrementError::REFRESHED_CONTEXT` (breadcrumbs, system_health, local/instance variables, http_method, hostname, content_type, request_duration_ms) is copied onto the row on every increment, reopen and race-retry; keys the occurrence did not capture (storm :lite, feature off, column missing) leave the stored payload untouched, and app_version/git_sha/occurred_at are never refreshed because release tracking depends on first-seen. Per-occurrence history remains a follow-up
 
-### C3. Per-occurrence context history — OPEN (not scheduled)
-- **Status (2026-09-25):** not built. This was pencilled in for v0.12, but 0.12.0–0.14.0 went to correctness and evidence-integrity fixes instead, and no release has added the side table or `config.occurrence_context_limit`. The design below still stands
+### C3. Per-occurrence context history — DONE (v0.16.0)
+- **Implemented (0.16.0, #290):** each occurrence keeps its own breadcrumbs, system health and local and instance variables in `rails_error_dashboard_error_occurrence_contexts`, for the newest `config.occurrence_context_limit` occurrences of an error (default 25; 0 stores none). The History tab lists them under Captured occurrences, and opening one shows its cards. See [Occurrence Context History](docs/FEATURES.md#occurrence-context-history-v0160). The design below is what was planned
 - **What:** Keep the moment-of-failure context for the last N occurrences of an error, not only the latest (C2). A 1:1 side table `rails_error_dashboard_error_occurrence_contexts` (`error_occurrence_id`, `payload`, `created_at`) written after the `ErrorOccurrence` insert whenever `FindOrIncrementError#latest_context` is non-empty; trimmed to `config.occurrence_context_limit` (default 25, matching the calm-weather sampling threshold) per error; retention cascades through the existing occurrence cleanup. The History tab links each occurrence that has a context row to `?occurrence=ID`, and the detail page renders the existing system-health, breadcrumb and variable cards from that payload instead of the row's latest
 - **Why:** C2 makes the error row show the *latest* failure; this is the honest long form of "the state of the process at the moment of failure" — every captured failure, browsable. A separate table (not a column on `error_occurrences`) keeps `CoOccurringErrors` and the cascade queries, which load occurrence rows with `SELECT *`, from paying for multi-KB blobs; a storm-shed capture simply has no row
 - **Constraints:** storage is bounded by the same storm ladder that limits full-context captures today; needs an incremental migration, so it is a minor release (feat), with the installer/upgrade-path test and the demo repo's schema dumps updated in step
@@ -567,7 +567,8 @@ All overhead numbers validated against Sentry's production benchmarks and Ruby d
 - **Effort:** Half a day
 - **Impact:** Credibility ++ — found 2026-08-27 while verifying README compatibility claims
 
-### 16. AI-Powered Error Summaries
+### 16. AI-Powered Error Summaries — DONE as AI Help (v0.8.1)
+- **Implemented (0.8.1, #123):** AI Help, an opt-in drawer on the error page that sends the error, filtered, to the user's own OpenAI or Anthropic key and streams the answer back. It answers a question about the error rather than writing a summary up front. See [AI Help](docs/FEATURES.md#ai-help--ask-an-llm-about-the-current-error)
 - **What:** Optional integration with OpenAI/Anthropic API to generate plain-English summaries of errors: "This NoMethodError on line 42 of users_controller.rb is likely caused by a nil user object when the session expires"
 - **Why:** Sentry launched "Seer" for AI-assisted grouping and it's their most talked-about feature. For a self-hosted gem, even a simple "summarize this error" button using the user's own API key would be genuinely useful and highly shareable
 - **Community impact:** Would generate significant buzz. "Self-hosted error tracking with AI summaries" is a headline that writes itself
@@ -675,12 +676,11 @@ shift is deliberate. Depth before breadth.
 
 | When | Item | State |
 |------|------|-------|
-| **Verifying** | Chart locale fixes for #178 | #170 confirmed and closed. #178 fixed again in v0.11.4 (#199) and left open for @gmarziou to confirm and close. Still open on 2026-09-25, with no reply since the maintainer's 2026-08-30 comment announcing the fix |
-| **Demo** | Live demo tracks each gem release | On v0.14.0 (checked 2026-09-25). A scheduled workflow in the demo repo (`update-demo-release.yml` in `AnjanJ/rails_error_dashboard_demo_app`) moves it to each newly published version |
-| **Done** | Submit to awesome-ruby (21) | Merged upstream 2026-08-13 ([markets/awesome-ruby#1246](https://github.com/markets/awesome-ruby/pull/1246)). Ruby Toolbox ([rubytoolbox/catalog#1033](https://github.com/rubytoolbox/catalog/pull/1033)) still open and unmerged as of 2026-09-25 |
-| **Done** | Health check endpoint (14), webhook HMAC signatures (20), missing-translation tracking | Landed on main after v0.14.4, unreleased as of 2026-10-10. `GET /health`; `config.webhook_signing_secret`; `config.enable_missing_translation_tracking` (wraps `I18n.exception_handler`, own table, own page). Each is a `feat:` commit, so release-please cuts them as v0.15.0 |
-| **Done** | CVE ID for GHSA-qhgm-3pxf-mvc6 | Assigned: CVE-2026-94549 (on the advisory since 2026-09-22). The maintainer has notified the reporter |
-| **Community-owned** | Native-speaker review of the remaining 9 locales (#156–#165 less #158) | Open by design — the contribution path, not a backlog. First one landed: @gmarziou on French (#201, shipped in v0.11.5, closing #158) |
+| **Now** | 1.0.0-rc.2 | The 1.0 hardening sprint, tracked in #374, its spec in `.shipkit/specs/hardening-1-0-rc2/`. Twelve of its thirteen pull requests had merged by 2026-12-07 (#373–#388); the thirteenth closes its known gaps. Due 2026-12-11; anything late goes into an rc.3 by 2026-12-17 |
+| **Next** | 1.0.0 | After about two quiet weeks on rc.2, by 2026-12-31. The public API and the overhead budgets freeze then (decision 0002, [docs/PUBLIC_API.md](docs/PUBLIC_API.md)) |
+| **Demo** | Live demo tracks each gem release | On 1.0.0.pre.rc.1 (checked 2026-12-07). A workflow in the demo repo (`update-demo-release.yml` in `AnjanJ/rails_error_dashboard_demo_app`) moves it to each published version |
+| **Waiting** | Ruby Toolbox listing | [rubytoolbox/catalog#1033](https://github.com/rubytoolbox/catalog/pull/1033) is open and unmerged (checked 2026-12-07). The awesome-ruby entry merged on 2026-08-13 ([markets/awesome-ruby#1246](https://github.com/markets/awesome-ruby/pull/1246)) |
+| **Community-owned** | Native-speaker review of nine locales (#156, #157, #159–#165) | Open by design: the contribution path, not a backlog. French was reviewed first (#201, in v0.11.5) |
 
 ### Open, uncommitted
 
@@ -688,12 +688,10 @@ Nothing below is scheduled. These are the genuine remaining candidates, in rough
 
 | Item | Effort | Impact | Note |
 |------|--------|--------|------|
-| Per-occurrence context history (C3) | 1–2 days | Credibility +++ | Completes C2. Was pencilled in for v0.12, which went to correctness fixes instead |
 | Smarter grouping controls (7) | 2-3 days | Power users ++ | Custom fingerprint lambda done; merge/split UI is not |
 | RBAC (11) | 2-3 days | Enterprise ++ | |
 | Audit logging (12) | 1 day | Enterprise ++ | |
 | Comparison mode (19) | 1-2 days | Analytics ++ | |
-| AI error summaries (16) | 2-3 days | Buzz +++ | |
 | Inline fix suggestions (18) | 2-3 days | DX ++ | |
 | Full Context Error Report — unified view | 3-5 days | Flagship +++ | 1.1 (1.0 is a stability release, decision 0002) |
 | PostgreSQL partitioning / TimescaleDB generator | 1-3 days | Scale ++ | |

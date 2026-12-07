@@ -1,4 +1,4 @@
-// The load test's traffic (.shipkit/specs/deploy-shape-benchmark/, REQ-9 and
+// The load test's traffic (.shipkit/specs/_shipped/deploy-shape-benchmark/, REQ-9 and
 // REQ-12). k6 starts each request on schedule, whatever the app's response
 // times, so a slower app gets the same arrival rate rather than fewer requests.
 // compose.yml's k6 service runs it:

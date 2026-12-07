@@ -712,7 +712,10 @@ Each pull request merges before the next branch starts from main. Rules for ever
   - After: T31
   - Done when: `bin/pre-release-test full_sync` passes 10 runs in a row
 - [ ] **T45** No known defects left in code, specs and docs → REQ-78
-  - Files: app/jobs/rails_error_dashboard/create_issue_job.rb, spec/jobs/create_issue_job_spec.rb, spec/spec_helper.rb, spec/integration/host_conditions_spec.rb, PROJECT_MAP.md, ROADMAP.md, .shipkit/specs/release-1-0-rc1/spec.md
+  - Files: app/jobs/rails_error_dashboard/create_issue_job.rb, spec/jobs/create_issue_job_spec.rb, spec/spec_helper.rb, spec/integration/host_conditions_spec.rb, PROJECT_MAP.md, ROADMAP.md, .shipkit/specs/_shipped/release-1-0-rc1/spec.md
+    Plus spec/spec_helper_spec.rb, .shipkit/specs/_shipped/deploy-shape-benchmark/spec.md and the files that
+    name the two specs' folders (benchmark/load/, bin/benchmark-load, two workflows). Amended 2026-12-07, with
+    the maintainer's yes: deploy-shape-benchmark drifted too, and both specs move to _shipped.
   - Test: spec/jobs/create_issue_job_spec.rb: a deleted error is still discarded once the dead rescue goes; the
     suite prints no SimpleCov deprecation; spec-check reads host_conditions_spec's citations; PROJECT_MAP.md
     and ROADMAP match the repository at the commit.
