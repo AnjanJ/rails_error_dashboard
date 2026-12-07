@@ -74,7 +74,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        adapter: [ postgresql, mysql ]
+        adapter: [ postgresql, mysql, mariadb ]
 
     name: ${{ matrix.adapter }} / Ruby 3.4 / Rails 8.1
 
@@ -90,7 +90,7 @@ jobs:
           --health-cmd "pg_isready -U red" --health-interval 5s
           --health-timeout 5s --health-retries 10
       mysql:
-        image: mysql:8.4
+        image: ${{ matrix.adapter == 'mysql' && 'mysql:8.4' || '' }}
         env:
           MYSQL_ROOT_PASSWORD: red
           MYSQL_DATABASE: red_test
@@ -98,6 +98,17 @@ jobs:
         options: >-
           --name red-mysql
           --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -pred" --health-interval 5s
+          --health-timeout 5s --health-retries 20
+      # The oldest MariaDB RED supports (hardening-1-0-rc2/REQ-83).
+      mariadb:
+        image: ${{ matrix.adapter == 'mariadb' && 'mariadb:10.11' || '' }}
+        env:
+          MARIADB_ROOT_PASSWORD: red
+          MARIADB_DATABASE: red_test
+        ports: [ "3306:3306" ]
+        options: >-
+          --name red-mariadb
+          --health-cmd "healthcheck.sh --connect --innodb_initialized" --health-interval 5s
           --health-timeout 5s --health-retries 20
 
     env:
@@ -131,6 +142,12 @@ jobs:
       run: |
         docker exec red-mysql sh -c "mysql_tzinfo_to_sql /usr/share/zoneinfo 2>/dev/null | mysql -uroot -pred mysql"
         mysql -h 127.0.0.1 -uroot -pred -e "SELECT CONVERT_TZ(NOW(), '+00:00', 'Etc/UTC') AS converted"
+
+    - name: Load MariaDB time zone tables
+      if: matrix.adapter == 'mariadb'
+      run: |
+        docker exec red-mariadb sh -c "mariadb-tzinfo-to-sql /usr/share/zoneinfo 2>/dev/null | mariadb -uroot -pred mysql"
+        docker exec red-mariadb mariadb -uroot -pred -e "SELECT CONVERT_TZ(NOW(), '+00:00', 'Etc/UTC') AS converted"
 
     - name: Run unit and integration tests (schema built from db/migrate)
       run: bundle exec rspec --exclude-pattern "spec/system/**/*"
