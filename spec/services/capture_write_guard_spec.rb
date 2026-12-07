@@ -24,7 +24,7 @@ RSpec.describe RailsErrorDashboard::Services::CaptureWriteGuard do
       expect(guard.defer { :ran }).to eq(:ran)
     end
 
-    it "inside a transaction, runs the block once, after the commit and not before (REQ-51)" do
+    it "inside a transaction, runs the block once, after the commit and not before (hardening-1-0-rc2/REQ-51)" do
       runs = []
       ActiveRecord::Base.transaction do
         expect(guard.transaction_open?).to be(true)
@@ -35,7 +35,7 @@ RSpec.describe RailsErrorDashboard::Services::CaptureWriteGuard do
       expect(runs).to eq([ :ran ])
     end
 
-    it "runs the block once after a rollback too (REQ-17)" do
+    it "runs the block once after a rollback too (hardening-1-0-rc2/REQ-17)" do
       runs = []
       ActiveRecord::Base.transaction do
         guard.defer { runs << :ran }
@@ -45,7 +45,7 @@ RSpec.describe RailsErrorDashboard::Services::CaptureWriteGuard do
       expect(runs).to eq([ :ran ])
     end
 
-    it "makes a savepoint's block wait for the transaction around it (REQ-51)" do
+    it "makes a savepoint's block wait for the transaction around it (hardening-1-0-rc2/REQ-51)" do
       runs = []
       ActiveRecord::Base.transaction do
         ActiveRecord::Base.transaction(requires_new: true) do
@@ -58,7 +58,7 @@ RSpec.describe RailsErrorDashboard::Services::CaptureWriteGuard do
       expect(runs).to eq([ :ran ])
     end
 
-    it "lets 100 blocks wait on one transaction and drops the rest without raising (REQ-52)" do
+    it "lets 100 blocks wait on one transaction and drops the rest without raising (hardening-1-0-rc2/REQ-52)" do
       runs = 0
       expect {
         ActiveRecord::Base.transaction do
@@ -80,7 +80,7 @@ RSpec.describe RailsErrorDashboard::Services::CaptureWriteGuard do
         .with("Services::CaptureWriteGuard.hold", "100 captures already waiting").twice
     end
 
-    it "gives the next transaction its own 100 (REQ-52)" do
+    it "gives the next transaction its own 100 (hardening-1-0-rc2/REQ-52)" do
       runs = 0
       2.times do
         ActiveRecord::Base.transaction { 100.times { guard.defer { runs += 1 } } }
@@ -100,7 +100,7 @@ RSpec.describe RailsErrorDashboard::Services::CaptureWriteGuard do
       end
     end
 
-    it "stops counting blocks Rails never ran once their transaction has ended, with the garbage collector off (REQ-52, hardening-1-0-rc2/REQ-76)" do
+    it "stops counting blocks Rails never ran once their transaction has ended, with the garbage collector off (hardening-1-0-rc2/REQ-52, hardening-1-0-rc2/REQ-76)" do
       GC.disable
       expect { lose_waiting_blocks(100) }.to raise_error(RuntimeError, "the host's callback failed")
 
@@ -114,7 +114,7 @@ RSpec.describe RailsErrorDashboard::Services::CaptureWriteGuard do
 
     # A savepoint that commits hands its callbacks to the transaction around
     # it: the savepoint has closed, but its blocks still wait.
-    it "keeps counting blocks a committed savepoint handed to the transaction around it (REQ-52, hardening-1-0-rc2/REQ-76)" do
+    it "keeps counting blocks a committed savepoint handed to the transaction around it (hardening-1-0-rc2/REQ-52, hardening-1-0-rc2/REQ-76)" do
       runs = 0
       ActiveRecord::Base.transaction do
         ActiveRecord::Base.transaction(requires_new: true) { 100.times { guard.defer { runs += 1 } } }
@@ -124,7 +124,7 @@ RSpec.describe RailsErrorDashboard::Services::CaptureWriteGuard do
       expect(runs).to eq(100)
     end
 
-    it "stops counting blocks a raising after_rollback callback left behind once the rollback ends (REQ-52, hardening-1-0-rc2/REQ-76)" do
+    it "stops counting blocks a raising after_rollback callback left behind once the rollback ends (hardening-1-0-rc2/REQ-52, hardening-1-0-rc2/REQ-76)" do
       GC.disable
       lost = lambda do
         ActiveRecord::Base.transaction do
@@ -203,7 +203,7 @@ RSpec.describe RailsErrorDashboard::Services::CaptureWriteGuard do
     end
   end
 
-  describe ".allow_writes (REQ-18)" do
+  describe ".allow_writes (hardening-1-0-rc2/REQ-18)" do
     it "runs the block in the writing role with writes allowed, inside while_preventing_writes" do
       seen = ActiveRecord::Base.while_preventing_writes do
         guard.allow_writes { [ ActiveRecord::Base.current_role, ActiveRecord::Base.current_preventing_writes ] }
@@ -226,7 +226,7 @@ RSpec.describe RailsErrorDashboard::Services::CaptureWriteGuard do
     end
   end
 
-  describe ".lease (REQ-20)", :non_transactional do
+  describe ".lease (hardening-1-0-rc2/REQ-20)", :non_transactional do
     self.use_transactional_tests = false
 
     let(:pool) { ActiveRecord::Base.connection_pool }

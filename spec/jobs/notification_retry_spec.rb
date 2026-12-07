@@ -119,7 +119,7 @@ RSpec.describe "Notification channel jobs retry transient failures", type: :job 
         "HTTP 429" => ->(stub) { stub.to_return(status: 429, body: "slow down") },
         "HTTP 503" => ->(stub) { stub.to_return(status: 503, body: "unavailable") }
       }.each do |failure, respond|
-        it "schedules a retry on #{failure} (REQ-29)" do
+        it "schedules a retry on #{failure} (hardening-1-0-rc2/REQ-29)" do
           respond.call(stub_request(:post, url))
 
           job.perform_now
@@ -129,7 +129,7 @@ RSpec.describe "Notification channel jobs retry transient failures", type: :job 
         end
       end
 
-      it "schedules a retry for a job enqueued by rc.1, with no claim time (REQ-29)" do
+      it "schedules a retry for a job enqueued by rc.1, with no claim time (hardening-1-0-rc2/REQ-29)" do
         stub_request(:post, url).to_return(status: 503)
         legacy = job_class.new(error_log.id, "en")
 
@@ -138,7 +138,7 @@ RSpec.describe "Notification channel jobs retry transient failures", type: :job 
         expect_retry_scheduled(legacy)
       end
 
-      it "logs an HTTP 400 and finishes without a retry (REQ-30)" do
+      it "logs an HTTP 400 and finishes without a retry (hardening-1-0-rc2/REQ-30)" do
         stub_request(:post, url).to_return(status: 400, body: "bad request")
 
         job.perform_now
@@ -148,7 +148,7 @@ RSpec.describe "Notification channel jobs retry transient failures", type: :job 
         expect(cooldown_column).to eq(stored_claim)
       end
 
-      it "logs an unexpected error and finishes without a retry (REQ-30)" do
+      it "logs an unexpected error and finishes without a retry (hardening-1-0-rc2/REQ-30)" do
         stub_request(:post, url).to_return(status: 200)
         allow(RailsErrorDashboard::Services.const_get(channel[:builder]))
           .to receive(:call).and_raise(RuntimeError, "builder broke")
@@ -159,7 +159,7 @@ RSpec.describe "Notification channel jobs retry transient failures", type: :job 
         expect(log.string).to match(channel[:label]).and match(/builder broke/)
       end
 
-      context "when the third attempt fails too (REQ-31)" do
+      context "when the third attempt fails too (hardening-1-0-rc2/REQ-31)" do
         before { stub_request(:post, url).to_return(status: 503) }
 
         it "releases the claim it was given" do
@@ -208,7 +208,7 @@ RSpec.describe "Notification channel jobs retry transient failures", type: :job 
 
     before { RailsErrorDashboard.configuration.webhook_urls = urls }
 
-    it "posts every URL before a 503 retries the job (REQ-29)" do
+    it "posts every URL before a 503 retries the job (hardening-1-0-rc2/REQ-29)" do
       stub_request(:post, urls.first).to_return(status: 503)
       stub_request(:post, urls.last).to_return(status: 200)
 
@@ -239,7 +239,7 @@ RSpec.describe "Notification channel jobs retry transient failures", type: :job 
       "a refused connection" => -> { Errno::ECONNREFUSED.new },
       "an SMTP 4xx" => -> { Net::SMTPServerBusy.new(Net::SMTP::Response.parse("421 4.7.0 try again later")) }
     }.each do |failure, error|
-      it "schedules a retry on #{failure} (REQ-29)" do
+      it "schedules a retry on #{failure} (hardening-1-0-rc2/REQ-29)" do
         allow(delivery).to receive(:deliver_now).and_raise(error.call)
 
         job.perform_now
@@ -248,7 +248,7 @@ RSpec.describe "Notification channel jobs retry transient failures", type: :job 
       end
     end
 
-    it "logs an SMTP 5xx and finishes without a retry (REQ-30)" do
+    it "logs an SMTP 5xx and finishes without a retry (hardening-1-0-rc2/REQ-30)" do
       allow(delivery).to receive(:deliver_now)
         .and_raise(smtp_error(Net::SMTPFatalError, "550 5.1.1 no such user"))
 
@@ -258,7 +258,7 @@ RSpec.describe "Notification channel jobs retry transient failures", type: :job 
       expect(log.string).to match(/email/).and match(/550/)
     end
 
-    it "logs an unexpected error and finishes without a retry (REQ-30)" do
+    it "logs an unexpected error and finishes without a retry (hardening-1-0-rc2/REQ-30)" do
       allow(delivery).to receive(:deliver_now).and_raise(RuntimeError, "template broke")
 
       job.perform_now
@@ -267,7 +267,7 @@ RSpec.describe "Notification channel jobs retry transient failures", type: :job 
       expect(log.string).to match(/email/).and match(/template broke/)
     end
 
-    it "releases the claim when the third attempt fails too (REQ-31)" do
+    it "releases the claim when the third attempt fails too (hardening-1-0-rc2/REQ-31)" do
       allow(delivery).to receive(:deliver_now).and_raise(Errno::ECONNREFUSED)
 
       run_after_two_failed_attempts(job)
@@ -277,7 +277,7 @@ RSpec.describe "Notification channel jobs retry transient failures", type: :job 
     end
   end
 
-  describe "which errors are transient (REQ-29, REQ-30)" do
+  describe "which errors are transient (hardening-1-0-rc2/REQ-29, hardening-1-0-rc2/REQ-30)" do
     let(:klass) { RailsErrorDashboard::SlackErrorNotificationJob }
 
     {
@@ -316,7 +316,7 @@ RSpec.describe "Notification channel jobs retry transient failures", type: :job 
   # the capture path stops it, and under :inline the job runs inside
   # perform_later, on the thread that captured the error. Stubbed on the
   # adapter, not swapped: swapping adapters leaks between specs.
-  describe "a queue adapter that cannot schedule a retry (REQ-29, REQ-31)" do
+  describe "a queue adapter that cannot schedule a retry (hardening-1-0-rc2/REQ-29, hardening-1-0-rc2/REQ-31)" do
     let(:job_class) { RailsErrorDashboard::WebhookErrorNotificationJob }
     let(:job) { job_class.new(error_log.id, "en", claimed_at) }
 
@@ -336,7 +336,7 @@ RSpec.describe "Notification channel jobs retry transient failures", type: :job 
   end
 
   describe "releasing the claim" do
-    it "never raises when the release cannot be written (REQ-31)" do
+    it "never raises when the release cannot be written (hardening-1-0-rc2/REQ-31)" do
       allow(RailsErrorDashboard::ErrorLog).to receive(:where).and_raise(ActiveRecord::ConnectionNotEstablished)
 
       expect(RailsErrorDashboard::Services::NotificationThrottler.release!(error_log.id, claimed_at)).to be(false)
@@ -356,7 +356,7 @@ RSpec.describe "Notification channel jobs retry transient failures", type: :job 
     end
   end
 
-  describe "the claim time reaching the jobs (REQ-31)" do
+  describe "the claim time reaching the jobs (hardening-1-0-rc2/REQ-31)" do
     before do
       config = RailsErrorDashboard.configuration
       http_channels.each_value { |channel| channel[:setup].call(config, channel[:url]) }

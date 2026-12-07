@@ -57,7 +57,7 @@ RSpec.describe "async capture after the response" do
     Thread.current[:rails_error_dashboard_request_env] = nil
   end
 
-  describe "while the request's env has rack.response_finished (REQ-5)" do
+  describe "while the request's env has rack.response_finished (release-1-0-rc1/REQ-5)" do
     it "enqueues nothing before the response, then one job once the callbacks run" do
       env = rack_env
 
@@ -108,7 +108,7 @@ RSpec.describe "async capture after the response" do
     end
   end
 
-  describe "where there is no hook to defer to (REQ-6)" do
+  describe "where there is no hook to defer to (release-1-0-rc1/REQ-6)" do
     it "enqueues at once outside a request" do
       RailsErrorDashboard::Commands::LogError.call(boom, {})
 
@@ -148,7 +148,7 @@ RSpec.describe "async capture after the response" do
     end
   end
 
-  describe "when the deferred enqueue fails (REQ-7)" do
+  describe "when the deferred enqueue fails (release-1-0-rc1/REQ-7)" do
     it "logs the error synchronously from the callback when the enqueue raises" do
       allow(job_class).to receive(:perform_later).and_raise(ActiveJob::EnqueueError, "queue store down")
       env = rack_env
