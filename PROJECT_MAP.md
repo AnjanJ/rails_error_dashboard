@@ -20,7 +20,7 @@ see `docs/VERSIONING.md` and `docs/PUBLIC_API.md` for what 1.0 promises.
 - **Cache/queue:** host's ActiveJob backend (Sidekiq / Solid Queue / inline); Rails cache for analytics
 - **Runtime deps (gemspec):** `rails >= 7.2`, `pagy ~> 43.0`, `groupdate ~> 6.0`, `concurrent-ruby ~> 1.3` (storm-protection primitives). Optional, degrade gracefully: `browser`, `chartkick`, `httparty`, `turbo-rails`
 - **No asset pipeline** — all CSS/JS inline in the layout; external libs (Bootstrap JS, Chart.js, Highlight.js) via CDN only
-- **Test:** RSpec (465 `*_spec.rb` files under `spec/`; CLAUDE.md's 5,966-example count is from 0.16.1 and is stale) + chaos integration tests. Run `bundle exec rspec` or `bin/pre-release-test all`; `bin/with-ruby` runs a command under the Ruby in `.ruby-version` (the git hooks use it). CI's matrix is Ruby 3.3–4.0 × Rails 7.2–8.1, with PostgreSQL, MySQL and MariaDB jobs (`.github/workflows/test.yml`). Specs need the gitignored `spec/dummy/db/test.sqlite3` to exist.
+- **Test:** RSpec (465 `*_spec.rb` files under `spec/`; CLAUDE.md's 5,966-example count is from 0.16.1 and is stale) + chaos integration tests. Run `bundle exec rspec` or `bin/pre-release-test all`; `bin/with-ruby` runs a command under the Ruby in `.ruby-version` (the git hooks use it). CI's matrix is Ruby 3.3–4.0 × Rails 7.2–8.1, with PostgreSQL, MySQL and MariaDB jobs (`.github/workflows/test.yml`).
 
 ## Frontend interaction model
 - **Model:** server-rendered ERB, engine-served; progressive enhancement with inline JS. No SPA, no Stimulus/importmap.
@@ -129,7 +129,7 @@ Tables are namespaced `rails_error_dashboard_*`. Base class `ErrorLogsRecord` en
 - **Docs have two copies** — `_getting_started/`, `_guides/`, `_features/` and `_reference/` mirror `docs/` with site links; edit both. `spec/docs/jekyll_copies_spec.rb` fails when a copy lacks a line of its page.
 - **Private I18n backend** — never write fixture locales into `config/locales/`; they break unrelated model specs. Dashboard strings go through `red_t`.
 - **Optional deps degrade silently** — code must work without `browser`/`chartkick`/`httparty`/`turbo-rails`; test both ways.
-- **Spec hazards** — global config leaks between specs (reset in `after`), never run two rspec processes at once on the shared SQLite test DB, and keep `spec/dummy/db/test.sqlite3` in place.
+- **Spec hazards** — global config leaks between specs (reset in `after`), never run two rspec processes at once on the shared SQLite test DB.
 - **Pre-commit runs chaos tests** — Lefthook stage 2 runs `bin/pre-release-test all`. Skip with `LEFTHOOK_EXCLUDE=chaos-tests`.
 - **Solid Queue** — RED never writes Solid Queue's files (decision 0001); `services/solid_queue_config_check.rb` only advises.
 - **Log wording is private** (decision 0011) and every RED log line starts with `[RailsErrorDashboard]`; failure lines must carry no message, params, URL or backtrace (`capture_failure_log.rb`).

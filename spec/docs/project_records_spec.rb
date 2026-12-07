@@ -21,8 +21,13 @@ RSpec.describe "The repository's own records" do
       .map { |path| path.sub(/:\d+\z/, "").delete_suffix("/") }
       .select { |path| tops.include?(path.split("/").first) && path.include?("/") && !path.match?(/[*<>{}]/) }
 
+    # Tracked files only: a git-ignored file this machine happens to have
+    # isn't in a fresh checkout.
+    tracked = IO.popen([ "git", "-C", root.to_s, "ls-files", "-z" ], &:read).split("\0")
+    present = ->(path) { tracked.include?(path) || tracked.any? { |file| file.start_with?("#{path}/") } }
+
     expect(paths.size).to be > 20
-    expect(paths.reject { |path| root.join(path).exist? || ELSEWHERE.key?(path) }).to be_empty
+    expect(paths.reject { |path| present.call(path) || ELSEWHERE.key?(path) }).to be_empty
     expect(ELSEWHERE.keys.reject { |path| paths.include?(path) }).to be_empty
     expect(root.join("app/assets")).not_to exist
   end
