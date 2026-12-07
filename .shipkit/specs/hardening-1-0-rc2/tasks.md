@@ -31,7 +31,8 @@ Thirteen pull requests, in this order:
 12. T38 and T46-T49: group identity on MySQL, and what an existing duplicate does to the dashboard, a
     capture and the environment backfill. Added 2026-11-29 under the No Known Gaps rule; it goes before PR 8.
 13. T41-T45: known gaps. Added 2026-11-29 under the No Known Gaps rule; it goes after PR 8, before the rc.2 cut.
-    T51 joined them the same day, with the maintainer's yes, and T54 on 2026-11-30.
+    T51 joined them the same day, with the maintainer's yes, and T54 on 2026-11-30. T55 joined them on 2026-12-07,
+    under the No Known Gaps rule, when T51's full suite on MariaDB found it.
 
 Each pull request merges before the next branch starts from main. Rules for every task:
 - Code tasks write their test first, see it fail for the right reason, and cite
@@ -684,21 +685,23 @@ Each pull request merges before the next branch starts from main. Rules for ever
   - Done when: `rspec spec/services/error_hash_generator_v2_spec.rb` → 0 failures, and `bin/benchmark` passes
 
 ## Known gaps (PR 13, under the No Known Gaps rule, 2026-11-29)
-- [ ] **T41** One log prefix per line → REQ-74
+- [x] **T41** One log prefix per line → REQ-74
   - Files: lib/rails_error_dashboard/logger.rb, spec/lib/rails_error_dashboard/logger_spec.rb
     Plus every file whose calls pass the prefix again (at least 10, found by the test's scan).
   - Test: spec/lib/rails_error_dashboard/logger_spec.rb: a message that already starts with the prefix is
     logged with it once, and a scan of lib/ and app/ finds no call to RED's Logger that passes it.
   - After: T33, T34
   - Done when: `rspec spec/lib/rails_error_dashboard/logger_spec.rb` → 0 failures
-- [ ] **T42** Jekyll copies carry every section → REQ-75
+- [x] **T42** Jekyll copies carry every section → REQ-75
   - Files: _guides/notifications.md, spec/docs/jekyll_copies_spec.rb
     Plus any other copy the test finds short.
+    Done 2026-12-07: nine copies, and three guides' "main README" links. The test compares every line, headings
+    included, link targets aside: a heading check alone was shown redundant by a break.
   - Test: spec/docs/jekyll_copies_spec.rb: every heading of each docs/ page that has a Jekyll copy appears in
     that copy; it fails on `_guides/notifications.md` today.
   - After: none
   - Done when: `rspec spec/docs` → 0 failures
-- [ ] **T43** The REQ-52 test needs no garbage collector timing → REQ-76
+- [x] **T43** The REQ-52 test needs no garbage collector timing → REQ-76
   - Files: spec/services/capture_write_guard_spec.rb
     Plus lib/rails_error_dashboard/services/capture_write_guard.rb, docs/guides/CONFIGURATION.md and its copy.
     Amended 2026-12-07, with the maintainer's yes: only GC stopped a lost capture counting, so the spec alone
@@ -707,14 +710,17 @@ Each pull request merges before the next branch starts from main. Rules for ever
     `GC.start`, and a break that keeps counting them fails it.
   - After: T30, T33
   - Done when: `rspec spec/services/capture_write_guard_spec.rb` → 0 failures, 20 runs in a row
-- [ ] **T44** The sync-app phase E chaos failure → REQ-77
+- [x] **T44** The sync-app phase E chaos failure → REQ-77
   - Files: test/pre_release/chaos/phase_e_error_capture.rb
     Plus whatever the reproduction shows is at fault.
   - Test: the failure reproduced first (a loop of `bin/pre-release-test full_sync`), then gone over the same
     number of runs.
+    Amended 2026-12-07, with the maintainer's yes: 30 loop runs passed. The mechanism was reproduced
+    deterministically instead (16 random hex digits read as a card number and stored "[FILTERED]"), and the test
+    is `spec/integration/chaos_probes_spec.rb`, a scan; eleven probes in phases A, E, G and I changed.
   - After: T31
   - Done when: `bin/pre-release-test full_sync` passes 10 runs in a row
-- [ ] **T45** No known defects left in code, specs and docs → REQ-78
+- [x] **T45** No known defects left in code, specs and docs → REQ-78
   - Files: app/jobs/rails_error_dashboard/create_issue_job.rb, spec/jobs/create_issue_job_spec.rb, spec/spec_helper.rb, spec/integration/host_conditions_spec.rb, PROJECT_MAP.md, ROADMAP.md, .shipkit/specs/_shipped/release-1-0-rc1/spec.md
     Plus spec/spec_helper_spec.rb, .shipkit/specs/_shipped/deploy-shape-benchmark/spec.md and the files that
     name the two specs' folders (benchmark/load/, bin/benchmark-load, two workflows). Amended 2026-12-07, with
@@ -724,15 +730,17 @@ Each pull request merges before the next branch starts from main. Rules for ever
     and ROADMAP match the repository at the commit.
   - After: T16, T30
   - Done when: `bundle exec rspec` → 0 failures and no SimpleCov deprecation in its output
-- [ ] **T51** Name the MySQL and MariaDB versions RED supports, and prove `20261129000001` on the oldest → REQ-83
+- [x] **T51** Name the MySQL and MariaDB versions RED supports, and prove `20261129000001` on the oldest → REQ-83
   - Files: README.md, docs/QUICKSTART.md, _getting_started/quickstart.md, .github/workflows/test.yml
     Added 2026-11-29, with the maintainer's yes, under the No Known Gaps rule. The maintainer picks the
     versions first; the MariaDB CI job needs its own yes.
+    Done 2026-12-07: MySQL 8.0 and MariaDB 10.11 (the maintainer's pick), CI rows `mariadb` and `mysql-8.0` (each
+    with its own yes), MariaDB's time-zone command in every doc, and `spec/ci/workflows_spec.rb`.
   - Test: `spec/migrations` and `spec/db/migrations` on the oldest supported MySQL and the oldest supported
     MariaDB, in Docker, then on CI's MariaDB job. The docs part is prose.
   - After: T31, T38
   - Done when: `rspec spec/migrations spec/db/migrations` → 0 failures on both oldest versions; the docs name them
-- [ ] **T54** A crash's backtrace is stored relative to the crashing app's root → REQ-86
+- [x] **T54** A crash's backtrace is stored relative to the crashing app's root → REQ-86
   - Files: lib/rails_error_dashboard/services/crash_capture.rb, spec/services/crash_capture_spec.rb
     Added 2026-11-30, in PR 8's T52, with the maintainer's yes, under the No Known Gaps rule (design.md, the
     REQ-86 decision).
@@ -742,9 +750,11 @@ Each pull request merges before the next branch starts from main. Rules for ever
     at-exit hook still writes its file when `Rails.root` raises.
   - After: T52
     A code dependency only: T54 uses T50's `shorten_gem_path(line, root)` and hashes with T52's frames.
+    Done 2026-12-07, adding `BacktraceProcessor.truncate`'s `root:` keyword and a line in docs/FEATURES.md and
+    its copy.
   - Done when: `rspec spec/services/crash_capture_spec.rb spec/services/crash_capture_boot_spec.rb` → 0 failures
 
-- [ ] **T55** The user count is bounded on MariaDB too → REQ-87
+- [x] **T55** The user count is bounded on MariaDB too → REQ-87
   - Files: lib/rails_error_dashboard/helpers/user_model_detector.rb, spec/helpers/user_model_detector_spec.rb
     Added 2026-12-07 under the No Known Gaps rule: T51's full suite on MariaDB 10.11.20 found it.
   - Test: spec/helpers/user_model_detector_spec.rb: on MariaDB, a count too slow for the limit gives nil well
