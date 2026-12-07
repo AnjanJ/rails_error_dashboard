@@ -191,7 +191,7 @@ On by default. See [Storm Protection](#storm-protection) below.
 | `filter_sensitive_data` | Boolean | `true` | Replace sensitive values with `[FILTERED]` before storage |
 | `sensitive_data_patterns` | Array | `[]` | Extra patterns to filter, on top of Rails' `filter_parameters`. Regexps or strings |
 
-The Sensitive Data Filtering section of the features guide says what the filter covers, including what its best-effort redaction of free text such as the error message catches, and that it fails closed.
+The features guide's [Sensitive Data Filtering](/rails_error_dashboard/docs/features/#sensitive-data-filtering) section says what the filter covers, including what its best-effort redaction of free text such as the error message catches, and that it fails closed.
 
 ### Performance Optimization
 
@@ -669,7 +669,6 @@ end
 ```
 
 On an existing install, change the type of `user_id` on `rails_error_dashboard_error_logs` and `rails_error_dashboard_error_occurrences` with a migration of your own. Until then, a user ID that is not an integer is stored as `nil` rather than as a wrong number, and so is an integer too large for the column (see [Widen `user_id` to bigint](/rails_error_dashboard/docs/upgrading/#widen-user_id-to-bigint)).
-
 
 ---
 

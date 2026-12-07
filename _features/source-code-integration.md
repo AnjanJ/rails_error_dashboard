@@ -369,7 +369,6 @@ the working tree on the server, not the commit that raised the error.
   [Step 3](#step-3-repository-links)).
 - `:current_branch` with no `git_sha`, none of those variables and no `.git` falls back to `main`.
 
-
 ### Error pages are slow
 
 Each app line in a backtrace costs a file read, and a `git blame` with blame on, the first time an

@@ -137,7 +137,7 @@ Or schedule with cron/whenever. See [Database Optimization](/rails_error_dashboa
 </details>
 
 <details>
-<summary><strong>Can I get Slack/Discord notifications?</strong></summary>
+<summary><strong>Can I get Slack/Discord/Telegram notifications?</strong></summary>
 
 Yes! Enable during installation or configure manually:
 
