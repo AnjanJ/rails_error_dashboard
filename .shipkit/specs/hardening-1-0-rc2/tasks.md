@@ -720,7 +720,7 @@ Each pull request merges before the next branch starts from main. Rules for ever
     is `spec/integration/chaos_probes_spec.rb`, a scan; eleven probes in phases A, E, G and I changed.
   - After: T31
   - Done when: `bin/pre-release-test full_sync` passes 10 runs in a row
-- [x] **T45** No known defects left in code, specs and docs → REQ-78
+- [x] **T45** No known defects left in code, specs and docs → REQ-78, REQ-88
   - Files: app/jobs/rails_error_dashboard/create_issue_job.rb, spec/jobs/create_issue_job_spec.rb, spec/spec_helper.rb, spec/integration/host_conditions_spec.rb, PROJECT_MAP.md, ROADMAP.md, .shipkit/specs/_shipped/release-1-0-rc1/spec.md
     Plus spec/spec_helper_spec.rb, .shipkit/specs/_shipped/deploy-shape-benchmark/spec.md and the files that
     name the two specs' folders (benchmark/load/, bin/benchmark-load, two workflows). Amended 2026-12-07, with
@@ -728,6 +728,8 @@ Each pull request merges before the next branch starts from main. Rules for ever
   - Test: spec/jobs/create_issue_job_spec.rb: a deleted error is still discarded once the dead rescue goes; the
     suite prints no SimpleCov deprecation; spec-check reads host_conditions_spec's citations; PROJECT_MAP.md
     and ROADMAP match the repository at the commit.
+    Amended 2026-12-07, with the maintainer's yes: the records are REQ-88, prose, read at 977b12ce;
+    spec/docs/project_records_spec.rb checks PROJECT_MAP's paths and the shipped specs' status.
   - After: T16, T30
   - Done when: `bundle exec rspec` → 0 failures and no SimpleCov deprecation in its output
 - [x] **T51** Name the MySQL and MariaDB versions RED supports, and prove `20261129000001` on the oldest → REQ-83
