@@ -180,8 +180,8 @@ RSpec.describe "GitHub Actions workflows" do
   describe "test.yml: the adapter rows" do
     let(:adapter_job) { jobs("test.yml").fetch("adapter-test") }
 
-    it "keeps the PostgreSQL and MySQL rows main's ruleset requires, and adds MariaDB (hardening-1-0-rc2/REQ-83)" do
-      expect(adapter_job.dig("strategy", "matrix", "adapter")).to eq(%w[postgresql mysql mariadb])
+    it "keeps the PostgreSQL and MySQL rows main's ruleset requires, and adds MySQL 8.0 and MariaDB (hardening-1-0-rc2/REQ-83)" do
+      expect(adapter_job.dig("strategy", "matrix", "adapter")).to eq(%w[postgresql mysql mysql-8.0 mariadb])
       expect(adapter_job.fetch("name")).to eq("${{ matrix.adapter }} / Ruby 3.4 / Rails 8.1")
     end
 
@@ -195,8 +195,18 @@ RSpec.describe "GitHub Actions workflows" do
       end
     end
 
+    it "runs MySQL 8.0's row on the oldest MySQL the README and the quickstart name (hardening-1-0-rc2/REQ-83)" do
+      version = adapter_job.dig("services", "mysql", "image")[/matrix\.adapter == 'mysql-[\d.]+' && 'mysql:(\d+\.\d+)'/, 1]
+
+      expect(version).not_to be_nil
+      %w[README.md docs/QUICKSTART.md _getting_started/quickstart.md].each do |page|
+        expect(File.read(File.join(repo_root, page))).to include("MySQL #{version} or later"), page
+      end
+    end
+
     it "starts each database's service only on its own row, so two never take port 3306 (hardening-1-0-rc2/REQ-83)" do
-      expect(adapter_job.dig("services", "mysql", "image")).to eq("${{ matrix.adapter == 'mysql' && 'mysql:8.4' || '' }}")
+      expect(adapter_job.dig("services", "mysql", "image"))
+        .to eq("${{ (matrix.adapter == 'mysql' && 'mysql:8.4') || (matrix.adapter == 'mysql-8.0' && 'mysql:8.0') || '' }}")
       expect(adapter_job.dig("services", "mariadb", "ports")).to eq(adapter_job.dig("services", "mysql", "ports"))
     end
   end

@@ -74,7 +74,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        adapter: [ postgresql, mysql, mariadb ]
+        adapter: [ postgresql, mysql, mysql-8.0, mariadb ]
 
     name: ${{ matrix.adapter }} / Ruby 3.4 / Rails 8.1
 
@@ -90,7 +90,8 @@ jobs:
           --health-cmd "pg_isready -U red" --health-interval 5s
           --health-timeout 5s --health-retries 10
       mysql:
-        image: ${{ matrix.adapter == 'mysql' && 'mysql:8.4' || '' }}
+        # mysql-8.0 runs the oldest MySQL RED supports (hardening-1-0-rc2/REQ-83).
+        image: ${{ (matrix.adapter == 'mysql' && 'mysql:8.4') || (matrix.adapter == 'mysql-8.0' && 'mysql:8.0') || '' }}
         env:
           MYSQL_ROOT_PASSWORD: red
           MYSQL_DATABASE: red_test
@@ -138,7 +139,7 @@ jobs:
     # are loaded. Same prerequisite as for a host app — see
     # docs/guides/DATABASE_OPTIONS.md.
     - name: Load MySQL time zone tables
-      if: matrix.adapter == 'mysql'
+      if: matrix.adapter == 'mysql' || matrix.adapter == 'mysql-8.0'
       run: |
         docker exec red-mysql sh -c "mysql_tzinfo_to_sql /usr/share/zoneinfo 2>/dev/null | mysql -uroot -pred mysql"
         mysql -h 127.0.0.1 -uroot -pred -e "SELECT CONVERT_TZ(NOW(), '+00:00', 'Etc/UTC') AS converted"
