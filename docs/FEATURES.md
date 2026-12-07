@@ -1045,7 +1045,7 @@ config.enable_crash_capture = true
 
 Registers an `at_exit` hook that fires when the Ruby process exits. If the exit is caused by an unhandled exception (`$!` is set), the crash data is written to a JSON file on disk — because the database may be unavailable during process shutdown.
 
-On the next boot, the gem imports any crash files through the same find-or-increment path as every other capture, so a crash that repeats on every restart is one row with a count. Runtime crashes get `platform: "crash_capture"`; boot crashes get `platform: "boot_crash"`. Severity follows the error class like any other row (`Zeitwerk::NameError` is critical).
+On the next boot, the gem imports any crash files through the same find-or-increment path as every other capture, so a crash that repeats on every restart is one row with a count. The crash file records the app's root, and the import stores the backtrace relative to it, as every other capture stores its frames: a crash that repeats after a deploy to a new release directory stays in its group (from 1.0.0-rc.2). Runtime crashes get `platform: "crash_capture"`; boot crashes get `platform: "boot_crash"`. Severity follows the error class like any other row (`Zeitwerk::NameError` is critical).
 
 ### Boot Errors
 
