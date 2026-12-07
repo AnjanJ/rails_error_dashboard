@@ -1210,6 +1210,10 @@ plain line names the open error, and the answer is still 200.
   alerts are on. `current_counts_by_pair` takes both sources in one UNION ALL, so its 500-pair bound ranks a
   pair on its whole count (amended 2026-11-30, in T40: two lists limited apart could miss a busy pair).
   REQ-66's boot warning goes.
+- **REQ-87** (added 2026-12-07 under the No Known Gaps rule): on MariaDB, which the adapter's `mariadb?`
+  tells apart, the count runs as `SET STATEMENT max_statement_time=<seconds> FOR SELECT COUNT(*) ...`: the
+  limit holds for that one statement, and a count past it raises, which `query_user_count` already turns into
+  nil. MySQL keeps its `MAX_EXECUTION_TIME` hint.
 - **REQ-83** (added 2026-11-29, with the maintainer's yes): the maintainer picks the versions in T51, the
   docs name them, and `spec/migrations` and `spec/db/migrations` run on the oldest MySQL and MariaDB in
   Docker. A MariaDB job in CI needs its own yes.

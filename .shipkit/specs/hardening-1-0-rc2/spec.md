@@ -412,6 +412,13 @@ was last seen less than `retention_days` ago (`RetentionCleanupJob.expired_scope
   crash's `config/` and `lib/` frames with `/srv/shop/releases/<timestamp>/` in them and each Capistrano
   deploy opened a new group for one crash (`tasks/scratch/pr8/t52/probe_release_dirs.log`). A crash file
   written before carries no root and is imported as before.
+- **REQ-87.** While the host's database is MariaDB, when RED counts the host app's users for user impact, a
+  count too slow for the limit shall be ended by the database itself, as on MySQL.
+
+  Added 2026-12-07 under the No Known Gaps rule (CLAUDE.md), found by T51's full suite on MariaDB 10.11.20; the
+  maintainer is told in PR 13. RED bounds the count on MySQL with the `MAX_EXECUTION_TIME` optimizer hint
+  (host-safety-0-18/REQ-8), which MariaDB ignores: the count ran to its end
+  (`spec/helpers/user_model_detector_spec.rb`, got 1 where nil was due).
 
 ## Spikes (they decide requirements; no product code)
 - **S1, host conditions.** Which mechanism stores a capture through a host rollback, through prevented

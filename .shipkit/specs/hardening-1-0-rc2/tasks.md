@@ -738,6 +738,15 @@ Each pull request merges before the next branch starts from main. Rules for ever
     A code dependency only: T54 uses T50's `shorten_gem_path(line, root)` and hashes with T52's frames.
   - Done when: `rspec spec/services/crash_capture_spec.rb spec/services/crash_capture_boot_spec.rb` → 0 failures
 
+- [ ] **T55** The user count is bounded on MariaDB too → REQ-87
+  - Files: lib/rails_error_dashboard/helpers/user_model_detector.rb, spec/helpers/user_model_detector_spec.rb
+    Added 2026-12-07 under the No Known Gaps rule: T51's full suite on MariaDB 10.11.20 found it.
+  - Test: spec/helpers/user_model_detector_spec.rb: on MariaDB, a count too slow for the limit gives nil well
+    before it would finish and the connection still works, and the statement is `SET STATEMENT
+    max_statement_time=5.0 FOR SELECT COUNT(*) ...`; MySQL keeps its hint.
+  - After: none
+  - Done when: `rspec spec/helpers/user_model_detector_spec.rb` → 0 failures on MariaDB 10.11 and MySQL 8.0
+
 ## After the gate
 Release steps, not tasks: each needs the maintainer's yes.
 
