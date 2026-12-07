@@ -91,21 +91,79 @@ RSpec.describe RailsErrorDashboard::Services::CaptureWriteGuard do
 
     # A host after_commit callback that raises stops Rails running the rest, so
     # the blocks waiting behind it never run. They must not go on counting
-    # against the limit for every later transaction on this thread.
-    it "stops counting blocks Rails never ran once they are collected (REQ-52)" do
-      lost = lambda do
-        ActiveRecord::Base.transaction do
-          ActiveRecord::Base.current_transaction.after_commit { raise "the host's callback failed" }
-          100.times { guard.defer { nil } }
-        end
+    # against the limit for every later transaction on this thread, and that
+    # can't wait for the garbage collector (hardening-1-0-rc2, REQ-76).
+    def lose_waiting_blocks(count)
+      ActiveRecord::Base.transaction do
+        ActiveRecord::Base.current_transaction.after_commit { raise "the host's callback failed" }
+        count.times { guard.defer { nil } }
       end
-      expect(&lost).to raise_error(RuntimeError, "the host's callback failed")
-      3.times { GC.start(full_mark: true, immediate_sweep: true) }
+    end
+
+    it "stops counting blocks Rails never ran once their transaction has ended, with the garbage collector off (REQ-52, hardening-1-0-rc2/REQ-76)" do
+      GC.disable
+      expect { lose_waiting_blocks(100) }.to raise_error(RuntimeError, "the host's callback failed")
 
       runs = 0
       ActiveRecord::Base.transaction { guard.defer { runs += 1 } }
 
       expect(runs).to eq(1)
+    ensure
+      GC.enable
+    end
+
+    # A savepoint that commits hands its callbacks to the transaction around
+    # it: the savepoint has closed, but its blocks still wait.
+    it "keeps counting blocks a committed savepoint handed to the transaction around it (REQ-52, hardening-1-0-rc2/REQ-76)" do
+      runs = 0
+      ActiveRecord::Base.transaction do
+        ActiveRecord::Base.transaction(requires_new: true) { 100.times { guard.defer { runs += 1 } } }
+        guard.defer { runs += 1 }
+      end
+
+      expect(runs).to eq(100)
+    end
+
+    it "stops counting blocks a raising after_rollback callback left behind once the rollback ends (REQ-52, hardening-1-0-rc2/REQ-76)" do
+      GC.disable
+      lost = lambda do
+        ActiveRecord::Base.transaction do
+          ActiveRecord::Base.current_transaction.after_rollback { raise "the host's rollback callback failed" }
+          100.times { guard.defer { nil } }
+          raise ActiveRecord::Rollback
+        end
+      end
+      expect(&lost).to raise_error(RuntimeError, "the host's rollback callback failed")
+
+      runs = 0
+      ActiveRecord::Base.transaction { guard.defer { runs += 1 } }
+
+      expect(runs).to eq(1)
+    ensure
+      GC.enable
+    end
+
+    # The check runs at the end of every host transaction once a capture has
+    # waited, so with nothing waiting it reads one value and stops: here a
+    # savepoint ends inside a transaction that stays open.
+    it "checks nothing else at the end of a host transaction when no capture waits (hardening-1-0-rc2/REQ-76)" do
+      ActiveRecord::Base.transaction { guard.defer { nil } }
+
+      ActiveRecord::Base.transaction do
+        guard.waiting
+        allow(guard).to receive(:transaction_open?).and_call_original
+        ActiveRecord::Base.transaction(requires_new: true) { nil }
+
+        expect(guard).not_to have_received(:transaction_open?)
+      end
+    end
+
+    it "lets the host's own error through when the end of its transaction can't be checked (hardening-1-0-rc2/REQ-76)" do
+      ActiveRecord::Base.transaction { guard.defer { nil } }
+      allow(guard).to receive(:transaction_open?).and_raise(NotImplementedError, "can't tell")
+
+      expect { lose_waiting_blocks(1) }.to raise_error(RuntimeError, "the host's callback failed")
+      expect { ActiveRecord::Base.transaction { nil } }.not_to raise_error
     end
 
     it "never raises into the host's commit, whatever the block raises" do

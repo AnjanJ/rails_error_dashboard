@@ -700,6 +700,9 @@ Each pull request merges before the next branch starts from main. Rules for ever
   - Done when: `rspec spec/docs` → 0 failures
 - [ ] **T43** The REQ-52 test needs no garbage collector timing → REQ-76
   - Files: spec/services/capture_write_guard_spec.rb
+    Plus lib/rails_error_dashboard/services/capture_write_guard.rb, docs/guides/CONFIGURATION.md and its copy.
+    Amended 2026-12-07, with the maintainer's yes: only GC stopped a lost capture counting, so the spec alone
+    couldn't drop `GC.start` (design.md, the weak-map bullet's amendment).
   - Test: the same file: the example proves the blocks Rails never ran stop being counted without calling
     `GC.start`, and a break that keeps counting them fails it.
   - After: T30, T33

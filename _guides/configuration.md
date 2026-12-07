@@ -817,7 +817,10 @@ with the database when it reported the error:
   rollback no longer takes the capture with it. The capture keeps the time it was reported, and the
   breadcrumbs and system health of that moment. It is written late if the transaction runs long, and
   lost if the process dies before the transaction ends, as it was before. At most 100 captures wait
-  on one transaction; further ones are dropped.
+  on one transaction; further ones are dropped. A capture that never runs, because one of your
+  `after_commit` or `after_rollback` callbacks raised before RED's, stops counting once that
+  transaction ends: from the first capture that waits, RED prepends a hook to Rails' transaction
+  manager that checks, as each of your transactions ends, whether any is still open.
 - **Prevented writes and reading roles.** A capture inside `while_preventing_writes`, or in a
   reading role with `prevent_writes` (as Rails' automatic role switching sets), is written through
   the writing role. With a read replica that means the primary database: if your writing database

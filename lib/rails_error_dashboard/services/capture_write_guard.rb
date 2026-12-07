@@ -47,6 +47,24 @@ module RailsErrorDashboard
         end
       end
 
+      # Tells the guard when one of the host's transactions has ended, committed
+      # or rolled back, whatever its callbacks raised (REQ-52, REQ-76). It is
+      # prepended to Rails' transaction manager the first time a capture waits,
+      # so with isolate_capture_writes off it never is.
+      module TransactionEnd
+        def commit_transaction(...)
+          super
+        ensure
+          CaptureWriteGuard.transaction_ended
+        end
+
+        def rollback_transaction(...)
+          super
+        ensure
+          CaptureWriteGuard.transaction_ended
+        end
+      end
+
       # One capture waiting for the host's transactions to end.
       class Waiter
         def initialize(block)
@@ -158,12 +176,29 @@ module RailsErrorDashboard
           nil
         end
 
-        # Captures waiting on this thread. Keys are weak: a waiter whose
-        # transaction never ran its callbacks (a host after_commit callback
-        # raised first) is collected and stops counting, where a counter would
-        # stay full and drop every later capture on the thread.
+        # Captures waiting on this thread. A waiter whose transaction never ran
+        # its callbacks (a host after_commit callback raised first) is lost;
+        # transaction_ended forgets it, where a counter would stay full and
+        # drop every later capture on the thread. Keys are weak, so a lost
+        # waiter is collected even if the forgetting never happens.
         def waiting
           ActiveSupport::IsolatedExecutionState[WAITING_KEY] ||= ObjectSpace::WeakMap.new
+        end
+
+        # One of the host's transactions has ended. With none left open on the
+        # thread for a capture to wait on, every waiter has run or is lost:
+        # forget them (REQ-76). A savepoint that committed hands its waiters to
+        # the transaction around it, which is still open, so they still count.
+        # Runs in an ensure around Rails' commit and rollback: nothing escapes.
+        def transaction_ended
+          state = ActiveSupport::IsolatedExecutionState
+          waiting = state[WAITING_KEY]
+          return if waiting.nil? || waiting.size.zero?
+          return if transaction_open?
+
+          state[WAITING_KEY] = nil
+        rescue StandardError, ScriptError
+          nil
         end
 
         # Runs a capture that waited as ErrorReporter runs one: with RED's
@@ -199,6 +234,7 @@ module RailsErrorDashboard
             return
           end
 
+          install_transaction_end
           state[DROPPING_KEY] = nil
           waiter = Waiter.new(block)
           pending[waiter] = true
@@ -229,6 +265,17 @@ module RailsErrorDashboard
 
           ActiveRecord::ConnectionAdapters::ConnectionPool.prepend(CheckoutBudget)
           @checkout_budget_installed = true
+        end
+
+        # A Rails without these methods keeps the weak keys alone.
+        def install_transaction_end
+          return if @transaction_end_installed
+
+          manager = ActiveRecord::ConnectionAdapters::TransactionManager
+          if manager.method_defined?(:commit_transaction) && manager.method_defined?(:rollback_transaction)
+            manager.prepend(TransactionEnd)
+          end
+          @transaction_end_installed = true
         end
       end
     end
