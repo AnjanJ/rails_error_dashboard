@@ -281,7 +281,7 @@ RSpec.describe RailsErrorDashboard::Services::CaptureWriteGuard do
       expect(pool.active_connection?).to be_falsey
     end
 
-    it "gives up without raising, and without running the block, when the owner's pool has run dry" do
+    it "gives up without raising, and without running the block, when the owner's pool has run dry (hardening-1-0-rc2/REQ-89)" do
       ran = false
       result = nil
 
@@ -294,7 +294,7 @@ RSpec.describe RailsErrorDashboard::Services::CaptureWriteGuard do
       expect(ran).to be(false)
     end
 
-    it "bounds any checkout the block makes to capture_connection_timeout" do
+    it "bounds any checkout the block makes to capture_connection_timeout (hardening-1-0-rc2/REQ-89)" do
       RailsErrorDashboard.configuration.capture_connection_timeout = 0.2
       took = nil
 
@@ -308,7 +308,7 @@ RSpec.describe RailsErrorDashboard::Services::CaptureWriteGuard do
       end
     end
 
-    it "never waits longer than the pool's own checkout_timeout" do
+    it "never waits longer than the pool's own checkout_timeout (hardening-1-0-rc2/REQ-89)" do
       RailsErrorDashboard.configuration.capture_connection_timeout = 0.4
       pool.checkout_timeout = 0.1
       took = nil
@@ -321,7 +321,7 @@ RSpec.describe RailsErrorDashboard::Services::CaptureWriteGuard do
       end
     end
 
-    it "bounds at 0.1 s when capture_connection_timeout isn't a positive number" do
+    it "bounds at 0.1 s when capture_connection_timeout isn't a positive number (hardening-1-0-rc2/REQ-89)" do
       RailsErrorDashboard.configuration.capture_connection_timeout = nil
       took = nil
 
@@ -350,7 +350,7 @@ RSpec.describe RailsErrorDashboard::Services::CaptureWriteGuard do
       expect(took).to be >= 0.495
     end
 
-    it "puts back the bound of a lease around it" do
+    it "puts back the bound of a lease around it (hardening-1-0-rc2/REQ-89)" do
       RailsErrorDashboard.configuration.capture_connection_timeout = 0.2
       took = nil
 
