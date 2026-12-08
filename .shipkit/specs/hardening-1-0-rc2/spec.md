@@ -430,6 +430,35 @@ was last seen less than `retention_days` ago (`RetentionCleanupJob.expired_scope
   maintainer is told in PR 13. RED bounds the count on MySQL with the `MAX_EXECUTION_TIME` optimizer hint
   (host-safety-0-18/REQ-8), which MariaDB ignores: the count ran to its end
   (`spec/helpers/user_model_detector_spec.rb`, got 1 where nil was due).
+- **REQ-89.** The specs that prove REQ-20's bound shall check the timeout the lease hands to Rails' checkout,
+  and shall time the wait only against the longer wait the bound replaces, so that a thread woken late
+  doesn't fail them.
+
+  Added 2026-12-08, with the maintainer's yes, under the rule that a failing test stops everything. Main's
+  Tests run on `2503faf0` failed on its Ruby 3.4 / Rails 7.2 row: `host_conditions_spec.rb:562` took 0.2296 s
+  against a window of 0.095 to 0.15 s (seed 2016). In CI's order, locally, it took 0.108 s. On the efficiency
+  cores (`taskpolicy -c background`) all ten such examples failed, at 0.165 to 0.30 s, with no GC inside any
+  timed block, a bare lease included: the waiting thread woke late.
+- **REQ-90.** When an example that runs inside the cleaner's transaction starts or ends with RED rows
+  committed, the example shall fail, naming the tables.
+
+  Added 2026-12-08, with the maintainer's yes, under the same rule. Main's Tests run on `8ccdc73b` failed on
+  its mysql row: three `flush_missing_translations_spec` examples (seed 65499), reproduced exactly at that
+  commit. `failure_log_privacy_spec.rb:82` renamed RED's table inside the transaction; MySQL commits DDL
+  implicitly, so the example's `Dummy` application stayed committed and was seen by the 2,185 examples after
+  it. #383 made that file `:non_transactional`. Nothing caught it at its source.
+- **REQ-91.** When the release workflow has published the gem, its publish job shall pass.
+
+  Added 2026-12-08, with the maintainer's yes; due before 1.0.0. 1.0.0-rc.2's publish job pushed the gem and
+  then failed: `rubygems-await` 0.5.4, run by `rubygems/release-gem` v1.4.1, crashed under Bundler 4.1.1
+  (`NoMethodError` on `dependencies`) until it timed out, and `smoke-test` was skipped. release-gem v1.4.2
+  waits without it; dependabot's #380 moves the pin to v1.5.0.
+- **REQ-92.** A gem the release workflow publishes shall carry its sigstore attestation on RubyGems.
+  [untested: checked on RubyGems after the next release]
+
+  Added 2026-12-08, with the maintainer's yes; due before 1.0.0. Both release candidates were pushed without
+  one: `sigstore-cli` 0.2.3 failed on json 3.x (`unknown keywords: allow_blank, create_additions,
+  allow_infinity`, rc.1 on json 3.1.0, rc.2 on 3.2.0), and release-gem retried the push without it.
 
 ## Spikes (they decide requirements; no product code)
 - **S1, host conditions.** Which mechanism stores a capture through a host rollback, through prevented
