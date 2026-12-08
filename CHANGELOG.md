@@ -5,6 +5,146 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.0-rc.2](https://github.com/AnjanJ/rails_error_dashboard/compare/rails_error_dashboard/v1.0.0-rc.1...rails_error_dashboard/v1.0.0-rc.2) (2026-12-08)
+
+
+### ✨ Features
+
+* a unique group-identity index on MySQL, refusals instead of HTTP 500 for resolved duplicates, and two duplicate-group collisions fixed ([#387](https://github.com/AnjanJ/rails_error_dashboard/issues/387)) ([caccfff](https://github.com/AnjanJ/rails_error_dashboard/commit/caccfffe4261ec40d1b18a7d7fa85240b17fda18))
+* captures survive host rollbacks, prevented writes and a drained pool, on every database and Rails version ([#381](https://github.com/AnjanJ/rails_error_dashboard/issues/381)) ([8ccdc73](https://github.com/AnjanJ/rails_error_dashboard/commit/8ccdc73b8fba1029cf05d96e765b3738ddf860fa))
+* dashboard_actor records who resolved or muted an error, and the error page marks typed names ([#385](https://github.com/AnjanJ/rails_error_dashboard/issues/385)) ([dc68da2](https://github.com/AnjanJ/rails_error_dashboard/commit/dc68da22eb07e884f7494ed314ce7b9b796538a2))
+* failed captures say so in one trimmed line, and no RED job's unschedulable retry raises into the host ([#383](https://github.com/AnjanJ/rails_error_dashboard/issues/383)) ([d21e374](https://github.com/AnjanJ/rails_error_dashboard/commit/d21e374833f3ec97eaf8deaba7671d56f9c2f75e))
+* grouping v2, a fingerprint that survives deploys, with the rc.1 fallback ([#375](https://github.com/AnjanJ/rails_error_dashboard/issues/375)) ([430d080](https://github.com/AnjanJ/rails_error_dashboard/commit/430d08018d23a63020ae754ff2b0bf851e0e427e))
+* match an open group by its last occurrence ([#377](https://github.com/AnjanJ/rails_error_dashboard/issues/377)) ([6bcabbd](https://github.com/AnjanJ/rails_error_dashboard/commit/6bcabbdd3d8d43ccaea08ee9c9414f747fc52f7e))
+* notifications retry transient failures, with webhook delivery ids and issue-creation result codes ([#379](https://github.com/AnjanJ/rails_error_dashboard/issues/379)) ([31f4475](https://github.com/AnjanJ/rails_error_dashboard/commit/31f447554c74b01393cc962b6afd1d1239df27a7))
+* opt-in occurrence retention, an overdue-retention banner, and a batched batch delete ([#384](https://github.com/AnjanJ/rails_error_dashboard/issues/384)) ([4af038d](https://github.com/AnjanJ/rails_error_dashboard/commit/4af038d23954fc9cb24adc20c1cd21eb685154bc))
+* repair a broken group-identity index on PostgreSQL, merge duplicate groups without losing their rows, and build new indexes concurrently ([#386](https://github.com/AnjanJ/rails_error_dashboard/issues/386)) ([16aaff1](https://github.com/AnjanJ/rails_error_dashboard/commit/16aaff12b742d573ab5f162d141d18e20b53c59c))
+
+
+### 🐛 Bug Fixes
+
+* defaults and release hygiene for 1.0.0-rc.2 ([#378](https://github.com/AnjanJ/rails_error_dashboard/issues/378)) ([fa1b469](https://github.com/AnjanJ/rails_error_dashboard/commit/fa1b4696b7a05ce281d62f79b4ce7ac479c4ba64))
+* one group per view error, frames known by where they are, CSP style nonces, shortcuts that leave commands alone, and the resolver recorded ([#388](https://github.com/AnjanJ/rails_error_dashboard/issues/388)) ([67ff9d7](https://github.com/AnjanJ/rails_error_dashboard/commit/67ff9d7053f10fb274e106e3069ac204431c37b3))
+* one log prefix, whole Jekyll copies, crash groups across deploys, MySQL 8.0 and MariaDB 10.11, and lost captures that stop counting ([#391](https://github.com/AnjanJ/rails_error_dashboard/issues/391)) ([2503faf](https://github.com/AnjanJ/rails_error_dashboard/commit/2503faf00c02bc29547b026eee108515068e1c9b))
+
+
+### 📚 Documentation
+
+* name rc.2's three migrations in the upgrade guide, and release as 1.0.0-rc.2 ([#392](https://github.com/AnjanJ/rails_error_dashboard/issues/392)) ([ac37ae2](https://github.com/AnjanJ/rails_error_dashboard/commit/ac37ae2f78e616304c7b75b90f007ab354ba013e))
+
+<!-- demo-summary: Second release candidate for 1.0: grouping that survives deploys, safer captures -->
+
+### Upgrade instructions
+
+This is the second release candidate for 1.0, with the fixes from an independent review of rc.1. Like
+rc.1, it needs **Rails 7.2 or newer and Ruby 3.3 or newer**. Bundler takes a prerelease only when the
+Gemfile names one, so name it exactly:
+
+```ruby
+gem "rails_error_dashboard", "1.0.0.pre.rc.2"
+```
+
+From 0.18.x, follow [0.x to 1.0](https://github.com/AnjanJ/rails_error_dashboard/blob/main/docs/UPGRADING.md#0x-to-10)
+first. Then, from 0.18.x or rc.1:
+
+```sh
+bundle update rails_error_dashboard
+bin/rails generate rails_error_dashboard:install --no-interactive
+bin/rails db:migrate
+bin/rails rails_error_dashboard:verify
+```
+
+The installer copies three new migrations:
+
+- **`add_actor_verified_to_error_logs`**, on every database: two nullable columns for `dashboard_actor`.
+- **`repair_group_identity_index`**, PostgreSQL only: if a failed build left `index_error_logs_on_group_identity`
+  invalid or missing, it merges duplicate error groups and builds the index again, concurrently. Otherwise
+  it writes nothing.
+- **`add_group_identity_index_on_mysql`**, MySQL and MariaDB only: it merges duplicate error groups and adds a
+  virtual `group_identity` column with a unique index. It asks MySQL to do both in place without blocking
+  writes, and fails rather than copy the table. Code of yours that copies an error log's attributes into
+  `insert_all` must leave `group_identity` out.
+
+An app upgrading from 0.11.x or earlier also runs `add_group_identity_unique_index_to_error_logs`, which now
+keeps comments, contexts and event counts when it merges duplicates. If your old copy of it fails on a
+foreign key, see
+[Troubleshooting](https://github.com/AnjanJ/rails_error_dashboard/blob/main/docs/TROUBLESHOOTING.md).
+
+### What changes from rc.1
+
+**Grouping**
+- **A fingerprint that survives deploys.** The first app frame counts by its path relative to `Rails.root`
+  and its method, without the line number. A group rc.1 created keeps its occurrences: a capture that finds
+  no group under the new fingerprint counts on the rc.1 group and moves it to the new one. A new group links
+  to the issue its rc.1 group already has, instead of opening a second. The recipe is stable for all of 1.x.
+- **An open group keeps counting while its last occurrence is under 24 hours old**, however long ago it was
+  first seen.
+- View errors keep one group across processes. Apps in folders named `ruby/` or `gems/` keep their frames.
+  A crash keeps its group across deploys. Crash groups change once on Ruby 3.4 and later, when a template
+  or an `<internal:` frame is among their first frames, and when rc.1 recorded frames outside `app/`.
+- **On MySQL and MariaDB, two racing captures can't open two groups.** Reopening or assigning a resolved
+  error whose group is already open now refuses and links the open error, instead of an HTTP 500.
+
+**Capture**
+- **Captures inside your transactions wait for them to end**, so a rollback no longer takes them along.
+  Under `while_preventing_writes` or a reading role they go through the writing role. Each wait for a
+  connection lasts at most `capture_connection_timeout` (0.1 s), once. `isolate_capture_writes = false`
+  writes as rc.1 did. At most 100 captures wait on one transaction; a capture that never runs, because one
+  of your `after_commit` or `after_rollback` callbacks raised before RED's, stops counting toward that limit
+  once the transaction ends. For that, RED prepends a hook to Rails' transaction manager the first time a
+  capture waits.
+- **Async capture on the `:inline` adapter no longer raises into your app** when the write fails.
+- **A `user_id` its column can't hold is stored as nil**; rc.1 lost the whole capture. A fresh install's
+  `user_id` columns are `bigint`; an existing install keeps its own, and
+  [Widen `user_id` to bigint](https://github.com/AnjanJ/rails_error_dashboard/blob/main/docs/UPGRADING.md#widen-user_id-to-bigint)
+  says how to change them.
+
+**Logs**
+- **`log_level` defaults to `:error`**, and a capture that fails writes one line a minute for each place and
+  kind of failure, with no message, params, URL or backtrace. An initializer that sets `:silent`, as the
+  installer wrote it before rc.2, keeps it.
+- **RED's lines start with `[RailsErrorDashboard]` once**, and a deprecation warning starts
+  `[RailsErrorDashboard] DEPRECATION:`. A log filter that matches `[Rails Error Dashboard]` needs changing.
+
+**Notifications**
+- **A delivery that fails for a passing reason is tried again**, three attempts in all, so a receiver can get
+  the same alert twice. Webhook receivers can drop duplicates by their `X-Error-Dashboard-Delivery` header.
+  Each webhook URL gets its own job.
+
+**Data and the dashboard**
+- **`occurrence_retention_days`** (opt-in) deletes the occurrences of live errors once they are that old,
+  keeping their counts. Batch delete no longer loads each row.
+- **A banner says when old errors aren't being deleted**: while an error unseen for more than
+  `retention_days` plus two days is stored. `retention_days` defaults to 90 and the gem doesn't schedule
+  `RetentionCleanupJob`, so an install that never scheduled it can see the banner.
+- **`dashboard_actor`** records the signed-in user who resolved or muted an error. Without it the typed name
+  is kept and marked unverified, as are names recorded before the upgrade. Resolving through a status change
+  records the resolver, and status and snooze comments say "System".
+- Under a host CSP with a style nonce, the dashboard nonces its `<style>` and adds
+  `style-src-attr 'unsafe-inline'` to its own copy of the policy, and the CSP guide's example drops
+  `'unsafe-inline'` for styles. The dashboard no longer loads the `highlightjs-line-numbers.js` plugin.
+- Keyboard shortcuts leave Ctrl, Cmd and Alt combinations alone. Filter options are cached for up to five
+  minutes. The built-in plugins are labelled as examples.
+
+**Databases**
+- **MySQL 8.0+ and MariaDB 10.11+ are supported**, with MariaDB's time-zone command in the docs. On MariaDB,
+  RED's count of your app's users now stops after 5 seconds, as it already did on PostgreSQL and MySQL.
+
+**Publishing**
+- The gem now sets `rubygems_mfa_required`, so a manual `gem push` needs MFA. Releases publish through
+  RubyGems trusted publishing.
+
+### Tested upgrades
+
+A fresh app was upgraded to this release from the latest patch of every 0.x minor on SQLite, PostgreSQL
+and MySQL: 41 upgrades passed. 0.4.2, 0.5.15, 0.6.4 and 0.7.2, and 0.1.38 on MySQL, can't be installed
+fresh, so those starting points are untested. rc.1 changed no migration from 0.18.1, so the 0.18.1 runs cover an rc.1 database.
+
+### Try it
+
+1.0.0 follows after about two quiet weeks. If something breaks, or behaves differently from rc.1, please
+open an issue.
+
 ## [1.0.0-rc.1](https://github.com/AnjanJ/rails_error_dashboard/compare/rails_error_dashboard/v0.18.1...rails_error_dashboard/v1.0.0-rc.1) (2026-11-08)
 
 
