@@ -85,7 +85,7 @@ jobs:
       # No bundler-cache anywhere in this workflow: what runs here is installed
       # fresh from RubyGems, never restored from a cache other workflows write.
       - name: Set up Ruby
-        uses: ruby/setup-ruby@de492cf36cbab201753d720ce4f4e336cd688c94 # v1.336.0
+        uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
         with:
           ruby-version: ruby-3.4.12
           bundler-cache: false
@@ -142,7 +142,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@de492cf36cbab201753d720ce4f4e336cd688c94 # v1.336.0
+        uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
         with:
           ruby-version: ruby-3.4.12
           bundler-cache: false
@@ -151,7 +151,7 @@ jobs:
         run: bundle install --jobs 4 --retry 3
 
       - name: Publish to RubyGems
-        uses: rubygems/release-gem@7f9650160c1a4e7989fdc9855807bdbd421d8b6b # v1.4.1
+        uses: rubygems/release-gem@2654a0fe0dc39725c07fe84d7fe863a084f2424e # v1.5.0
 
   # Smoke-test the live demo once a release has actually published.
   #
