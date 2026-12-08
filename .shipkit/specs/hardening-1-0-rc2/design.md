@@ -1452,6 +1452,49 @@ rename in #381.
 example whose rows were committed on purpose and can't be made `:non_transactional`.
 **Fired-if.** manual
 
+## Decision: The publish job's bundle stays out of Ruby's gem directory   (→ REQ-91, REQ-92)
+
+**Context.** rc.2's publish job pushed the gem, then failed: release-gem v1.4.1 waits with `rubygems-await`,
+which crashed under Bundler 4.1.1. v1.4.2 dropped it; v1.5.0 (dependabot's #380, with setup-ruby) waits with a
+script of its own. Both candidates also went out without an attestation. release-gem v1.5.0 still signs with
+`gem exec sigstore-cli:0.2.3`, run with `Bundler.unbundled_env`: the signer is meant to stay out of the
+bundle, but `bundle install` had put the bundle's json 3.2.0 into Ruby's own gem directory, which `gem exec`
+reads, and sigstore 0.2.3 (through protobug 0.1.0) can't parse its trusted root on json 3. Upstream has no
+fix yet: protobug #333 and #334 are open, and sigstore-ruby #309 was closed as their duplicate.
+
+**Alternatives.**
+1. Install the publish job's bundle into `vendor/bundle` (`BUNDLE_PATH`), so the signer sees only Ruby's
+   default json (2.9.1 on 3.4.12).
+2. Wait for protobug, then sigstore, then release-gem's pin to move. No date; 1.0.0 is due by 2026-12-31.
+3. Pin `json < 3` for the publish job only, through the Gemfile.
+4. Uninstall json 3 before release-gem runs.
+5. Turn attestations off.
+6. Reverse ci-least-privilege's bundle decision to its option 3, whose reversal condition (no attestation)
+   this fired: no Bundler in the publish job; `gem build`, a `sigstore-cli` signature and a hand-written tag
+   push.
+
+**Case for 1.** One line, and it restores the separation release-gem means to have. The bundle resolves to
+the same gems as before; only where they are installed changes. Reproduced on Ruby 3.4.12 with rc.2's
+runtime bundle, through the same call the patch makes: in Ruby's gem directory the signer loads json 3.2.0
+and fails as rc.2 did; in `vendor/bundle` it loads 2.9.1 and gets past the trusted root (to the dummy
+token's error). Every Ruby the workflow could move to ships json 2.x as its default (3.3: 2.7.2, 4.0: 2.18.3).
+
+**Case against 1.** Only the next real release proves the attestation: the local probe stops before Fulcio
+and Rekor. It leans on release-gem keeping the signer unbundled, and on a default json staying at 2.x.
+`vendor/bundle` is inside the checkout: it stays out of git (`.gitignore`) and out of the gem (the gemspec
+packages only `app`, `config`, `db`, `lib` and three files; 0 of 399 files with the folder present).
+
+**Why not 2 to 6.** 2 has no date and would ship 1.0.0 unsigned. 3 makes the published bundle differ from the
+one the test job ran, and adds a Gemfile branch only CI takes. 4 breaks `bundle exec rake release`, which
+loads json 3.2.0 from that same directory. 5 gives up REQ-92. 6 rewrites release-gem's tag push and signing
+by hand, and its first proof would also be a real release; the cause it removes is the one option 1 removes.
+
+**Decision.** Option 1, with release-gem at v1.5.0 (the line #380 also changes).
+
+**Falsifiability.** I would reverse this if the next release's publish log says "Failed to push with
+attestation" again, or if `rake release` can't find the bundle in `vendor/bundle`.
+**Fired-if.** manual
+
 ## Data / interface changes
 - **Config, new and frozen at 1.0:**
   - `occurrence_retention_days` (nil) → REQ-23, REQ-24

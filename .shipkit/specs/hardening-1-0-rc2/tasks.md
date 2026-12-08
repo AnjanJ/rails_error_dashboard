@@ -790,10 +790,14 @@ on `2503faf0` (Rails 7.2) and on `8ccdc73b` (mysql), and nobody had read either 
 - [ ] **T58** The release workflow's publish job passes once the gem is out → REQ-91, REQ-92
   - Files: .github/workflows/release.yml, spec/ci/workflows_spec.rb
   - Test: spec/ci/workflows_spec.rb: `rubygems/release-gem` is pinned at v1.4.2 or later, which waits without
-    `rubygems-await`. REQ-92 is checked on RubyGems after the next release.
+    `rubygems-await`; the publish job installs its bundle in `vendor/bundle` and leaves attestations on.
+    REQ-92 is checked on RubyGems after the next release.
   - After: T51
   - Done when: #380 is merged with its own yes, and the next release's publish job passes with an attestation,
     or the maintainer is told why it can't have one. Due before 1.0.0.
+  - Amended 2026-12-09, for the maintainer to confirm: the task pins release-gem v1.5.0 itself, the line #380
+    also changes, so its test passes without waiting on #380; #380 keeps its own yes for setup-ruby. The
+    attestation's cause and fix are in design.md ("The publish job's bundle stays out of Ruby's gem directory").
 
 ## After the gate
 Release steps, not tasks: each needs the maintainer's yes.
