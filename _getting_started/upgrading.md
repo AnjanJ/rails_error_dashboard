@@ -78,7 +78,7 @@ links to its full notes in the [CHANGELOG](https://github.com/AnjanJ/rails_error
 | [0.16.2](https://github.com/AnjanJ/rails_error_dashboard/blob/main/CHANGELOG.md#0162-2026-10-22) | No action. |
 | [0.17.0](https://github.com/AnjanJ/rails_error_dashboard/blob/main/CHANGELOG.md#0170-2026-10-29) | No migrations. Live updates stay off until you set `enable_live_updates = true`; a custom index view that subscribed to the old streams must render `red_live_updates_tags` instead, as in [Real-time updates](/rails_error_dashboard/docs/guides/real-time-updates/#upgrading-to-0170). API-only apps: RED no longer adds app-wide sessions or cookies, and the dashboard's cookie is `_rails_error_dashboard_session`. With `async_logging` and `custom_fingerprint` both on, custom-fingerprinted groups restart once. Messages over 10,000 characters and params over about 64 KB are cut, with a marker. |
 | [0.18.0](https://github.com/AnjanJ/rails_error_dashboard/blob/main/CHANGELOG.md#0180-2026-10-31) | No migrations. If you use `webhook_urls`, three event names change and every post gains fields: see [Webhook changes in 0.18.0](#webhook-changes-in-0180). Several things are deprecated, none of which stops your app booting: see [Deprecations in 0.18.0](#deprecations-in-0180). |
-| 1.0.0 | Needs Rails 7.2 and Ruby 3.3. See [0.x to 1.0](#0x-to-10). Optional: a fresh install's `user_id` columns are `bigint` from 1.0.0-rc.2, and an existing install keeps its own; to store user IDs over 2,147,483,647 on PostgreSQL or MySQL, [widen `user_id` to bigint](#widen-user_id-to-bigint). |
+| 1.0.0 | Needs Rails 7.2 and Ruby 3.3. See [0.x to 1.0](#0x-to-10). Run the installer and `db:migrate`, as in [The upgrade](#the-upgrade): three new migrations from 1.0.0-rc.2, listed in [The steps](#the-steps). On MySQL and MariaDB, code of yours that copies an error log's attributes into `insert_all` must leave out the new `group_identity` column, which MySQL refuses to write. Optional: a fresh install's `user_id` columns are `bigint` from 1.0.0-rc.2, and an existing install keeps its own; to store user IDs over 2,147,483,647 on PostgreSQL or MySQL, [widen `user_id` to bigint](#widen-user_id-to-bigint). |
 
 ## 0.x to 1.0
 
@@ -163,9 +163,12 @@ Nothing in [docs/PUBLIC_API.md](https://github.com/AnjanJ/rails_error_dashboard/
 
 1. On RED 0.18.x, move the app to Rails 7.2+ and Ruby 3.3+, and deploy.
 2. Clear the 0.18 deprecation warnings, as above.
-3. Point the Gemfile at 1.0 and run [the upgrade](#the-upgrade). 1.0 adds no migrations, so the installer
-   copies none, but run it anyway: it's what every upgrade runs. To try a release candidate, name its
-   version exactly as RubyGems lists it, because Bundler takes a prerelease only when the Gemfile names one.
+3. Point the Gemfile at 1.0 and run [the upgrade](#the-upgrade). From 1.0.0-rc.2 the installer copies three
+   migrations: one adds the two columns behind the unverified mark above; on PostgreSQL, one rebuilds the
+   group-identity index if a failed build left it invalid or missing; on MySQL and MariaDB, one adds a
+   `group_identity` column with a unique index. The last two merge duplicate error groups before they build
+   the index, and do nothing on other databases. To try a release candidate, name its version exactly as
+   RubyGems lists it, because Bundler takes a prerelease only when the Gemfile names one.
 4. Run `bin/rails rails_error_dashboard:verify`, then deploy.
 
 Before 1.0.0.rc1 and again before 1.0.0, a fresh app is upgraded from the latest patch of every 0.x
