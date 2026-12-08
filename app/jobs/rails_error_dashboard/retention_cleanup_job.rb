@@ -111,7 +111,7 @@ module RailsErrorDashboard
 
         unless removed
           RailsErrorDashboard::Logger.error(
-            "[RailsErrorDashboard] Occurrence retention stopped after #{deleted} occurrences: " \
+            "Occurrence retention stopped after #{deleted} occurrences: " \
             "their event count buckets couldn't be written, so no more were deleted"
           )
           break
@@ -160,13 +160,13 @@ module RailsErrorDashboard
 
       if deleted_count > 0
         RailsErrorDashboard::Logger.info(
-          "[RailsErrorDashboard] Retention cleanup: deleted #{deleted_count} errors older than #{retention_days} days"
+          "Retention cleanup: deleted #{deleted_count} errors older than #{retention_days} days"
         )
       end
 
       deleted_count
     rescue => e
-      RailsErrorDashboard::Logger.error("[RailsErrorDashboard] Retention cleanup failed: #{e.class} - #{e.message}")
+      RailsErrorDashboard::Logger.error("Retention cleanup failed: #{e.class} - #{e.message}")
       0
     end
 
@@ -179,12 +179,12 @@ module RailsErrorDashboard
         # lists aren't, and the stat cards are cached.
         Services::AnalyticsCacheManager.clear
         RailsErrorDashboard::Logger.info(
-          "[RailsErrorDashboard] Retention cleanup: deleted #{deleted} occurrences older than #{days} days"
+          "Retention cleanup: deleted #{deleted} occurrences older than #{days} days"
         )
       end
       deleted
     rescue => e
-      RailsErrorDashboard::Logger.error("[RailsErrorDashboard] Occurrence retention failed: #{e.class} - #{e.message}")
+      RailsErrorDashboard::Logger.error("Occurrence retention failed: #{e.class} - #{e.message}")
       0
     end
 
@@ -203,12 +203,12 @@ module RailsErrorDashboard
 
       if deleted > 0
         RailsErrorDashboard::Logger.info(
-          "[RailsErrorDashboard] Retention cleanup: deleted #{deleted} storm flush batch records"
+          "Retention cleanup: deleted #{deleted} storm flush batch records"
         )
       end
     rescue => e
       RailsErrorDashboard::Logger.debug(
-        "[RailsErrorDashboard] Storm flush batch retention cleanup failed: #{e.class} - #{e.message}"
+        "Storm flush batch retention cleanup failed: #{e.class} - #{e.message}"
       )
     end
 
@@ -227,12 +227,12 @@ module RailsErrorDashboard
 
       if deleted > 0
         RailsErrorDashboard::Logger.info(
-          "[RailsErrorDashboard] Retention cleanup: deleted #{deleted} diagnostic dumps"
+          "Retention cleanup: deleted #{deleted} diagnostic dumps"
         )
       end
     rescue => e
       RailsErrorDashboard::Logger.debug(
-        "[RailsErrorDashboard] Diagnostic dump retention cleanup failed: #{e.class} - #{e.message}"
+        "Diagnostic dump retention cleanup failed: #{e.class} - #{e.message}"
       )
     end
 
@@ -246,12 +246,12 @@ module RailsErrorDashboard
 
       if deleted > 0
         RailsErrorDashboard::Logger.info(
-          "[RailsErrorDashboard] Retention cleanup: deleted #{deleted} swallowed exception records"
+          "Retention cleanup: deleted #{deleted} swallowed exception records"
         )
       end
     rescue => e
       RailsErrorDashboard::Logger.debug(
-        "[RailsErrorDashboard] Swallowed exception retention cleanup failed: #{e.class} - #{e.message}"
+        "Swallowed exception retention cleanup failed: #{e.class} - #{e.message}"
       )
     end
 
@@ -293,12 +293,12 @@ module RailsErrorDashboard
 
       if deleted > 0
         RailsErrorDashboard::Logger.info(
-          "[RailsErrorDashboard] Retention cleanup: deleted #{deleted} event timing gaps"
+          "Retention cleanup: deleted #{deleted} event timing gaps"
         )
       end
     rescue => e
       RailsErrorDashboard::Logger.debug(
-        "[RailsErrorDashboard] Event timing gap retention cleanup failed: #{e.class} - #{e.message}"
+        "Event timing gap retention cleanup failed: #{e.class} - #{e.message}"
       )
     end
 
@@ -318,12 +318,12 @@ module RailsErrorDashboard
 
       if deleted > 0
         RailsErrorDashboard::Logger.info(
-          "[RailsErrorDashboard] Retention cleanup: deleted #{deleted} missing translations"
+          "Retention cleanup: deleted #{deleted} missing translations"
         )
       end
     rescue => e
       RailsErrorDashboard::Logger.debug(
-        "[RailsErrorDashboard] Missing translation retention cleanup failed: #{e.class} - #{e.message}"
+        "Missing translation retention cleanup failed: #{e.class} - #{e.message}"
       )
     end
 
@@ -340,12 +340,12 @@ module RailsErrorDashboard
 
       if deleted > 0
         RailsErrorDashboard::Logger.info(
-          "[RailsErrorDashboard] Retention cleanup: deleted #{deleted} rack attack events"
+          "Retention cleanup: deleted #{deleted} rack attack events"
         )
       end
     rescue => e
       RailsErrorDashboard::Logger.debug(
-        "[RailsErrorDashboard] Rack attack retention cleanup failed: #{e.class} - #{e.message}"
+        "Rack attack retention cleanup failed: #{e.class} - #{e.message}"
       )
     end
   end

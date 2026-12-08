@@ -1,7 +1,7 @@
 # Spec: Overhead on deploy shapes
 
 > Spec accepted at commit `5e7d7be` on spec/deploy-shape-benchmark (2026-10-31).
-> Status: open
+> Status: shipped by 1.0.0-rc.1 (#346, #347, #350, #352, #356, #357, #358). It is repo tooling and isn't in the gem. Checked against main on 2026-12-07 (hardening-1-0-rc2, T45): every requirement holds. REQ-4's example changed: MySQL has the group-identity index since #387, so the reopen-collision row is not applicable only where the index is missing.
 > Paths: Gemfile,bin/benchmark,bin/benchmark-load,benchmark/,.github/workflows/deploy-benchmark.yml,spec/benchmark/,spec/ci/,.shipkit/research/
 
 ## Purpose

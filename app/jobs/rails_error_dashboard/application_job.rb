@@ -24,11 +24,11 @@ module RailsErrorDashboard
     retry_on StandardError, wait: :polynomially_longer, attempts: 3 do |job, error|
       Services::CaptureFailureLog.report("#{job.class.name} (retries exhausted)", error, job_id: job.job_id) do
         [
-          "[RailsErrorDashboard] Job #{job.class.name} failed: #{error.class} - #{error.message}",
+          "Job #{job.class.name} failed: #{error.class} - #{error.message}",
           "Job ID: #{job.job_id}",
           "Attempt: #{job.executions}/3",
           error.backtrace&.first(10)&.join("\n"),
-          "[RailsErrorDashboard] Job #{job.class.name} discarded after #{job.executions} attempts"
+          "Job #{job.class.name} discarded after #{job.executions} attempts"
         ]
       end
     end
@@ -85,7 +85,7 @@ module RailsErrorDashboard
     def retry_unschedulable(error)
       name = self.class.name.delete_prefix("RailsErrorDashboard::")
       Services::CaptureFailureLog.report("#{name}#retry_job", "NotImplementedError", error, job_id: job_id) do
-        "[RailsErrorDashboard] #{name} could not schedule a retry: the queue adapter has no scheduled jobs, " \
+        "#{name} could not schedule a retry: the queue adapter has no scheduled jobs, " \
           "so this attempt was the last (#{error.class})"
       end
       nil

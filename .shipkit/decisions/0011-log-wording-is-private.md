@@ -35,6 +35,12 @@ log text has nothing to rely on, and RED can't reword a line without wondering w
 
 1. `docs/PUBLIC_API.md` lists the wording of RED's log lines under "What's private", except that prefix.
 
+**Amended 2026-12-07** (the maintainer said yes on 2026-12-07, in PR 13: `hardening-1-0-rc2`, T41, REQ-74).
+Every line RED logs now starts with `[RailsErrorDashboard]` once. A deprecation warning's prefix,
+`[RailsErrorDashboard] DEPRECATION:`, stays for all of 1.x too: `docs/UPGRADING.md` tells users to look
+for it, and `spec/lib/rails_error_dashboard/deprecation_spec.rb` checks it. Before 1.0.0-rc.2 it was
+spelled `[Rails Error Dashboard] DEPRECATION:`.
+
 **I would reverse this if** two or more issues in 1.x ask for a stable field of the failure line beyond the
 prefix (then freeze that field in a minor, as an addition, and test it).
 **Fired-if.** manual

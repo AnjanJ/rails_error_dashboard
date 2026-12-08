@@ -71,8 +71,8 @@ module RailsErrorDashboard
         rescue => e
           # If Rails.cache or any stats query fails, return empty stats hash
           # This prevents broadcast failures in API-only mode or when cache is unavailable
-          RailsErrorDashboard::Logger.error("[RailsErrorDashboard] DashboardStats failed: #{e.class} - #{e.message}")
-          RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] Backtrace: #{e.backtrace&.first(3)&.join("\n")}")
+          RailsErrorDashboard::Logger.error("DashboardStats failed: #{e.class} - #{e.message}")
+          RailsErrorDashboard::Logger.debug("Backtrace: #{e.backtrace&.first(3)&.join("\n")}")
 
           # Return minimal stats hash to prevent nil errors in views
           # Zero errors and "we could not read the data" are different states.

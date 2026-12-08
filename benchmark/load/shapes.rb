@@ -4,7 +4,7 @@ require "socket"
 
 module RedBenchmark
   module Load
-    # The deploy shapes (.shipkit/specs/deploy-shape-benchmark/, REQ-16): the
+    # The deploy shapes (.shipkit/specs/_shipped/deploy-shape-benchmark/, REQ-16): the
     # CPUs, CPU quota and memory the app is held to, so it sees the machine a
     # deploy target of that size would give it. Each is named for its size,
     # never for a product. A runner has 4 CPUs: the app gets 0 and 1, or just 0,

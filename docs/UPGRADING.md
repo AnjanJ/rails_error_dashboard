@@ -154,6 +154,10 @@ Nothing in [docs/PUBLIC_API.md](PUBLIC_API.md) is removed.
   upgrade were typed, so they show as unverified too. The assignee isn't marked: it is who should
   investigate, not who acted. The upgrade adds two columns; see
   [`dashboard_actor`](guides/CONFIGURATION.md#authentication--access).
+- **RED's log lines start with `[RailsErrorDashboard]` once** (from 1.0.0-rc.2). Lines that carried it
+  twice, carried none, or spelled it `[Rails Error Dashboard]` now start with `[RailsErrorDashboard]`, once,
+  and a deprecation warning starts `[RailsErrorDashboard] DEPRECATION:`. If a log filter or alert of yours
+  matches the old spelling, change it.
 
 ### The steps
 
@@ -230,7 +234,8 @@ Discord, Telegram, PagerDuty and email messages don't change.
 ## Deprecations in 0.18.0
 
 Nothing here stops your app booting. Each one logs a warning once, starting
-`[Rails Error Dashboard] DEPRECATION:`, and keeps working until the release shown.
+`[RailsErrorDashboard] DEPRECATION:` (`[Rails Error Dashboard] DEPRECATION:` before 1.0.0-rc.2), and keeps
+working until the release shown.
 
 | If you use | Do this | Goes in |
 |---|---|---|

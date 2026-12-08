@@ -644,4 +644,4 @@ You can mute individual errors to suppress all notifications while still trackin
 - Monitor error notifications
 - Use mute to silence known/expected errors
 
-For more help, see the [main README](../README.md).
+For more help, see the [main README](../../README.md).

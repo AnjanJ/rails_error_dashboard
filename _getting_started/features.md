@@ -22,8 +22,8 @@ Core features that are always enabled - no configuration needed:
 ### Optional Features (Opt-in)
 **More than 30 optional features** you can enable during installation or anytime in the initializer (plus separate database via the database mode selector):
 
-**📧 Notifications (5 features)**
-- Slack, Email, Discord, PagerDuty, Webhooks
+**📧 Notifications (6 features)**
+- Slack, Email, Discord, Telegram, PagerDuty, Webhooks
 
 **⚡ Performance (3 features)**
 - Async Logging, Error Sampling, Separate Database
@@ -32,15 +32,13 @@ Core features that are always enabled - no configuration needed:
 - Baseline Alerts, Fuzzy Matching, Co-occurring Errors, Error Cascades, Correlation, Platform Comparison, Occurrence Patterns
 
 **🔍 Developer Tools (7 features)**
-- Source Code Integration, Git Blame, Breadcrumbs, System Health Snapshot, Job Health Page, Database Health Page, Copy for LLM (Markdown export)
+- Source Code Integration, Git Blame, Breadcrumbs, System Health Snapshot, Job Health Page, Database Health Page, Copy for LLM (Markdown export), LLM Observability (calls / tokens / cost / tool use)
 
 **🔬 Deep Debugging (6 features)** — v0.4.0
 - Local Variable Capture, Instance Variable Capture, Swallowed Exception Detection, On-Demand Diagnostic Dump, Rack Attack Event Tracking, Process Crash Capture
 
 **📡 Real-Time Monitoring (3 features)** — v0.5.0+
-- ActionCable Connection Monitoring (WebSocket channel activity, subscription rejections, connection counts)
-- ActiveStorage Service Health (uploads, downloads, deletes by service — Disk/S3/GCS, avg/slowest duration)
-- Deep Runtime Insights (file descriptors, system load, system memory, TCP connections, GC context, process swap/peak RSS — color-coded danger indicators)
+- ActionCable Connection Monitoring, ActiveStorage Service Health, Deep Runtime Insights (file descriptors, system load, system memory, TCP connections, GC context)
 
 **🆕 v0.2 Smart Defaults (Always ON)**
 - Exception Cause Chains, Enriched Context, Environment Info, Structured Backtrace, Sensitive Data Filtering, Auto-Reopen, CurrentAttributes Integration, BRIN Indexes
@@ -184,6 +182,7 @@ All optional features are disabled by default and can be toggled on/off at any t
 config.enable_slack_notifications = true
 config.enable_email_notifications = true
 config.enable_discord_notifications = true
+config.enable_telegram_notifications = true
 config.enable_pagerduty_notifications = true
 config.enable_webhook_notifications = true
 ```
@@ -212,6 +211,14 @@ config.enable_webhook_notifications = true
 - **Backtrace snippets**
 - **Webhook-based** (no bot required)
 
+### Telegram Integration
+- **Bot API** (`sendMessage`), no gem dependency
+- **HTML-formatted messages** with every value escaped
+- **Error metadata** (application, environment, platform, occurrences, controller, action, first seen, location)
+- **Dashboard link** on every message
+- **Storm, burst-summary and baseline alerts** delivered too
+- **Token never logged**: redacted from every failure line
+
 ### PagerDuty Integration
 - **Critical errors only** (to avoid alert fatigue)
 - **Incident creation** with full context
@@ -227,14 +234,17 @@ config.enable_webhook_notifications = true
 
 ### Notification Throttling 🆕
 - **Severity filter** — `config.notification_minimum_severity` skips notifications for low-priority errors
-- **Per-error cooldown** — `config.notification_cooldown_minutes` (default: 5) prevents duplicate notifications for the same error
+- **Per-error cooldown** — `config.notification_cooldown_minutes` (default: 5) prevents duplicate notifications for the same error. Held in the database, so it applies across all workers and survives restarts
 - **Threshold alerts** — `config.notification_threshold_alerts` (default: `[10, 50, 100, 500, 1000]`) sends milestone notifications when errors hit occurrence thresholds
+- **New-error burst cap** — `config.notification_burst_limit` (default: 10) per `config.notification_burst_window_seconds` (default: 60), per process. A deploy that throws 200 distinct new errors sends 10 notifications and one summary, not 200; every error is still recorded
 - **Environment allowlist** — `config.notification_environments` (default: `nil` = all) keeps staging out of your pager; applies to every channel plus storm and baseline alerts (v0.11.0)
 
 ```ruby
 config.notification_minimum_severity = :medium  # Skip :low severity
 config.notification_cooldown_minutes = 10       # 10-minute cooldown per error
 config.notification_threshold_alerts = [10, 50, 100, 500, 1000]  # Milestone alerts
+config.notification_burst_limit = 10            # New-error notifications per window, per process (0 = no cap)
+config.notification_burst_window_seconds = 60   # ...then one summary replaces the rest
 config.notification_environments = %w[production]  # Staging never pages
 ```
 
@@ -316,7 +326,7 @@ config.use_separate_database = true   # Separate database
 
 ### Batch Operations
 - **Bulk resolve** multiple errors at once
-- **Bulk delete** errors (no confirmation dialog: Delete acts at once)
+- **Bulk delete** errors, after one confirmation
 - **Checkbox selection** UI
 - **Action toolbar** for batch operations
 - **Plugin events** triggered for batch actions
@@ -445,6 +455,8 @@ Rails Error Dashboard captures breadcrumbs from `ActiveSupport::Notifications` w
 | `job` | `perform.active_job` | `SendWelcomeEmailJob` |
 | `mailer` | `deliver.action_mailer` | `UserMailer to: [user@example.com]` |
 | `deprecation` | `deprecation.rails` | `Method #foo is deprecated` (with caller location) |
+| `llm` | `red.llm_call` + OTel GenAI spans + Faraday middleware | `openai · gpt-4o-mini · in:1200/out:350 · $0.0003` |
+| `llm_tool` | `red.llm_tool_call` + OTel `execute_tool` spans + Faraday tool-use detection | `tool: search_database` |
 | `custom` | Manual API | `checkout started` |
 
 ### Timeline Display
@@ -527,6 +539,67 @@ The **Cache Health** page (`/errors/cache_health_summary`) provides an app-wide 
 
 This page helps identify errors associated with poor cache performance across your application.
 
+### LLM Observability — Calls, Tokens, Cost, Tool Use
+
+LLM breadcrumbs (`llm` for chat completions, `llm_tool` for tool execution) capture your application's LLM calls — through a Faraday middleware, OTel GenAI spans or a manual notification; nothing is auto-instrumented — with model, latency, token counts, estimated USD cost, and tool-use requests:
+
+```ruby
+config.enable_breadcrumbs        = true   # required
+config.enable_llm_observability  = true
+# Optional — override per-model rates for your account
+# config.llm_pricing_overrides = { "claude-sonnet-4-6" => { input: 3.0, output: 15.0 } }
+```
+
+Three capture paths, all additive:
+
+- **`ruby-openai`** — `f.use RailsErrorDashboard::Integrations::LlmMiddleware` inside `OpenAI::Client.new do |f| ... end` (Faraday middleware)
+- **`ruby_llm`** — install `opentelemetry-instrumentation-ruby_llm`; our `LlmSpanProcessor` auto-registers with `OpenTelemetry.tracer_provider` and consumes GenAI-semconv spans
+- **Anything else** (Anthropic official, Net::HTTP, Ollama, gRPC) — wrap calls in `ActiveSupport::Notifications.instrument("red.llm_call", payload) { ... }` and mutate the payload after the call to record token counts
+
+#### Where LLM Data Appears
+
+- **Sidebar card** — Per-error totals (calls, tokens, cost, errors), input/output split, per-model rollup, danger banner on failed calls
+- **Breadcrumb trail** — Each call inline with provider · model · tokens · cost · status; tool calls visually nested under their parent chat (↪ glyph + 2rem indent)
+- **Copy-for-LLM Markdown export** — Full `## LLM Calls` section with one-line totals, By Model table, last-10-calls table, and Failures bullet list (zero-cost rows render `—` for Ollama-style local models)
+
+#### What's Captured (and What Isn't)
+
+Captured: provider, model, input/output tokens, duration, cost (auto-estimated from a built-in pricing table covering Claude 4.x / GPT-4o / o1 / Gemini 2.5), status (success/error/timeout), tool names + counts.
+
+**Never captured**: prompt content, completion text, conversation history. Privacy by design — LLM prompts routinely contain user PII, and recording them by default would silently exfiltrate sensitive data into error reports.
+
+#### Host App Safety
+
+Same guarantees as the rest of the gem. [`bin/benchmark`](https://github.com/AnjanJ/rails_error_dashboard/blob/main/bin/benchmark) has no row for LLM breadcrumbs. Its nearest row, the SQL breadcrumb callback, has a median of 1.18 µs on CI's AMD EPYC 9V45 runner and 1.89 µs on its AMD EPYC 7763 runner, against a 10 µs budget. The Faraday middleware always re-raises upstream exceptions — never interferes with your error handling. See [`docs/LLM_OBSERVABILITY.md`](https://github.com/AnjanJ/rails_error_dashboard/blob/main/docs/LLM_OBSERVABILITY.md) for full reference, including the AS::Notifications payload contract, configuration options, troubleshooting, and FAQ.
+
+### AI Help — Ask an LLM About the Current Error
+
+Opt-in drawer on the error detail page. When an LLM provider is configured, you can ask a follow-up question about the current error and the answer streams back as Markdown inside the dashboard. Supports OpenAI (GPT-5 via the Responses API, GPT-4 family via Chat Completions) and Anthropic (Claude Sonnet via the Messages API).
+
+```ruby
+config.llm_provider = :openai   # or :anthropic
+config.llm_api_key  = -> { Rails.application.credentials.dig(:openai, :api_key) }
+config.llm_model    = "gpt-5"
+```
+
+API keys can be passed as a String or a callable — using a callable keeps secrets in Rails credentials rather than the initializer. Responses are streamed via Server-Sent Events and rendered as sanitized Markdown live in the drawer; no chat history is persisted. Error context sent to the provider goes through the same `filter_sensitive_data` pipeline as the rest of the dashboard, so values under sensitive names, and the secret shapes the filter recognises in free text, are redacted as `[FILTERED]` before leaving your app. Free-text redaction is best-effort.
+
+> **Privacy:** AI Help sends error details (backtrace, context, your question) to the configured provider. Keep `config.filter_sensitive_data = true` (the default) so sensitive values are redacted before transmission (best-effort for free text such as the message). Review your provider's data-retention policy before enabling in production.
+
+#### How AI Help differs from LLM Observability
+
+These are two distinct features that happen to both involve LLMs:
+
+| | LLM Observability (above) | AI Help (this section) |
+|---|---|---|
+| **Direction** | Captures the **host app's** outbound LLM calls | The **dashboard** makes its own LLM calls |
+| **Trigger** | Automatic on every host LLM call | User clicks "Ask AI" on an error |
+| **Storage** | Breadcrumbs (JSONB) | None — streamed only |
+| **Default** | OFF (requires `enable_breadcrumbs`) | OFF (until provider configured) |
+| **Cost to you** | Zero (passive observation) | Per-token billing on your provider |
+
+Both are opt-in, privacy-first, and orthogonal. Enable either, both, or neither.
+
 ### Manual Breadcrumbs API
 
 Add custom breadcrumbs from anywhere in your application code:
@@ -583,12 +656,17 @@ When debugging errors, you need to know **what the app's runtime state was at th
 Each error's detail page shows a System Health card with:
 
 - **GC Stats** — Heap live/free slots, major GC count, total allocated objects
-- **Process Memory** — RSS in MB (Linux procfs only, returns nil on macOS)
+- **GC Context** — Last major/minor GC counts, trigger reason, current GC state
+- **Process Memory** — RSS in MB, peak RSS, swap usage, OS thread count (Linux procfs, returns nil on macOS)
 - **Thread Count** — Number of active threads
 - **Connection Pool** — Size, busy, idle, dead, and waiting connections (with color-coded warnings)
 - **Puma Stats** — Running/max threads, pool capacity, backlog (when Puma is the server)
 - **RubyVM Cache Health** — Constant cache invalidations, class serial, global state from `RubyVM.stat` (when available)
 - **YJIT Runtime Stats** — Compiled ISEQs, code region size, inline/outlined bytes from `RubyVM::YJIT.runtime_stats` (when YJIT is enabled)
+- **File Descriptors** — Open count vs ulimit with utilization % (color-coded danger indicator)
+- **System Load** — 1/5/15 minute load averages, CPU count, load ratio (color-coded)
+- **System Memory** — Total, available, used %, swap used (color-coded)
+- **TCP Connections** — Established, close_wait, time_wait, listen counts (color-coded)
 
 ### Configuration
 
@@ -602,14 +680,14 @@ end
 
 System health snapshots are designed with host app safety as the top priority:
 
-- **Around a millisecond** — The snapshot takes a median of 0.45 ms on an AMD EPYC 9V45, 0.80 ms on an AMD EPYC 7763, 0.85 ms on an AMD EPYC 9V74, 1.24 ms on an Intel Xeon Platinum 8573C and 1.23 ms on an arm64 Neoverse-N2, against a 1.5 ms budget ([`bin/benchmark`](https://github.com/AnjanJ/rails_error_dashboard/blob/main/bin/benchmark), on CI's shared runners)
+- **Around a millisecond for in-process metrics** — GC, memory, threads, pool, VM stats take a median of 0.45 ms on an AMD EPYC 9V45, 0.80 ms on an AMD EPYC 7763, 0.85 ms on an AMD EPYC 9V74, 1.24 ms on an Intel Xeon Platinum 8573C and 1.23 ms on an arm64 Neoverse-N2, against a 1.5 ms budget ([`bin/benchmark`](https://github.com/AnjanJ/rails_error_dashboard/blob/main/bin/benchmark), on CI's shared runners). Job-queue depth counts are the documented exception: they query the queue store, so they are cached per process (`system_health_queue_stats_cache_seconds`, default 10) and can be disabled (`system_health_queue_stats = false`)
 - **Every metric individually wrapped** in `rescue => nil` — one failure doesn't affect others
 - **Top-level rescue** — If everything fails, returns `{ captured_at: ... }` (never raises)
 - **No ObjectSpace** — Never calls `ObjectSpace.each_object` or `ObjectSpace.count_objects` (heap scan)
 - **No Thread backtraces** — Only `Thread.list.count` (O(1)), never `.map(&:backtrace)` (GVL hold)
 - **No subprocess** — Process memory uses Linux procfs only, no `ps`, no fork, no backtick
-- **No new gems** — Uses only Ruby stdlib and ActiveRecord
-- **No global state** — No Thread.current, no mutex, no memoization
+- **No new gems** — Uses only Ruby stdlib (`Etc`) and ActiveRecord
+- **No global state** — No Thread.current, no mutex; the only memoization is the lock-free per-process cache of the queue-depth counts
 
 ### Async Logging Compatibility
 
@@ -666,7 +744,7 @@ This page helps identify errors associated with connection pool exhaustion or da
 
 ## Local Variable Capture (v0.4.0)
 
-**⚙️ Optional Feature** - Local variable capture is disabled by default. Enable it to see the exact values of local variables at the moment an exception was raised:
+**⚙️ Optional Feature** - Local variable capture is disabled by default. Enable it to see the values of local variables at the moment an exception was raised (strings, arrays and hashes are snapshotted one level deep at raise time; other objects are kept by reference):
 
 ```ruby
 config.enable_local_variables = true
@@ -674,7 +752,7 @@ config.enable_local_variables = true
 
 ### How It Works
 
-Uses `TracePoint(:raise)` to capture local variables from the stack frame where the exception originates — before the stack unwinds and the values are lost. This is the most valuable debugging context possible: instead of guessing what went wrong from a stack trace, you see exactly what the variables contained.
+Uses `TracePoint(:raise)` to capture local variables from the stack frame where the exception originates — before the stack unwinds and the values are lost. This is the most valuable debugging context possible: instead of guessing what went wrong from a stack trace, you see what the variables contained at raise time. The snapshot is one level deep — strings, arrays and hashes are copied as the exception is raised, while nested containers and other objects are retained by reference, so a value mutated afterwards (in an `ensure` block, say) displays its later state.
 
 Variables are displayed on the error detail page in a dedicated "Local Variables" card with:
 
@@ -865,11 +943,14 @@ If breadcrumbs are also enabled, the event is additionally recorded on the reque
 
 ### Dashboard Page
 
-The page at `/errors/rack_attack_summary` shows event breakdown with time range filtering (7, 30, or 90 days).
+The page at `/errors/rack_attack_summary` shows event breakdown with time range filtering (7, 30, or 90 days), including an **AI Agent Requests** total and the top user agent per rule — so `track` rules can be used to measure which AI crawlers read the app.
 
 ### Safety
 
-- **Auto-disabled** — If breadcrumbs are not enabled, Rack Attack tracking is automatically disabled with a warning (no crash)
+- **Degrades cleanly** — If the `rack-attack` gem is not loaded, the subscriber never registers and a startup warning is logged (no crash). The dashboard page says so explicitly instead of showing a blank report
+- **Zero I/O in the request path** — Events are counted in a thread-local buffer and flushed to the database asynchronously, so a rate-limit flood never turns into a write flood
+- **Bounded memory** — LRU eviction caps buffered keys per thread, so an attacker rotating IPs cannot grow the buffer without limit. Evicted counts are added to an overflow total rather than discarded, so the dashboard never silently under-reports
+- **Survives restarts and idle threads** — buffers are flushed at the end of the request or job that filled them, and again at process exit, so neither a deploy nor a rule that matches only once discards counts a thread was still holding
 - **Zero integration cost** — Rack::Attack already emits AS::Notifications events; this just subscribes to them
 
 ---
@@ -910,6 +991,48 @@ Each miss is counted in a thread-local buffer by (locale, key); the first time a
 
 ---
 
+## ActionCable Connection Monitoring (v0.5.0)
+
+**⚙️ Optional Feature** - ActionCable tracking is disabled by default. **Requires breadcrumbs to be enabled.** Enable it to monitor WebSocket channel health:
+
+```ruby
+config.enable_breadcrumbs = true
+config.enable_actioncable_tracking = true
+```
+
+### How It Works
+
+Subscribes to ActionCable's ActiveSupport::Notifications events and records them as breadcrumbs. When an error occurs during or after WebSocket activity, the breadcrumbs show the ActionCable context — channel actions, transmissions, and subscription lifecycle events.
+
+The system health snapshot also captures the live ActionCable connection count and adapter name at error time.
+
+### Tracked Events
+
+- **perform_action** — Channel action executed (e.g., `ChatChannel#speak`)
+- **transmit** — Data transmitted to a subscriber
+- **transmit_subscription_confirmation** — Subscription confirmed
+- **transmit_subscription_rejection** — Subscription rejected (auth/authz failure)
+
+### Dashboard Page
+
+The page at `/errors/actioncable_health_summary` shows channel breakdown with:
+- Summary cards: Active Channels, Total Events, Subscription Rejections
+- Per-channel table: Actions, Transmissions, Subscriptions, Rejections, Error Count, Last Seen
+- Time range filtering (7, 30, or 90 days)
+- Sorted by rejection count descending (most problematic channels first)
+
+### Competitive Advantage
+
+AppSignal instruments ActionCable channels out of the box and Sentry captures channel errors and transactions. What RED adds is per-channel subscription rejection counts and the live connection count stored on the error record, next to the HTTP errors — in your own database.
+
+### Safety
+
+- **Auto-disabled** — If breadcrumbs are not enabled, ActionCable tracking is automatically disabled with a warning
+- **Zero integration cost** — ActionCable already emits AS::Notifications events; this just subscribes to them
+- **Read-only** — System health snapshot reads `ActionCable.server.connections.count` (<0.1ms, no side effects)
+
+---
+
 ## Process Crash Capture (v0.4.0)
 
 **⚙️ Optional Feature** - Process crash capture is disabled by default. Enable it to capture unhandled exceptions that crash the Ruby process:
@@ -922,7 +1045,7 @@ config.enable_crash_capture = true
 
 Registers an `at_exit` hook that fires when the Ruby process exits. If the exit is caused by an unhandled exception (`$!` is set), the crash data is written to a JSON file on disk — because the database may be unavailable during process shutdown.
 
-On the next boot, the gem imports any crash files through the same find-or-increment path as every other capture, so a crash that repeats on every restart is one row with a count. Runtime crashes get `platform: "crash_capture"`; boot crashes get `platform: "boot_crash"`. Severity follows the error class like any other row (`Zeitwerk::NameError` is critical).
+On the next boot, the gem imports any crash files through the same find-or-increment path as every other capture, so a crash that repeats on every restart is one row with a count. The crash file records the app's root, and the import stores the backtrace relative to it, as every other capture stores its frames: a crash that repeats after a deploy to a new release directory stays in its group (from 1.0.0-rc.2). Runtime crashes get `platform: "crash_capture"`; boot crashes get `platform: "boot_crash"`. Severity follows the error class like any other row (`Zeitwerk::NameError` is critical).
 
 ### Boot Errors
 
@@ -1130,7 +1253,7 @@ config.enable_git_blame = true               # Git blame integration (NEW!)
 - **Detect when one error is followed by another** — temporal association, not proven causation
 - **Average delay calculation** between related errors
 - **Cascade probability scoring**
-- **Background analysis job** (runs hourly)
+- **Background analysis job** — `RailsErrorDashboard::CascadeDetectionJob`, scheduled by you like the other periodic jobs (hourly, with a one-hour lookback)
 
 ### Baseline Monitoring & Anomaly Detection
 - **Statistical baseline calculation** (hourly, daily, weekly)
@@ -1265,6 +1388,8 @@ Values under keys matching these patterns are replaced with `[FILTERED]`: in req
 
 **Size limits.** A message keeps its first 10,000 characters plus a marker saying how many were cut. Request params over 64,000 bytes keep their smaller values, with the largest replaced by `[TRUNCATED]` and `"_truncated": true` added. Any other text value over 65,535 bytes is cut, or left out when it holds JSON, so an error is always recorded, on MySQL too.
 
+**Session IDs.** While filtering is on, the session ID recorded on each occurrence is stored as a keyed digest (`h1:` followed by 32 hex characters, an HMAC keyed with your `secret_key_base`), never the raw ID. Occurrences from one session still share a value, so `ErrorOccurrence.for_session(raw_id)` keeps working, but the stored value cannot be used to resume a session. Rotating `secret_key_base` breaks that correlation across the rotation. After upgrading from 0.12.x or earlier, run `rails rails_error_dashboard:digest_session_ids` once to convert rows stored before the change; it is idempotent. With `filter_sensitive_data = false` the raw ID is stored. An app with no `secret_key_base` stores no session ID: a digest under a key everyone knows would protect nothing.
+
 ### Auto-Reopen on Recurrence
 
 When a resolved error occurs again, it automatically:
@@ -1272,6 +1397,8 @@ When a resolved error occurs again, it automatically:
 2. Records `reopened_at` timestamp
 3. Increments `occurrence_count`
 4. Shows a "Reopened" badge in the dashboard
+
+This applies to `resolved` errors only. A **Won't Fix** error is sticky: its recurrences are counted on the same row, at any age, and it is never reopened or notified about — see the [glossary](/rails_error_dashboard/docs/reference/glossary/#wont-fix).
 
 ### Notification Throttling
 
@@ -1376,6 +1503,7 @@ rails generate rails_error_dashboard:install \
 - `--slack` - Enable Slack notifications
 - `--email` - Enable email notifications
 - `--discord` - Enable Discord notifications
+- `--telegram` - Enable Telegram notifications
 - `--pagerduty` - Enable PagerDuty notifications
 - `--webhooks` - Enable webhook notifications
 - `--async_logging` - Enable async error logging

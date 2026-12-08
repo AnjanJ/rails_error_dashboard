@@ -1064,7 +1064,7 @@ module RailsErrorDashboard
 
       # Log warnings (non-fatal issues)
       warnings.each do |warning|
-        Rails.logger.warn "[Rails Error Dashboard] #{warning}" if defined?(Rails) && Rails.respond_to?(:logger) && Rails.logger
+        Rails.logger.warn "[RailsErrorDashboard] #{warning}" if defined?(Rails) && Rails.respond_to?(:logger) && Rails.logger
       end
 
       # Raise exception if any errors found

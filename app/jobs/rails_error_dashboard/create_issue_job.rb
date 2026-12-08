@@ -12,8 +12,9 @@ module RailsErrorDashboard
   class CreateIssueJob < ApplicationJob
     queue_as :error_notifications
 
+    # A deleted error needs no handler: CreateIssue answers it :not_found,
+    # which isn't retried (hardening-1-0-rc2, REQ-78).
     retry_on StandardError, wait: :polynomially_longer, attempts: 3
-    discard_on ActiveRecord::RecordNotFound
 
     # Simple circuit breaker — class-level failure tracking
     @@recent_failures = []
@@ -50,8 +51,6 @@ module RailsErrorDashboard
       end
     rescue IssueCreationFailed
       raise # counted once, above (REQ-34)
-    rescue ActiveRecord::RecordNotFound
-      # Error was deleted — discard silently
     rescue => e
       record_failure
       raise # re-raise for retry

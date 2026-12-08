@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # check=error=true
 
-# The load test's app (.shipkit/specs/deploy-shape-benchmark/, REQ-8). The first
+# The load test's app (.shipkit/specs/_shipped/deploy-shape-benchmark/, REQ-8). The first
 # stage makes a new Rails app with `rails new`, which applies app/template.rb to
 # add RED with its installer. From `base` down, this is the Dockerfile Rails 8.1.4
 # generates for that app, except that it copies the app from the first stage

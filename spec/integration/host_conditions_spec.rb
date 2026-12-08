@@ -195,10 +195,10 @@ RSpec.describe "Captures under the host's database conditions", :non_transaction
   # Where a capture is reported, and the requirements each case covers.
   host_cases = {
     "a transaction that rolls back" => [
-      "REQ-17", proc { ActiveRecord::Base.transaction { touch_host; report; raise ActiveRecord::Rollback } }
+      "hardening-1-0-rc2/REQ-17", proc { ActiveRecord::Base.transaction { touch_host; report; raise ActiveRecord::Rollback } }
     ],
     "a savepoint that rolls back, inside a transaction that commits" => [
-      "REQ-17, REQ-51", proc {
+      "hardening-1-0-rc2/REQ-17, hardening-1-0-rc2/REQ-51", proc {
         ActiveRecord::Base.transaction do
           touch_host
           ActiveRecord::Base.transaction(requires_new: true) { report; raise ActiveRecord::Rollback }
@@ -206,7 +206,7 @@ RSpec.describe "Captures under the host's database conditions", :non_transaction
       }
     ],
     "a savepoint that rolls back, inside a transaction that then rolls back" => [
-      "REQ-17, REQ-51", proc {
+      "hardening-1-0-rc2/REQ-17, hardening-1-0-rc2/REQ-51", proc {
         ActiveRecord::Base.transaction do
           touch_host
           ActiveRecord::Base.transaction(requires_new: true) { report; raise ActiveRecord::Rollback }
@@ -215,7 +215,7 @@ RSpec.describe "Captures under the host's database conditions", :non_transaction
       }
     ],
     "a savepoint that commits, inside a transaction that rolls back" => [
-      "REQ-17, REQ-51", proc {
+      "hardening-1-0-rc2/REQ-17, hardening-1-0-rc2/REQ-51", proc {
         ActiveRecord::Base.transaction do
           touch_host
           ActiveRecord::Base.transaction(requires_new: true) { report }
@@ -224,10 +224,10 @@ RSpec.describe "Captures under the host's database conditions", :non_transaction
       }
     ],
     "while_preventing_writes" => [
-      "REQ-18", proc { ActiveRecord::Base.while_preventing_writes { report } }
+      "hardening-1-0-rc2/REQ-18", proc { ActiveRecord::Base.while_preventing_writes { report } }
     ],
     "a reading role that prevents writes" => [
-      "REQ-18", proc { in_reading_role { report } }
+      "hardening-1-0-rc2/REQ-18", proc { in_reading_role { report } }
     ]
   }
 
@@ -251,7 +251,7 @@ RSpec.describe "Captures under the host's database conditions", :non_transaction
         end
       end
 
-      it "writes a capture from a committed transaction after the commit, at the time it was reported (REQ-51)" do
+      it "writes a capture from a committed transaction after the commit, at the time it was reported (hardening-1-0-rc2/REQ-51)" do
         reported_at = nil
         before_commit = nil
         as_host(mode) do
@@ -271,7 +271,7 @@ RSpec.describe "Captures under the host's database conditions", :non_transaction
         travel_back
       end
 
-      it "keeps the first 100 captures reported inside one transaction and drops the rest without raising (REQ-52)" do
+      it "keeps the first 100 captures reported inside one transaction and drops the rest without raising (hardening-1-0-rc2/REQ-52)" do
         expect {
           as_host(mode) do
             ActiveRecord::Base.transaction do
@@ -349,7 +349,7 @@ RSpec.describe "Captures under the host's database conditions", :non_transaction
   # REQ-22: the switch off is rc.1, case by case. A sync write lands inside the
   # host's condition and is lost with it; an async enqueue outside a request
   # runs inside it; one in a request already ran after the response.
-  context "with isolate_capture_writes = false (REQ-22)" do
+  context "with isolate_capture_writes = false (hardening-1-0-rc2/REQ-22)" do
     before { RailsErrorDashboard.configuration.isolate_capture_writes = false }
 
     modes.each do |mode|
@@ -389,7 +389,7 @@ RSpec.describe "Captures under the host's database conditions", :non_transaction
 
   # REQ-19. The refusal arrives inside the host's commit when the capture
   # waited for it, and must not reach the host there either.
-  describe "when the database refuses RED's write (REQ-19)" do
+  describe "when the database refuses RED's write (hardening-1-0-rc2/REQ-19)" do
     [ ActiveRecord::StatementInvalid, ActiveRecord::ReadOnlyError ].each do |refusal|
       %i[sync async].each do |mode|
         it "drops a #{mode} capture whose write raises #{refusal.name.demodulize}, outside and inside a host transaction" do
@@ -412,7 +412,7 @@ RSpec.describe "Captures under the host's database conditions", :non_transaction
   # REQ-20 and REQ-53. checkout_timeout is 1 s here, ten times the capture's
   # timeout, so a wait on the pool's own timeout can't pass for the bounded one.
   # The lower bound has 5 ms of slack: Rails times its wait on another clock.
-  describe "with the pool run dry by other threads (REQ-20, REQ-53)" do
+  describe "with the pool run dry by other threads (hardening-1-0-rc2/REQ-20, hardening-1-0-rc2/REQ-53)" do
     let(:dry) { ActiveRecord::ConnectionTimeoutError.new("could not obtain a connection from the pool") }
 
     around do |example|
@@ -423,7 +423,7 @@ RSpec.describe "Captures under the host's database conditions", :non_transaction
       host_pool.checkout_timeout = was
     end
 
-    it "holds one connection of RED's pool for the whole sync write, on a thread that holds none (REQ-20)" do
+    it "holds one connection of RED's pool for the whole sync write, on a thread that holds none (hardening-1-0-rc2/REQ-20)" do
       use_mode(:sync)
       ActiveRecord::Base.connection_handler.clear_active_connections!(:all)
       allow(host_pool).to receive(:checkout).and_call_original
@@ -434,7 +434,7 @@ RSpec.describe "Captures under the host's database conditions", :non_transaction
       expect(occurrences).to eq(1)
     end
 
-    it "gives a sync capture up after one wait of capture_connection_timeout, storing nothing (REQ-20)" do
+    it "gives a sync capture up after one wait of capture_connection_timeout, storing nothing (hardening-1-0-rc2/REQ-20)" do
       use_mode(:sync)
 
       with_pool_drained(host_pool) do
@@ -446,7 +446,7 @@ RSpec.describe "Captures under the host's database conditions", :non_transaction
       expect(occurrences).to eq(0)
     end
 
-    it "gives an async enqueue to a queue in the host's database up after one wait, enqueueing nothing (REQ-20)" do
+    it "gives an async enqueue to a queue in the host's database up after one wait, enqueueing nothing (hardening-1-0-rc2/REQ-20)" do
       use_mode(:async)
       watch_enqueues(queue_in_database: true)
 
@@ -460,7 +460,7 @@ RSpec.describe "Captures under the host's database conditions", :non_transaction
       expect(occurrences).to eq(0)
     end
 
-    it "enqueues at once, with no checkout, when the queue needs no database connection (REQ-20)" do
+    it "enqueues at once, with no checkout, when the queue needs no database connection (hardening-1-0-rc2/REQ-20)" do
       use_mode(:async)
 
       with_pool_drained(host_pool) do
@@ -472,7 +472,7 @@ RSpec.describe "Captures under the host's database conditions", :non_transaction
       expect(@enqueues.size).to eq(1)
     end
 
-    it "makes no checkout on the request thread, and one bounded wait after the response (REQ-53, REQ-20)" do
+    it "makes no checkout on the request thread, and one bounded wait after the response (hardening-1-0-rc2/REQ-53, hardening-1-0-rc2/REQ-20)" do
       use_mode(:async)
       watch_enqueues(queue_in_database: true)
       env = Rack::MockRequest.env_for("/orders/1")
@@ -520,7 +520,7 @@ RSpec.describe "Captures under the host's database conditions", :non_transaction
   # (reproduced 2026-11-26; design.md, the S1 decision's amendments). The job
   # runs as it is enqueued (perform_enqueued_jobs with a block), and the
   # adapter's enqueue_at is stubbed, not swapped (tasks/lessons.md, 2026-11-23).
-  describe "with a queue adapter that runs the job on the reporting thread and can't schedule a retry (REQ-19, REQ-20)" do
+  describe "with a queue adapter that runs the job on the reporting thread and can't schedule a retry (hardening-1-0-rc2/REQ-19, hardening-1-0-rc2/REQ-20)" do
     around do |example|
       was = host_pool.checkout_timeout
       host_pool.checkout_timeout = 1.0
@@ -539,7 +539,7 @@ RSpec.describe "Captures under the host's database conditions", :non_transaction
       job_class.queue_adapter.performed_jobs.count { |job| job[:job] == job_class }
     end
 
-    it "drops a capture whose write the database refuses, without raising, outside and inside a host transaction (REQ-19)" do
+    it "drops a capture whose write the database refuses, without raising, outside and inside a host transaction (hardening-1-0-rc2/REQ-19)" do
       allow(logs).to receive(:find_or_increment_by_hash).and_raise(ActiveRecord::StatementInvalid, "refused")
 
       expect {
@@ -559,7 +559,7 @@ RSpec.describe "Captures under the host's database conditions", :non_transaction
     # The first capture down this path in a process took 0.09 to 0.29 s more
     # than the next ones (measured 2026-11-26, one checkout each), so the
     # second one is timed. Two exceptions: Rails reports an exception once.
-    it "gives up after one wait of capture_connection_timeout when the pool has run dry, without raising (REQ-20)" do
+    it "gives up after one wait of capture_connection_timeout when the pool has run dry, without raising (hardening-1-0-rc2/REQ-20)" do
       with_pool_drained(host_pool) do
         perform_enqueued_jobs(only: job_class) { report(failure("first")) }
         took = elapsed do
@@ -637,7 +637,7 @@ RSpec.describe "Captures under the host's database conditions", :non_transaction
       end
     end
 
-    describe "with a pool run dry by other threads (REQ-20)" do
+    describe "with a pool run dry by other threads (hardening-1-0-rc2/REQ-20)" do
       let(:dry) { ActiveRecord::ConnectionTimeoutError.new("could not obtain a connection from the pool") }
 
       around do |example|

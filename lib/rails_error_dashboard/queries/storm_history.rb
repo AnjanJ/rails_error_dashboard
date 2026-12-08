@@ -18,7 +18,7 @@ module RailsErrorDashboard
         }
       rescue => e
         RailsErrorDashboard::Logger.error(
-          "[RailsErrorDashboard] StormHistory query failed: #{e.message}"
+          "StormHistory query failed: #{e.message}"
         )
         { active: nil, recent: nil, events: [] }
       end

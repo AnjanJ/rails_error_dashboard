@@ -76,7 +76,7 @@ links to its full notes in the [CHANGELOG](https://github.com/AnjanJ/rails_error
 | [0.16.0](https://github.com/AnjanJ/rails_error_dashboard/blob/main/CHANGELOG.md#0160-2026-10-15) | Run the installer and `db:migrate`, as in [The upgrade](#the-upgrade): two new migrations, for occurrence context history and the capture source. Behaviour to check: with source code integration on, errors reported through `ManualErrorReporter` no longer get View Source; Platform Comparison shows an app with errors on only one platform as "Not rated"; an invalid `git_branch_strategy` is now a warning at boot. |
 | [0.16.1](https://github.com/AnjanJ/rails_error_dashboard/blob/main/CHANGELOG.md#0161-2026-10-20) | No action. Platform health scores change: an evenly split app can now be Healthy, a platform with nothing resolved in the period is scored on volume alone and says so, and a platform with no errors in the period gets no card. On Rails 7.0.0 to 7.0.8.7, RED now logs a warning at boot: upgrade to Rails 7.0.10 or later to record request errors. (RED 1.0 needs Rails 7.2.) |
 | [0.16.2](https://github.com/AnjanJ/rails_error_dashboard/blob/main/CHANGELOG.md#0162-2026-10-22) | No action. |
-| [0.17.0](https://github.com/AnjanJ/rails_error_dashboard/blob/main/CHANGELOG.md#0170-2026-10-29) | No migrations. Live updates stay off until you set `enable_live_updates = true`; a custom index view that subscribed to the old streams must render `red_live_updates_tags` instead, as in [Real-time updates](https://github.com/AnjanJ/rails_error_dashboard/blob/main/docs/guides/REAL_TIME_UPDATES.md#upgrading-to-0170). API-only apps: RED no longer adds app-wide sessions or cookies, and the dashboard's cookie is `_rails_error_dashboard_session`. With `async_logging` and `custom_fingerprint` both on, custom-fingerprinted groups restart once. Messages over 10,000 characters and params over about 64 KB are cut, with a marker. |
+| [0.17.0](https://github.com/AnjanJ/rails_error_dashboard/blob/main/CHANGELOG.md#0170-2026-10-29) | No migrations. Live updates stay off until you set `enable_live_updates = true`; a custom index view that subscribed to the old streams must render `red_live_updates_tags` instead, as in [Real-time updates](/rails_error_dashboard/docs/guides/real-time-updates/#upgrading-to-0170). API-only apps: RED no longer adds app-wide sessions or cookies, and the dashboard's cookie is `_rails_error_dashboard_session`. With `async_logging` and `custom_fingerprint` both on, custom-fingerprinted groups restart once. Messages over 10,000 characters and params over about 64 KB are cut, with a marker. |
 | [0.18.0](https://github.com/AnjanJ/rails_error_dashboard/blob/main/CHANGELOG.md#0180-2026-10-31) | No migrations. If you use `webhook_urls`, three event names change and every post gains fields: see [Webhook changes in 0.18.0](#webhook-changes-in-0180). Several things are deprecated, none of which stops your app booting: see [Deprecations in 0.18.0](#deprecations-in-0180). |
 | 1.0.0 | Needs Rails 7.2 and Ruby 3.3. See [0.x to 1.0](#0x-to-10). Optional: a fresh install's `user_id` columns are `bigint` from 1.0.0-rc.2, and an existing install keeps its own; to store user IDs over 2,147,483,647 on PostgreSQL or MySQL, [widen `user_id` to bigint](#widen-user_id-to-bigint). |
 
@@ -154,6 +154,10 @@ Nothing in [docs/PUBLIC_API.md](https://github.com/AnjanJ/rails_error_dashboard/
   upgrade were typed, so they show as unverified too. The assignee isn't marked: it is who should
   investigate, not who acted. The upgrade adds two columns; see
   [`dashboard_actor`](/rails_error_dashboard/docs/guides/configuration/#authentication--access).
+- **RED's log lines start with `[RailsErrorDashboard]` once** (from 1.0.0-rc.2). Lines that carried it
+  twice, carried none, or spelled it `[Rails Error Dashboard]` now start with `[RailsErrorDashboard]`, once,
+  and a deprecation warning starts `[RailsErrorDashboard] DEPRECATION:`. If a log filter or alert of yours
+  matches the old spelling, change it.
 
 ### The steps
 
@@ -230,7 +234,8 @@ Discord, Telegram, PagerDuty and email messages don't change.
 ## Deprecations in 0.18.0
 
 Nothing here stops your app booting. Each one logs a warning once, starting
-`[Rails Error Dashboard] DEPRECATION:`, and keeps working until the release shown.
+`[RailsErrorDashboard] DEPRECATION:` (`[Rails Error Dashboard] DEPRECATION:` before 1.0.0-rc.2), and keeps
+working until the release shown.
 
 | If you use | Do this | Goes in |
 |---|---|---|

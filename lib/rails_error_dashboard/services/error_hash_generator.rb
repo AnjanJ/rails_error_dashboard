@@ -151,7 +151,7 @@ module RailsErrorDashboard
         first_app_location && (first_app_location.absolute_path || first_app_location.path)
       rescue => e
         RailsErrorDashboard::Logger.debug(
-          "[RailsErrorDashboard] extract_app_frame_from_locations failed: #{e.message}"
+          "extract_app_frame_from_locations failed: #{e.message}"
         )
         nil
       end
@@ -467,7 +467,7 @@ module RailsErrorDashboard
         Digest::SHA256.hexdigest(result)[0..15]
       rescue => e
         RailsErrorDashboard::Services::CaptureFailureLog.report("Services::ErrorHashGenerator.try_custom_fingerprint", e, exception) do
-          "[RailsErrorDashboard] Custom fingerprint lambda failed: #{e.class} - #{e.message}. Falling back to default hash."
+          "Custom fingerprint lambda failed: #{e.class} - #{e.message}. Falling back to default hash."
         end
         nil
       end

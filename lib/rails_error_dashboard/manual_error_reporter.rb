@@ -120,7 +120,7 @@ module RailsErrorDashboard
       # and passing it on would keep the illusion that it does.
       if severity.present?
         RailsErrorDashboard::Logger.debug(
-          "[RailsErrorDashboard] ManualErrorReporter: severity: is ignored — " \
+          "ManualErrorReporter: severity: is ignored — " \
           "severity is classified from error_type (#{error_type})."
         )
       end

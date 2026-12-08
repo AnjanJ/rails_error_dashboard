@@ -189,6 +189,12 @@ RSpec.describe "The public API page" do
     )
   end
 
+  it "keeps a deprecation warning's prefix for 1.x, spelled as RED writes it (hardening-1-0-rc2/REQ-74)" do
+    private_part = page[/^## What's private.*\z/m].to_s
+
+    expect(private_part.squish).to include("a deprecation warning starts `#{RailsErrorDashboard::Deprecation::PREFIX}`")
+  end
+
   it "links the pages with the details (public-api-and-policies/REQ-1)" do
     expect(page).to include("guides/CONFIGURATION.md", "API_REFERENCE.md", "WEBHOOKS.md", "PLUGIN_SYSTEM.md", "VERSIONING.md")
   end

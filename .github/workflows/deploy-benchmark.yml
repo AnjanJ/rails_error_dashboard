@@ -6,7 +6,7 @@ name: Deploy benchmark
 # on the stack and Ruby chosen beside it (benchmark/load/stacks.rb).
 # "none" runs the probe, which tries what the shapes rely on, and the rows on
 # each queue, on both of the free runner architectures.
-# Spec: .shipkit/specs/deploy-shape-benchmark/.
+# Spec: .shipkit/specs/_shipped/deploy-shape-benchmark/.
 on:
   workflow_dispatch:
     inputs:

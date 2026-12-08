@@ -191,7 +191,7 @@ module RailsErrorDashboard
         true
       rescue LoadError, StandardError => e
         @broadcast_unavailable_until = Time.current + 60
-        RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] Broadcast not available (pausing 60s): #{e.message}")
+        RailsErrorDashboard::Logger.debug("Broadcast not available (pausing 60s): #{e.message}")
         false
       end
     end

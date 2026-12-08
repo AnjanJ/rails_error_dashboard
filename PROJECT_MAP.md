@@ -1,6 +1,6 @@
 # PROJECT_MAP — rails_error_dashboard
 
-> Map generated at commit `b2357ef` on `main` (v0.16.1). Refresh with `/shipkit:map`.
+> Map generated at commit `e4fe9daf` on `feat/hardening-known-gaps` (VERSION 1.0.0-rc.1; rc.2 in progress). Refresh with `/shipkit:map`.
 > This is a navigational index. Claims here are verified at write time but source is truth —
 > always re-check the specific file before acting on a pointer.
 
@@ -10,7 +10,7 @@ Rails Engine — a free, open-source Sentry alternative that runs **inside the h
 process**, with no external services. It captures exceptions via `Rails.error`, the Rack
 middleware, boot-crash capture, and manual reporting, then serves a self-contained dashboard UI
 for triage, analytics, notifications, and issue-tracker sync. Aimed at solo founders, indie
-hackers, and small teams. Currently 0.18.1 (`VERSION` in `lib/rails_error_dashboard/version.rb`), with 1.0.0.rc1 next;
+hackers, and small teams. Currently 1.0.0-rc.1 (`VERSION` in `lib/rails_error_dashboard/version.rb`), with 1.0.0-rc.2 being built on this branch (due 2026-12-11);
 see `docs/VERSIONING.md` and `docs/PUBLIC_API.md` for what 1.0 promises.
 
 ## Stack
@@ -20,7 +20,7 @@ see `docs/VERSIONING.md` and `docs/PUBLIC_API.md` for what 1.0 promises.
 - **Cache/queue:** host's ActiveJob backend (Sidekiq / Solid Queue / inline); Rails cache for analytics
 - **Runtime deps (gemspec):** `rails >= 7.2`, `pagy ~> 43.0`, `groupdate ~> 6.0`, `concurrent-ruby ~> 1.3` (storm-protection primitives). Optional, degrade gracefully: `browser`, `chartkick`, `httparty`, `turbo-rails`
 - **No asset pipeline** — all CSS/JS inline in the layout; external libs (Bootstrap JS, Chart.js, Highlight.js) via CDN only
-- **Test:** RSpec (381 `*_spec.rb` files under `spec/`, 5,966 examples at 0.16.1) + chaos integration tests. Run `bundle exec rspec` or `bin/pre-release-test all`; `bin/with-ruby` runs a command under the Ruby in `.ruby-version` (the git hooks use it). CI's matrix is Ruby 3.3–4.0 × Rails 7.2–8.1 (`.github/workflows/test.yml`). Specs need the gitignored `spec/dummy/db/test.sqlite3` to exist.
+- **Test:** RSpec (465 `*_spec.rb` files under `spec/`; CLAUDE.md's 5,966-example count is from 0.16.1 and is stale) + chaos integration tests. Run `bundle exec rspec` or `bin/pre-release-test all`; `bin/with-ruby` runs a command under the Ruby in `.ruby-version` (the git hooks use it). CI's matrix is Ruby 3.3–4.0 × Rails 7.2–8.1, with PostgreSQL, MySQL and MariaDB jobs (`.github/workflows/test.yml`).
 
 ## Frontend interaction model
 - **Model:** server-rendered ERB, engine-served; progressive enhancement with inline JS. No SPA, no Stimulus/importmap.
@@ -44,9 +44,9 @@ see `docs/VERSIONING.md` and `docs/PUBLIC_API.md` for what 1.0 promises.
 | `lib/rails_error_dashboard/value_objects/` | `error_context`, `llm_call_event`, `occurrence_snapshot` |
 | `lib/rails_error_dashboard/integrations/` | Outbound OpenTelemetry + LLM tracing |
 | `lib/rails_error_dashboard/subscribers/` | AS::Notifications subscribers (breadcrumbs, rack-attack, ActionCable, ActiveStorage, LLM, issue-tracker) |
-| `lib/rails_error_dashboard/middleware/` | `error_catcher.rb`, `rate_limiter.rb` Rack middleware |
+| `lib/rails_error_dashboard/middleware/` | `error_catcher.rb`, `rate_limiter.rb`, `dashboard_session.rb` (cookies/session for API-only hosts) |
 | `lib/rails_error_dashboard/plugins/` | Built-in plugin examples (audit log, Jira, metrics) |
-| `lib/generators/rails_error_dashboard/` | `install`, `uninstall`, `solid_queue` generators |
+| `lib/generators/rails_error_dashboard/` | `install`, `uninstall` generators (the `solid_queue` generator is gone; `docs/guides/SOLID_QUEUE_SETUP.md` remains) |
 | `lib/tasks/` | Rake tasks |
 | `app/models/rails_error_dashboard/` | ActiveRecord models (see Data model) |
 | `app/controllers/rails_error_dashboard/` | `errors`, `health`, `locales`, `webhooks`, `application` controllers |
@@ -54,25 +54,27 @@ see `docs/VERSIONING.md` and `docs/PUBLIC_API.md` for what 1.0 promises.
 | `app/mailers/rails_error_dashboard/` | Error notification + digest mailers |
 | `app/views/rails_error_dashboard/` | Dashboard ERB views + mailer views |
 | `config/routes.rb`, `config/locales/` | Engine routes (mounted by host); 11 locale files |
-| `db/migrate/` | 52 migrations (latest 20261015000002, capture_source) |
+| `db/migrate/` | 55 migrations (latest 20261129000001, group-identity index on MySQL; also `actor_verified` and a repaired group-identity index on PostgreSQL) |
 | `spec/` | RSpec unit/integration/system specs (`spec/dummy/` host app) |
 | `test/pre_release/` | Chaos test scripts + Rails-app templates; orchestrated by `bin/pre-release-test` |
-| `bin/` | Dev scripts: `pre-release-test`, `check-schema-parity`, `i18n-check`, `i18n-merge`, `with-ruby`, `smoke-test`, `full-integration-test` |
-| `docs/` | Guides (QUICKSTART, FEATURES, API_REFERENCE, PRODUCTION, UPGRADING, UNINSTALL, PLUGIN_SYSTEM, LLM_OBSERVABILITY, ...) and `docs/guides/` |
-| `_guides/`, `_reference/` | Hand-maintained Jekyll copies of `docs/guides/` and top-level docs (lowercase, hyphenated filenames; they drift) |
-| `.shipkit/` | `decisions/`, `specs/` (released ones under `specs/_shipped/`), `research/` |
+| `bin/` | Dev scripts: `pre-release-test`, `check-schema-parity`, `i18n-check`, `i18n-merge`, `with-ruby`, `smoke-test`, `full-integration-test`, `benchmark`, `benchmark-load` |
+| `benchmark/` | Overhead benchmark (`harness.rb`, `scenarios.rb`) and `benchmark/load/` (Docker/compose deploy-shape load test: `shapes.rb`, `stacks.rb`, `runner.rb`, `traffic.js`) |
+| `docs/` | Guides (QUICKSTART, FEATURES, API_REFERENCE, PRODUCTION, UPGRADING, UNINSTALL, PLUGIN_SYSTEM, PUBLIC_API, VERSIONING, WEBHOOKS, ...) and `docs/guides/` |
+| `_guides/`, `_reference/`, `_getting_started/`, `_features/` | Hand-maintained Jekyll copies of `docs/guides/` and top-level docs (lowercase, hyphenated filenames; they drift) |
+| `.shipkit/` | `decisions/` (0001-0011), `specs/` (released ones under `specs/_shipped/`), `research/`, `product.md`, `state.md` (session handoff) |
 | `tasks/` | Gitignored (`.gitignore`): local handoffs, audit notes, release-note drafts. Not in the repo |
 
 ## Core modules / domains
-- **Capture** (`error_reporter.rb`, `middleware/error_catcher.rb`, `manual_error_reporter.rb`, `services/crash_capture.rb`) — ingest paths: `Rails.error.subscribe`, Rack middleware, manual API, boot-crash capture. Owns turning a raw exception into a normalized record; persistence is delegated to `Commands::LogError`. Records a `capture_source` (migration 20261015000002). Host-app safety: never raises, never blocks, always re-raises the original.
+- **Capture** (`error_reporter.rb`, `middleware/error_catcher.rb`, `manual_error_reporter.rb`, `services/crash_capture.rb`) — ingest paths: `Rails.error.subscribe`, Rack middleware, manual API, boot-crash capture. Owns turning a raw exception into a normalized record; persistence is delegated to `Commands::LogError`. Records a `capture_source` (migration 20261015000002). Writes go through `services/capture_write_guard.rb` (defers inside a host transaction, survives rollback/read-only/drained pool; `config.isolate_capture_writes`), and failures log one throttled line via `services/capture_failure_log.rb`. Host-app safety: never raises, never blocks, always re-raises the original.
 - **Commands (writes)** (`commands/`) — `LogError`, `FindOrIncrementError` (dedup + reopen), workflow ops (resolve/mute/snooze/assign/priority/status), batch ops, baselines, cascade upserts, issue create/link, `RecordOccurrenceContext`, `Flush*` commands for buffered counters, `DropAllTables` (uninstall).
-- **Queries (reads)** (`queries/`) — `DashboardStats`, `AnalyticsStats`, `ErrorsList`, `PlatformComparison`, `HealthStatus` (feeds `health_controller.rb`), plus health summaries for DB, cache, jobs, N+1, ActionCable, ActiveStorage, LLM, rack-attack, swallowed exceptions, missing translations, boot errors.
-- **Services (algorithms)** (`services/`) — `ErrorNormalizer`, `ErrorHashGenerator` (fingerprinting; `custom_fingerprint` documented in FEATURES), `BacktraceParser`, `CascadeDetector`, `SeverityClassifier`, `PlatformDetector`, `BaselineCalculator`, `SensitiveDataFilter`, `UrlSafety`, `SourceCodeReader`, payload builders (Slack/Discord/PagerDuty/Telegram/webhook), `WebhookSigner`/`WebhookDelivery` (signed outbound webhooks), issue clients (GitHub/GitLab/Codeberg/Linear), LLM helpers.
+- **Queries (reads)** (`queries/`) — `DashboardStats`, `AnalyticsStats`, `ErrorsList`, `PlatformComparison`, `HealthStatus` (feeds `health_controller.rb`), `MttrStats`, `FilterOptions`, plus health summaries for DB, cache, jobs, N+1, ActionCable, ActiveStorage, LLM, rack-attack, swallowed exceptions, missing translations, boot errors.
+- **Services (algorithms)** (`services/`) — `ErrorNormalizer`, `ErrorHashGenerator` (fingerprinting: grouping v2 recipe, stable for 1.x, with rc.1's v1 recipe kept as fallback; decision 0010; `custom_fingerprint` documented in FEATURES), `BacktraceParser`, `CascadeDetector`, `SeverityClassifier`, `PlatformDetector`, `BaselineCalculator`, `SensitiveDataFilter`, `UrlSafety`, `SourceCodeReader`, payload builders (Slack/Discord/PagerDuty/Telegram/webhook), `WebhookSigner`/`WebhookDelivery` (signed outbound webhooks), issue clients (GitHub/GitLab/Codeberg/Linear), LLM helpers.
 - **Storm protection** (`services/storm_protection/`) — `circuit_breaker`, `count_buffer`, `fingerprint_buckets`, `gate`. Flood guard via circuit breaking + adaptive sampling; flushed by `StormFlushJob` / `commands/flush_storm_counts.rb`.
 - **Notifications** (`app/jobs/*_notification_job.rb`, `services/*payload_builder.rb`, `notification_throttler.rb`, `notification_burst_summary_job.rb`, `scheduled_digest_job.rb`) — Slack, Email, Discord, PagerDuty, Telegram, generic webhook; throttled, dispatched async.
 - **Issue tracking** (`services/*issue_client.rb`, `subscribers/issue_tracker_subscriber.rb`, `webhooks_controller.rb`) — create/link/close issues with two-way webhook sync.
 - **LLM observability** (`integrations/llm_*`, `subscribers/llm_call_subscriber.rb`, `queries/llm_health_summary.rb`).
 - **Plugin system** (`plugin.rb`, `plugin_registry.rb`, `plugins/`) — see `docs/PLUGIN_SYSTEM.md`.
+- **Audit actor** (`config.dashboard_actor`; `commands/resolve_error.rb`, `mute_error.rb`, `snooze_error.rb`, `update_error_status.rb`; `actor_verified` column) — records who resolved or muted an error.
 - **Install/uninstall** (`lib/generators/rails_error_dashboard/`, `queries/uninstall_plan.rb`) — see Gotchas for database mode behaviour.
 
 ## Data model
@@ -106,12 +108,15 @@ Tables are namespaced `rails_error_dashboard_*`. Base class `ErrorLogsRecord` en
   - **Eleven-locale i18n (0.9.0, Aug 2026)** with a private I18n backend so host config cannot alter RED's dictionary.
   - **Hardening/audit era (0.9 through 0.16.1, Aug–Oct 2026):** security advisories and the credential guard (0.14.2, `b00c8e5`), setup/uninstall hardening (0.14.3–0.14.4), a migration-replay data-loss fix (`2075c6b`), Solid Queue hands-off decision (0.14.3), then 0.15.0 (health endpoint, signed webhooks, Telegram, boot-crash capture, UUID users) and 0.16.0 (occurrence context history, capture source, Rails 7.0 middleware fix).
   - 0.16.1 (2026-10): boot warning for Rails < 7.0.10 (`c44dc00`) and platform health score rework (`59554ab`).
-- **Heading toward:** stabilising toward v1.0.0 via audit-driven correctness fixes, docs accuracy and spec coverage rather than new surfaces (inference from the last ~40 commits). `ROADMAP.md` holds the planned items; statuses there can lag, verify upstream.
-- **Decisions of record:** `.shipkit/decisions/0001-red-never-writes-other-gems-files.md`; amendments recorded inside spec `design.md` files (e.g. `audit-fixes-0-16-1` amends `audit-fixes-0-16-0`). Rationale otherwise in `CLAUDE.md`, `CHANGELOG.md` (release-please), commit bodies and `docs/MIGRATION_STRATEGY.md`.
+  - 0.17-0.18.1 (Oct-Nov 2026): capture/host-hygiene hardening, deprecations, a public-API freeze, signed webhook contract v1, and deploy-shape benchmarks (`benchmark/load/`).
+  - **1.0.0-rc.1** (Rails 7.2 / Ruby 3.3 minimums, async enqueue after the response, upgrade matrix on three databases), then the **rc.2 hardening sprint** (spec `hardening-1-0-rc2`, tracking issue #374): grouping v2 (#375, #377), captures that survive host rollbacks and starved pools (#381), notification retries, opt-in occurrence retention, `dashboard_actor`, a unique group-identity index on PostgreSQL and MySQL (#386, #387), CSP nonces, MariaDB 10.11 in CI.
+- **Heading toward:** rc.2 by 2026-12-11 (PR 13 of 13 in flight: known-gap fixes under the No Known Gaps rule), rc.3 by 2026-12-17 if needed, 1.0.0 by 2026-12-31 (dates from the spec's Purpose). 1.x is a stability release (decision 0002). `ROADMAP.md` holds the planned items; statuses there can lag, verify upstream.
+- **Decisions of record:** `.shipkit/decisions/` 0001-0011 (e.g. 0001 never writes other gems' files, 0002 1.0 is a stability release, 0003 minimums, 0009 defer async enqueue, 0010 grouping recipe stable for 1.x, 0011 log wording is private); amendments recorded inside spec `design.md` files (e.g. `audit-fixes-0-16-1` amends `audit-fixes-0-16-0`). Rationale otherwise in `CLAUDE.md`, `CHANGELOG.md` (release-please), commit bodies and `docs/MIGRATION_STRATEGY.md`.
 
 ## Specs & decisions
 - Decision log: `.shipkit/decisions/`.
-- Specs (each has `spec.md`, `design.md`, `tasks.md`): in-flight specs sit directly under `.shipkit/specs/`; released ones move to `.shipkit/specs/_shipped/` with a `> Status: shipped in …` line (see its README). Shipped through 0.16.1: `audit-fixes-0-16-0`, `audit-fixes-0-16-1`, `capture-source`, `credential-guard`, `environment-awareness`, `evidence-integrity`, `evidence-integrity-followup`, `occurrence-context-history`, `rails-70-request-capture`, `setup-hardening-0-14-3`, `solid-queue-hands-off`.
+- Active spec: `.shipkit/specs/hardening-1-0-rc2/` (`spec.md`, `design.md`, `tasks.md`, `intake.md`; Status: open). Session handoff: `.shipkit/state.md`.
+- Released specs move to `.shipkit/specs/_shipped/` (30 of them, including `release-1-0-rc1`, `deploy-shape-benchmark`, `webhook-v1`, `public-api-and-policies`; see its README).
 - Research: `.shipkit/research/` (uniqueness evidence, OSS business-case file).
 
 ## Gotchas
@@ -121,19 +126,21 @@ Tables are namespaced `rails_error_dashboard_*`. Base class `ErrorLogsRecord` en
 - **Separate DB installs** — corrected: with a separate database selected (`--separate-database`, or `use_separate_database = true` detected in an existing initializer), the installer copies migrations to `db/error_dashboard_migrate/` (`install_generator.rb` ~line 344, since #83); otherwise `db/migrate/`. Since #93 it skips any migration the app already has in **either** folder (~lines 353-368), so an app moving from the main DB must move the files itself (`git mv db/migrate/*.rails_error_dashboard.rb db/error_dashboard_migrate/`; `docs/guides/DATABASE_OPTIONS.md`, "Moving From the Main Database to a Separate One"). `ErrorLogsRecord.connects_to` only fires when the `database.yml` entry exists, otherwise it logs an error and errors are NOT recorded (`engine.rb` lines 9-22). `USE_SEPARATE_ERROR_DB=true` env also sets the flag (`configuration.rb`).
 - **Build-environment skip** — when `SECRET_KEY_BASE_DUMMY` is set (Docker asset precompile), the engine skips ALL runtime features (`engine.rb`).
 - **Migrations are incremental over a squash** and must be replay-safe: a replay once wiped every error's environment (`2075c6b`). Timestamps are fixed; the installer must not reuse them. Two schema dumps in the demo app are generated, never hand-edited. `bin/check-schema-parity` exists for this.
-- **Docs have two copies** — `_guides/` and `_reference/` mirror `docs/`; edit both, and grep content not filenames to find stale text.
+- **Docs have two copies** — `_getting_started/`, `_guides/`, `_features/` and `_reference/` mirror `docs/` with site links; edit both. `spec/docs/jekyll_copies_spec.rb` fails when a copy lacks a line of its page.
 - **Private I18n backend** — never write fixture locales into `config/locales/`; they break unrelated model specs. Dashboard strings go through `red_t`.
 - **Optional deps degrade silently** — code must work without `browser`/`chartkick`/`httparty`/`turbo-rails`; test both ways.
-- **Spec hazards** — global config leaks between specs (reset in `after`), never run two rspec processes at once on the shared SQLite test DB, and keep `spec/dummy/db/test.sqlite3` in place.
+- **Spec hazards** — global config leaks between specs (reset in `after`), never run two rspec processes at once on the shared SQLite test DB.
 - **Pre-commit runs chaos tests** — Lefthook stage 2 runs `bin/pre-release-test all`. Skip with `LEFTHOOK_EXCLUDE=chaos-tests`.
-- **Solid Queue** — RED never writes Solid Queue's files (decision 0001); `solid_queue` generator and `services/solid_queue_config_check.rb` only advise.
+- **Solid Queue** — RED never writes Solid Queue's files (decision 0001); `services/solid_queue_config_check.rb` only advises.
+- **Log wording is private** (decision 0011) and every RED log line starts with `[RailsErrorDashboard]`; failure lines must carry no message, params, URL or backtrace (`capture_failure_log.rb`).
+- **Grouping recipe is frozen for 1.x** (decision 0010): changing `error_hash_generator.rb` regroups users' errors.
 
 ## External touchpoints
 - **Notifications:** Slack, Email, Discord, PagerDuty, Telegram, signed generic webhooks — `app/jobs/*_notification_job.rb`, `services/*payload_builder.rb`, `services/webhook_delivery.rb`.
 - **Issue trackers:** GitHub / GitLab / Codeberg / Linear — `services/*_issue_client.rb`; inbound via `webhooks_controller.rb` (`POST webhooks/:provider`).
 - **OpenTelemetry:** `integrations/o_tel.rb`, `integrations/tracer.rb`, `integrations/llm_span_processor.rb`.
 - **LLM providers:** `services/llm_client.rb`, `llm_cost_estimator.rb`, `subscribers/llm_call_subscriber.rb`.
-- **Deploy/release:** distributed as a RubyGem via release-please. CI in `.github/workflows/` — `ci.yml`, `test.yml`, `release.yml`, `pages.yml` (docs site), `smoke-test-demo.yml`. Live demo at `rails-error-dashboard.anjan.dev`.
+- **Deploy/release:** distributed as a RubyGem via release-please. CI in `.github/workflows/` — `ci.yml`, `test.yml`, `release.yml`, `pages.yml` (docs site), `smoke-test-demo.yml`, plus dispatch-only `upgrade-matrix.yml` and `deploy-benchmark.yml`. Live demo at `rails-error-dashboard.anjan.dev`.
 
 ## Pointers to deeper docs
 - `CLAUDE.md` — architecture rules, testing, gotchas.
@@ -142,4 +149,5 @@ Tables are namespaced `rails_error_dashboard_*`. Base class `ErrorLogsRecord` en
 - `ROADMAP.md`, `CHANGELOG.md`; `.shipkit/` specs and decisions.
 
 ## Unverified / open questions
+- The working tree has uncommitted changes (benchmark/load, `create_issue_job.rb`, `spec_helper.rb`, workflow files); the map reflects HEAD plus a directory listing, not those edits.
 - Live-update (Turbo Streams) behaviour was inferred from `error_broadcaster.rb` and docs, not traced end to end `(unverified)`.

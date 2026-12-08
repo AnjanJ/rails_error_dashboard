@@ -59,7 +59,7 @@ module RailsErrorDashboard
 
         new(nil).send(:convert_locations, locations)
       rescue => e
-        RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] BacktraceParser.from_locations failed: #{e.message}")
+        RailsErrorDashboard::Logger.debug("BacktraceParser.from_locations failed: #{e.message}")
         []
       end
 

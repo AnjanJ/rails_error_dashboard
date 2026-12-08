@@ -227,7 +227,7 @@ module RailsErrorDashboard
     @detected_git_sha = begin
       Services::GitHeadReader.call(defined?(Rails) && Rails.respond_to?(:root) ? Rails.root : nil)
     rescue => e
-      RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] Could not detect git SHA: #{e.class}: #{e.message}")
+      RailsErrorDashboard::Logger.debug("Could not detect git SHA: #{e.class}: #{e.message}")
       nil
     end
   end

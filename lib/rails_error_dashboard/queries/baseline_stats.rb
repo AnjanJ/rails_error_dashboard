@@ -71,7 +71,7 @@ module RailsErrorDashboard
           }
         end
       rescue => e
-        RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] current_anomalies failed: #{e.class}: #{e.message}")
+        RailsErrorDashboard::Logger.debug("current_anomalies failed: #{e.class}: #{e.message}")
         []
       end
 

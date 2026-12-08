@@ -3,7 +3,7 @@
 # The template `rails new` applies when benchmark/load/Dockerfile makes the load
 # test's app. It adds RED the way the README does, with its installer, and the
 # two pages the load test sends traffic to. Everything else stays as the
-# generator made it (.shipkit/specs/deploy-shape-benchmark/, REQ-8).
+# generator made it (.shipkit/specs/_shipped/deploy-shape-benchmark/, REQ-8).
 
 # The RED under test: this checkout, which the Dockerfile copies to /red.
 # RED=off runs the same image without it: the gem isn't required, and the

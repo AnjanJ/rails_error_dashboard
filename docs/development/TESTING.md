@@ -148,6 +148,7 @@ DATABASE_URL="postgres://localhost/red_test?pool=10" bundle exec rspec --exclude
 ```bash
 mysql -uroot -e "create database red_test character set utf8mb4"
 mysql_tzinfo_to_sql /usr/share/zoneinfo | mysql -uroot mysql   # once per server; groupdate needs the time zone tables
+# on MariaDB: mariadb-tzinfo-to-sql /usr/share/zoneinfo | mariadb -uroot mysql
 DATABASE_URL="trilogy://root@localhost/red_test?pool=10" bundle exec rspec --exclude-pattern "spec/system/**/*"
 ```
 

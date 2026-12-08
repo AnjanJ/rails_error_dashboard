@@ -14,6 +14,9 @@ module RailsErrorDashboard
   #     config.log_level = :debug
   #   end
   module Logger
+    # What every line RED logs starts with, once (hardening-1-0-rc2, REQ-74).
+    PREFIX = "[RailsErrorDashboard]"
+
     # The levels Configuration#validate! accepts: it reads this hash, so the two
     # can't drift apart again (validate! once accepted :fatal while this hash
     # lacked it, and every log call raised). RED emits nothing at :fatal, so it
@@ -112,12 +115,13 @@ module RailsErrorDashboard
         false
       end
 
-      # Format message with gem prefix
+      # The message with RED's prefix, added unless it starts with it already
       #
       # @param message [String] The message to format
       # @return [String] Formatted message with prefix
       def formatted_message(message)
-        "[RailsErrorDashboard] #{message}"
+        text = message.to_s
+        text.start_with?(PREFIX) ? text : "#{PREFIX} #{text}"
       end
     end
   end

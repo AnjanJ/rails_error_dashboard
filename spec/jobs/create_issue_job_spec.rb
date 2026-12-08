@@ -101,11 +101,15 @@ RSpec.describe RailsErrorDashboard::CreateIssueJob do
     end
   end
 
-  it "does not retry when the error is gone" do
+  # CreateIssue answers a deleted error with :not_found, so the job never sees
+  # RecordNotFound and needs no handler of its own for it (hardening-1-0-rc2,
+  # REQ-78).
+  it "discards a deleted error: nothing raised, no retry, the failure counted once (hardening-1-0-rc2/REQ-78)" do
     job = described_class.new(999_999)
 
-    job.perform_now
+    expect { job.perform_now }.not_to raise_error
 
     expect(retries_of(job)).to be_empty
+    expect(failures).to eq(1)
   end
 end

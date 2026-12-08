@@ -47,7 +47,7 @@ module RailsErrorDashboard
         end
       rescue => e
         RailsErrorDashboard::Logger.debug(
-          "[RailsErrorDashboard] FlushSwallowedExceptions failed: #{e.class} - #{e.message}"
+          "FlushSwallowedExceptions failed: #{e.class} - #{e.message}"
         )
       end
 
@@ -67,7 +67,7 @@ module RailsErrorDashboard
         record.save!
       rescue => e
         RailsErrorDashboard::Logger.debug(
-          "[RailsErrorDashboard] FlushSwallowedExceptions.upsert_raise failed for #{class_name}: #{e.message}"
+          "FlushSwallowedExceptions.upsert_raise failed for #{class_name}: #{e.message}"
         )
       end
 
@@ -85,7 +85,7 @@ module RailsErrorDashboard
         record.save!
       rescue => e
         RailsErrorDashboard::Logger.debug(
-          "[RailsErrorDashboard] FlushSwallowedExceptions.upsert_rescue failed for #{class_name}: #{e.message}"
+          "FlushSwallowedExceptions.upsert_rescue failed for #{class_name}: #{e.message}"
         )
       end
 

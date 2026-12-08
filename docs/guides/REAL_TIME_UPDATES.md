@@ -175,4 +175,4 @@ Live updates now work, and they are opt-in: set `config.enable_live_updates = tr
 - [Action Cable overview](https://guides.rubyonrails.org/action_cable_overview.html)
 - [Configuration Guide](CONFIGURATION.md)
 - [Error Sampling & Filtering](ERROR_SAMPLING_AND_FILTERING.md)
-- [Main README](../README.md)
+- [Main README](../../README.md)

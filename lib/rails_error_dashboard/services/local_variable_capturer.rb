@@ -34,7 +34,7 @@ module RailsErrorDashboard
           rescue => e
             # CRITICAL: never let the callback crash the app
             RailsErrorDashboard::Logger.debug(
-              "[RailsErrorDashboard] LocalVariableCapturer callback error: #{e.class} - #{e.message}"
+              "LocalVariableCapturer callback error: #{e.class} - #{e.message}"
             )
           end
 
@@ -62,7 +62,7 @@ module RailsErrorDashboard
           exception.instance_variable_get(LOCALS_IVAR)
         rescue => e
           RailsErrorDashboard::Logger.debug(
-            "[RailsErrorDashboard] LocalVariableCapturer.extract failed: #{e.message}"
+            "LocalVariableCapturer.extract failed: #{e.message}"
           )
           nil
         end
@@ -77,7 +77,7 @@ module RailsErrorDashboard
           exception.instance_variable_get(INSTANCE_VARS_IVAR)
         rescue => e
           RailsErrorDashboard::Logger.debug(
-            "[RailsErrorDashboard] LocalVariableCapturer.extract_instance_vars failed: #{e.message}"
+            "LocalVariableCapturer.extract_instance_vars failed: #{e.message}"
           )
           nil
         end
@@ -218,7 +218,7 @@ module RailsErrorDashboard
           locals
         rescue => e
           RailsErrorDashboard::Logger.debug(
-            "[RailsErrorDashboard] extract_locals failed: #{e.message}"
+            "extract_locals failed: #{e.message}"
           )
           nil
         end
@@ -265,7 +265,7 @@ module RailsErrorDashboard
           result
         rescue => e
           RailsErrorDashboard::Logger.debug(
-            "[RailsErrorDashboard] capture_instance_vars failed: #{e.message}"
+            "capture_instance_vars failed: #{e.message}"
           )
           nil
         end

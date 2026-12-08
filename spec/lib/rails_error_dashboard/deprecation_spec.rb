@@ -12,7 +12,7 @@ RSpec.describe RailsErrorDashboard::Deprecation do
       described_class.warn(:old_thing, message)
 
       expect(Rails.logger).to have_received(:warn)
-        .with("[Rails Error Dashboard] DEPRECATION: #{message}").once
+        .with("[RailsErrorDashboard] DEPRECATION: #{message}").once
     end
 
     it "reports a key once, however often it's used (deprecations-0-18/REQ-2)" do
@@ -42,7 +42,7 @@ RSpec.describe RailsErrorDashboard::Deprecation do
 
     it "also writes to standard error when asked, for a task run from cron (deprecations-0-18/REQ-1)" do
       expect { described_class.warn(:old_thing, message, stderr: true) }
-        .to output("[Rails Error Dashboard] DEPRECATION: #{message}\n").to_stderr
+        .to output("[RailsErrorDashboard] DEPRECATION: #{message}\n").to_stderr
     end
 
     it "stays off standard error otherwise (deprecations-0-18/REQ-1)" do

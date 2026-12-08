@@ -16,15 +16,16 @@ module RailsErrorDashboard
       #
       # @param backtrace [Array<String>, nil] The backtrace lines
       # @param max_lines [Integer] Maximum lines to keep
+      # @param root [String, nil] "#{Rails.root}/" of the process that raised:
+      #   this one's unless the caller knows another (a crash file's)
       # @return [String, nil] Truncated backtrace as a single string
-      def self.truncate(backtrace, max_lines: nil)
+      def self.truncate(backtrace, max_lines: nil, root: rails_root_prefix)
         return nil if backtrace.nil?
 
         max_lines ||= RailsErrorDashboard.configuration.max_backtrace_lines
 
         # Scrubbed per line: a frame label can hold any bytes, and both the sub
         # below and the join (mixed encodings) raise on an invalid one.
-        root = rails_root_prefix
         limited_backtrace = backtrace.first(max_lines).map { |line| shorten_gem_path(EncodingSanitizer.scrub(line), root) }
         result = limited_backtrace.join("\n")
 
@@ -149,7 +150,7 @@ module RailsErrorDashboard
         Digest::SHA256.hexdigest(file_paths.join("|"))[0..15]
       rescue => e
         RailsErrorDashboard::Logger.debug(
-          "[RailsErrorDashboard] signature_from_locations failed: #{e.message}"
+          "signature_from_locations failed: #{e.message}"
         )
         nil
       end

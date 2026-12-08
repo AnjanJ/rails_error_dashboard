@@ -382,6 +382,14 @@ four details the record left open.
 - **The limit counts waiting captures in a per-thread weak map** (`ObjectSpace::WeakMap`, Ruby 3.3+). When a host
   `after_commit` callback raises before RED's, Rails never runs the rest. A counter would then stay full and drop every
   later capture on that thread; a weak map lets the lost ones be collected.
+  Amended 2026-12-07 (T43, REQ-76, with the maintainer's yes): collection waited on the garbage collector, so
+  `CaptureWriteGuard::TransactionEnd` is prepended to Rails' `TransactionManager` the first time a capture waits.
+  After each commit or rollback, if no transaction RED can wait on is open on the thread, the thread's waiting
+  captures are forgotten: each has run or is lost. "Forget those whose own transaction closed" was the first plan
+  and is wrong: a savepoint that commits hands its callbacks to the transaction around it, so it closes while
+  they still wait (probed). Rails 7.2 and 8.0 keep no link from a savepoint to its parent, and the
+  `transaction.active_record` event never fires for a transaction that ran no SQL. The weak keys stay, for a
+  Rails without the two methods. Fired-if: a host issue traced to the hook.
 - **Three kinds of test pass on rc.1, by design.** REQ-53's request-thread check passes on rc.1, which never took a
   connection on the request thread; it fails when the bound is put around `call_async`. The no-database queue, the
   separate database with only the host's pool dry, and RED's own job pass on rc.1 too; they fail against the lease
@@ -1210,6 +1218,10 @@ plain line names the open error, and the answer is still 200.
   alerts are on. `current_counts_by_pair` takes both sources in one UNION ALL, so its 500-pair bound ranks a
   pair on its whole count (amended 2026-11-30, in T40: two lists limited apart could miss a busy pair).
   REQ-66's boot warning goes.
+- **REQ-87** (added 2026-12-07 under the No Known Gaps rule): on MariaDB, which the adapter's `mariadb?`
+  tells apart, the count runs as `SET STATEMENT max_statement_time=<seconds> FOR SELECT COUNT(*) ...`: the
+  limit holds for that one statement, and a count past it raises, which `query_user_count` already turns into
+  nil. MySQL keeps its `MAX_EXECUTION_TIME` hint.
 - **REQ-83** (added 2026-11-29, with the maintainer's yes): the maintainer picks the versions in T51, the
   docs name them, and `spec/migrations` and `spec/db/migrations` run on the oldest MySQL and MariaDB in
   Docker. A MariaDB job in CI needs its own yes.

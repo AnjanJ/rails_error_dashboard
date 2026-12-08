@@ -150,7 +150,7 @@ PreReleaseTestHarness.section("G5: Auto-reopen resolved errors")
 
 # Create and resolve an error
 reopen_error = begin
-  raise RuntimeError, "auto-reopen test #{SecureRandom.hex(8)}"
+  raise RuntimeError, "auto-reopen test p#{SecureRandom.hex(8)}"
 rescue => e
   log_error_and_find(e, { controller_name: "reopen_test", platform: "Web" })
 end
@@ -173,7 +173,7 @@ assert "G5: resolved_at set", reopen_error.resolved_at.present?
 
 # Log the same error again → should reopen
 reopened = begin
-  raise RuntimeError, "auto-reopen test #{SecureRandom.hex(8)}"
+  raise RuntimeError, "auto-reopen test p#{SecureRandom.hex(8)}"
 rescue => e
   # Use same controller/platform to get same hash
   error = RuntimeError.new(reopen_error.message)
@@ -197,7 +197,7 @@ end
 # wont_fix is STICKY (0.13.0): a recurrence is counted on the same row and
 # never reopens it. It used to reopen like a resolved error.
 wontfix_error = begin
-  raise ArgumentError, "wont_fix reopen test #{SecureRandom.hex(8)}"
+  raise ArgumentError, "wont_fix reopen test p#{SecureRandom.hex(8)}"
 rescue => e
   log_error_and_find(e, { controller_name: "wontfix_test", platform: "Web" })
 end

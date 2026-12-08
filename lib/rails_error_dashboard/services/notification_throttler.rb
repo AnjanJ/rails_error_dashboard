@@ -66,7 +66,7 @@ module RailsErrorDashboard
           end
         rescue => e
           # Fail-open: a throttler that cannot decide must not lose a page.
-          RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] NotificationThrottler.claim! failed: #{e.class}: #{e.message}")
+          RailsErrorDashboard::Logger.debug("NotificationThrottler.claim! failed: #{e.class}: #{e.message}")
           true
         end
 
@@ -89,7 +89,7 @@ module RailsErrorDashboard
         def release!(error_log_id, claimed_at)
           ErrorLog.where(id: error_log_id, COOLDOWN_COLUMN => claimed_at).update_all(COOLDOWN_COLUMN => nil) == 1
         rescue => e
-          RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] NotificationThrottler.release! failed: #{e.class}: #{e.message}")
+          RailsErrorDashboard::Logger.debug("NotificationThrottler.release! failed: #{e.class}: #{e.message}")
           false
         end
 
@@ -103,7 +103,7 @@ module RailsErrorDashboard
           cooldown_ok?(error_log)
         rescue => e
           # Fail-open: if throttler breaks, allow notification
-          RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] NotificationThrottler.should_notify? failed: #{e.message}")
+          RailsErrorDashboard::Logger.debug("NotificationThrottler.should_notify? failed: #{e.message}")
           true
         end
 
@@ -126,7 +126,7 @@ module RailsErrorDashboard
           name = RailsErrorDashboard.configuration.current_environment if name.blank?
           allowed.include?(name.to_s)
         rescue => e
-          RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] NotificationThrottler.environment_allowed? failed: #{e.message}")
+          RailsErrorDashboard::Logger.debug("NotificationThrottler.environment_allowed? failed: #{e.message}")
           true
         end
 
@@ -140,7 +140,7 @@ module RailsErrorDashboard
 
           (SEVERITY_RANK[severity] || 0) >= (SEVERITY_RANK[minimum] || 0)
         rescue => e
-          RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] NotificationThrottler.severity_meets_minimum? failed: #{e.message}")
+          RailsErrorDashboard::Logger.debug("NotificationThrottler.severity_meets_minimum? failed: #{e.message}")
           true
         end
 
@@ -153,7 +153,7 @@ module RailsErrorDashboard
 
           thresholds.include?(error_log.occurrence_count)
         rescue => e
-          RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] NotificationThrottler.threshold_reached? failed: #{e.message}")
+          RailsErrorDashboard::Logger.debug("NotificationThrottler.threshold_reached? failed: #{e.message}")
           false
         end
 
@@ -197,7 +197,7 @@ module RailsErrorDashboard
             :suppress
           end
         rescue => e
-          RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] NotificationThrottler.burst_decision failed: #{e.class}: #{e.message}")
+          RailsErrorDashboard::Logger.debug("NotificationThrottler.burst_decision failed: #{e.class}: #{e.message}")
           :notify
         end
 

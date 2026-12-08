@@ -125,7 +125,9 @@ module RailsErrorDashboard
         # Timeout would interrupt this thread wherever it was, inside the driver
         # included, and could leave the host's connection mid-protocol in its
         # pool. SQLite's database is a local file; any other adapter gets a plain
-        # count, unbounded but never interrupted.
+        # count, unbounded but never interrupted. MariaDB ignores MySQL's
+        # MAX_EXECUTION_TIME hint, so it gets its own limit (hardening-1-0-rc2,
+        # REQ-87).
         def bounded_count(model_class)
           return model_class.count unless model_class.respond_to?(:connection_pool)
 
@@ -134,7 +136,11 @@ module RailsErrorDashboard
             when /postgres|postgis/
               postgresql_count(model_class, connection)
             when /mysql|trilogy/
-              model_class.optimizer_hints("MAX_EXECUTION_TIME(#{COUNT_TIMEOUT_MS})").count
+              if connection.respond_to?(:mariadb?) && connection.mariadb?
+                mariadb_count(model_class, connection)
+              else
+                model_class.optimizer_hints("MAX_EXECUTION_TIME(#{COUNT_TIMEOUT_MS})").count
+              end
             else
               model_class.count
             end
@@ -154,10 +160,17 @@ module RailsErrorDashboard
           count
         end
 
+        # MariaDB's limit is in seconds, and SET STATEMENT holds it to this one
+        # statement. A count past it raises, as on MySQL.
+        def mariadb_count(model_class, connection)
+          count_sql = model_class.unscope(:order).select(Arel.star.count).to_sql
+          connection.select_value("SET STATEMENT max_statement_time=#{COUNT_TIMEOUT_MS / 1000.0} FOR #{count_sql}").to_i
+        end
+
         def log_error(message)
           return unless RailsErrorDashboard.configuration.enable_internal_logging
 
-          Rails.logger.warn("[RailsErrorDashboard::UserModelDetector] #{message}")
+          Rails.logger.warn("[RailsErrorDashboard] UserModelDetector: #{message}")
         end
       end
     end

@@ -51,7 +51,7 @@ module RailsErrorDashboard
           # If error reporting fails, log it but DON'T break the app
           RailsErrorDashboard::Services::CaptureFailureLog.report("Middleware::ErrorCatcher#call", e, exception) do
             [
-              "[RailsErrorDashboard] Middleware error reporting failed: #{e.class} - #{e.message}",
+              "Middleware error reporting failed: #{e.class} - #{e.message}",
               e.backtrace&.first(5)&.join("\n")
             ]
           end

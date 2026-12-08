@@ -26,7 +26,7 @@ module RailsErrorDashboard
       raise
     rescue => e
       Rails.logger.error("[RailsErrorDashboard] Failed to send email notification: #{e.message}")
-      Rails.logger.error(e.backtrace&.first(5)&.join("\n")) if e.backtrace
+      Rails.logger.error("[RailsErrorDashboard] Backtrace: #{e.backtrace.first(5).join("\n")}") if e.backtrace
     end
   end
 end

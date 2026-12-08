@@ -716,7 +716,7 @@ end
 - [Groupdate Gem](https://github.com/ankane/groupdate)
 - [DATABASE_OPTIMIZATION.md](DATABASE_OPTIMIZATION.md)
 - [REAL_TIME_UPDATES.md](REAL_TIME_UPDATES.md)
-- [Main README](../README.md)
+- [Main README](../../README.md)
 
 ---
 

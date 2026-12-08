@@ -19,7 +19,7 @@ module RailsErrorDashboard
           # token is only consumed when we were actually about to create.
           unless Services::StormProtection::Gate.issue_creation_allowed?
             RailsErrorDashboard::Logger.warn(
-              "[RailsErrorDashboard] Auto-issue creation rate limit reached — " \
+              "Auto-issue creation rate limit reached — " \
               "skipping issue for ErrorLog ##{error_log.id} (#{error_log.error_type})"
             )
             return

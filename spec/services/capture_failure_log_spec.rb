@@ -37,7 +37,7 @@ RSpec.describe RailsErrorDashboard::Services::CaptureFailureLog do
 
   def summary_lines = lines.grep(/Capture failure in /)
 
-  describe "the summary line (REQ-54)" do
+  describe "the summary line (hardening-1-0-rc2/REQ-54)" do
     it "writes one line for 50 failures with one key, and the next, 60 s later, carries the suppressed count (hardening-1-0-rc2/REQ-54)" do
       50.times do
         failure_log.report("Commands::LogError#capture", store_error, ArgumentError.new("boom"))
@@ -126,7 +126,7 @@ RSpec.describe RailsErrorDashboard::Services::CaptureFailureLog do
     end
   end
 
-  describe "what the summary line leaves out (REQ-55)" do
+  describe "what the summary line leaves out (hardening-1-0-rc2/REQ-55)" do
     it "carries no message, context, param, URL or backtrace (hardening-1-0-rc2/REQ-55)" do
       failure = ActiveRecord::NotNullViolation.new(
         "PG::NotNullViolation: ERROR: null value in column \"error_type\" violates not-null constraint\n" \
@@ -146,7 +146,7 @@ RSpec.describe RailsErrorDashboard::Services::CaptureFailureLog do
     end
   end
 
-  describe "log_level :silent (REQ-56)" do
+  describe "log_level :silent (hardening-1-0-rc2/REQ-56)" do
     it "writes nothing, and never builds the detail (hardening-1-0-rc2/REQ-56)" do
       config.log_level = :silent
       config.enable_internal_logging = true
@@ -159,7 +159,7 @@ RSpec.describe RailsErrorDashboard::Services::CaptureFailureLog do
     end
   end
 
-  describe "the detail (REQ-57)" do
+  describe "the detail (hardening-1-0-rc2/REQ-57)" do
     it "writes the detail of every failure with enable_internal_logging at :debug, under one summary line (hardening-1-0-rc2/REQ-57)" do
       config.enable_internal_logging = true
       config.log_level = :debug

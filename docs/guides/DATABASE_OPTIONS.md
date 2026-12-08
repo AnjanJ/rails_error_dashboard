@@ -388,6 +388,12 @@ support`. Load them once on the server:
 mysql_tzinfo_to_sql /usr/share/zoneinfo | mysql -u root mysql
 ```
 
+On MariaDB, whose newer images have only the `mariadb` names:
+
+```bash
+mariadb-tzinfo-to-sql /usr/share/zoneinfo | mariadb -u root mysql
+```
+
 Managed MySQL (RDS, Cloud SQL, PlanetScale) ships with the tables loaded.
 `rails rails_error_dashboard:verify` checks the conversion against your app's
 configured time zone and prints the fix when it is missing.

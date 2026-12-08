@@ -2,7 +2,7 @@
 
 > Spec accepted at commit `4afd12db` on spec/hardening-1-0-rc2.
 > Status: open
-> Paths: lib/,app/,db/migrate/,config/locales/,spec/,test/pre_release/,bin/pre-release-test,docs/,README.md,rails_error_dashboard.gemspec,_getting_started/,_guides/,_reference/,_features/,.github/workflows/,.shipkit/decisions/,.shipkit/research/,.shipkit/specs/release-1-0-rc1/
+> Paths: lib/,app/,db/migrate/,config/locales/,spec/,test/pre_release/,bin/pre-release-test,docs/,README.md,rails_error_dashboard.gemspec,_getting_started/,_guides/,_reference/,_features/,.github/workflows/,.shipkit/decisions/,.shipkit/research/,.shipkit/specs/_shipped/release-1-0-rc1/,.shipkit/specs/_shipped/deploy-shape-benchmark/
 
 ## Purpose
 Fix every finding of the independent 1.0.0-rc.1 review that held up on verification, before 1.x freezes
@@ -390,8 +390,11 @@ was last seen less than `retention_days` ago (`RetentionCleanupJob.expired_scope
 - **REQ-77.** The intermittent sync-app phase E chaos failure seen in PR 5 shall be reproduced and its cause
   fixed, in RED or in the test.
 - **REQ-78.** RED shall carry none of these known defects: `CreateIssueJob`'s unreachable
-  `rescue ActiveRecord::RecordNotFound`, SimpleCov's `add_filter` deprecation, a spec citing its slug and
-  REQ numbers apart, a stale PROJECT_MAP.md or ROADMAP "Next up", or a spec drifted from its paths.
+  `rescue ActiveRecord::RecordNotFound`, SimpleCov's `add_filter` deprecation, or a spec citing its slug and
+  REQ numbers apart.
+
+  Amended 2026-12-07, with the maintainer's yes: its last two defects, the repository's records, moved to
+  REQ-88, as prose no test can check (the shipkit reviewer found them untested in PR 13).
 
   Added 2026-11-29, with the maintainer's yes, under the No Known Gaps rule (CLAUDE.md). Found in code at
   `e6e29742`: `logger.rb:120` adds the prefix, and at least 20 calls in 10 files pass it again;
@@ -412,6 +415,21 @@ was last seen less than `retention_days` ago (`RetentionCleanupJob.expired_scope
   crash's `config/` and `lib/` frames with `/srv/shop/releases/<timestamp>/` in them and each Capistrano
   deploy opened a new group for one crash (`tasks/scratch/pr8/t52/probe_release_dirs.log`). A crash file
   written before carries no root and is imported as before.
+- **REQ-88.** The repository's records shall match it: PROJECT_MAP.md, ROADMAP's "Next up", and no finished
+  spec left open while later work changes its paths. [untested: prose, verified by reading]
+
+  Split from REQ-78 on 2026-12-07, with the maintainer's yes. Read at `977b12ce`: PROJECT_MAP refreshed from
+  the repository; ROADMAP's "Next up" from GitHub that day (#178 closed, rubytoolbox/catalog#1033 open, the
+  demo on 1.0.0.pre.rc.1); release-1-0-rc1 and deploy-shape-benchmark checked requirement by requirement and
+  moved to `_shipped`. `spec/docs/project_records_spec.rb` guards two parts of it: the paths PROJECT_MAP
+  names exist, and every shipped spec says so.
+- **REQ-87.** While the host's database is MariaDB, when RED counts the host app's users for user impact, a
+  count too slow for the limit shall be ended by the database itself, as on MySQL.
+
+  Added 2026-12-07 under the No Known Gaps rule (CLAUDE.md), found by T51's full suite on MariaDB 10.11.20; the
+  maintainer is told in PR 13. RED bounds the count on MySQL with the `MAX_EXECUTION_TIME` optimizer hint
+  (host-safety-0-18/REQ-8), which MariaDB ignores: the count ran to its end
+  (`spec/helpers/user_model_detector_spec.rb`, got 1 where nil was due).
 
 ## Spikes (they decide requirements; no product code)
 - **S1, host conditions.** Which mechanism stores a capture through a host rollback, through prevented

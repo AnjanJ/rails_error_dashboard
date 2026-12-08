@@ -309,7 +309,7 @@ module RailsErrorDashboard
 
         nil
       rescue => e
-        RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] CurrentAttributes user_id detection failed: #{e.message}")
+        RailsErrorDashboard::Logger.debug("CurrentAttributes user_id detection failed: #{e.message}")
         nil
       end
 
@@ -321,7 +321,7 @@ module RailsErrorDashboard
 
         nil
       rescue => e
-        RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] CurrentAttributes #{attribute_name} detection failed: #{e.message}")
+        RailsErrorDashboard::Logger.debug("CurrentAttributes #{attribute_name} detection failed: #{e.message}")
         nil
       end
     end
