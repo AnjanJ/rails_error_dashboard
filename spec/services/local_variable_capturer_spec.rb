@@ -587,8 +587,7 @@ RSpec.describe RailsErrorDashboard::Services::LocalVariableCapturer do
   end
 
   # hardening-1-0-rc2/REQ-46: a frame is skipped for where it is, not for
-  # "/ruby/" or "rails_error_dashboard" in its path. RED's own repository holds
-  # the dummy app, so its Rails.root contains "rails_error_dashboard".
+  # "/ruby/" or "rails_error_dashboard" in its path.
   describe "which frames it captures (hardening-1-0-rc2/REQ-46)" do
     def skipped?(path)
       described_class.send(:skip_path?, path)
@@ -606,21 +605,33 @@ RSpec.describe RailsErrorDashboard::Services::LocalVariableCapturer do
       described_class.instance_variable_set(:@path_prefixes, nil)
     end
 
+    # The root is made here, not taken from the checkout: a clone or worktree
+    # in a folder of another name has no "rails_error_dashboard" in its path
+    # (hardening-1-0-rc2/T59).
     it "captures a raise in the app's own file under app/ruby/, in a root whose path contains rails_error_dashboard" do
       config = RailsErrorDashboard.configuration
       saved = config.enable_local_variables
       config.enable_local_variables = true
       described_class.enable!
-      expect(Rails.root.to_s).to include("rails_error_dashboard")
 
-      exception = begin
-        LocalCaptureFixture.fail_with(21)
-      rescue ArgumentError => e
-        e
+      Dir.mktmpdir("rails_error_dashboard_host") do |dir|
+        fixture = File.join(dir, "app/ruby/local_capture_fixture.rb")
+        FileUtils.mkdir_p(File.dirname(fixture))
+        FileUtils.cp(Rails.root.join("app/ruby/local_capture_fixture.rb"), fixture)
+        allow(Rails).to receive(:root).and_return(Pathname.new(dir))
+        host = Module.new
+        load(fixture, host)
+
+        exception = begin
+          host::LocalCaptureFixture.fail_with(21)
+        rescue ArgumentError => e
+          e
+        end
+
+        expect(exception.backtrace_locations.first.path).to eq(fixture)
+        expect(fixture).to include("rails_error_dashboard", "/ruby/")
+        expect(described_class.extract(exception)).to include(order_id: 21, total: 42)
       end
-
-      expect(exception.backtrace_locations.first.path).to eq(app_path("app/ruby/local_capture_fixture.rb"))
-      expect(described_class.extract(exception)).to include(order_id: 21, total: 42)
     ensure
       config.enable_local_variables = saved
     end
