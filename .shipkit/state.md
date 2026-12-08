@@ -1,13 +1,13 @@
 # Handoff
 
-> Written 2026-12-07 on feat/hardening-known-gaps (PR 13), from main `67ff9d70`. Nothing is pushed.
-> The push, opening the PR, each later push and the merge each need the maintainer's yes.
+> Written 2026-12-08 on feat/hardening-known-gaps (PR 13, #391), from main `67ff9d70`, to be true once
+> #391 is squash-merged. Every push, merge, release and issue edit needs the maintainer's yes.
 
 ## In flight
-- **`hardening-1-0-rc2`**: every task, T1 to T55, is done. PRs 1-12 are squash-merged (#373, #375, #377, #378,
-  #379, #381, #383, #384, #385, #386, #387, #388). PR 13 (T41-T45, T51, T54, T55: known gaps) is done on this
-  branch and waits for the maintainer's yes to push and open its pull request. Then the rc.2 cut, due 2026-12-11.
-- The tracking issue is #374: items 1-12 ticked; item 13 is PR 13. Never close it.
+- **`hardening-1-0-rc2`**: every task, T1 to T55, is done, in 13 squash-merged PRs (#373, #375, #377, #378,
+  #379, #381, #383, #384, #385, #386, #387, #388, #391). #391's CI passed at `f4e9f704` (29 checks; Upgrade
+  Path skipped); its shipkit review passed (9 of 9). Next: the rc.2 cut, due 2026-12-11.
+- The tracking issue is #374: item 13 is ticked with #391 once it merges. Never close it.
 
 ## Core rule
 - **No Known Gaps** (CLAUDE.md, Core Principles): a gap or bug found during work is fixed, never left in the
@@ -32,9 +32,10 @@
   reproduced deterministically; eleven chaos probes get a letter, `spec/integration/chaos_probes_spec.rb` scans.
 
 ## Next step
-1. With the maintainer's yes: push the branch and open PR 13 with `tasks/scratch/pr13/pr_body.md` (git-ignored).
-   Then watch CI (the new `mysql-8.0` and `mariadb` rows run for the first time); merge (squash) only after a
-   yes; tick #374 item 13 only after a yes. Then the rc.2 cut ("After the gate" in tasks.md).
+1. The rc.2 cut, each step with its own yes: tasks.md "After the gate" (the `rubygems` environment's
+   reviewers, `bin/pre-release-test all` and the upgrade matrix on the head, then a commit with
+   `Release-As: 1.0.0-rc.2`, the release PR, the demo dispatch). Never merge #376. The rc.2 notes draw on
+   "Open questions" below and the bodies of #379 to #391.
 
 ## Open questions
 - The rc.2 notes must also say (PR 13): one log prefix, and deprecation lines now start
@@ -43,10 +44,11 @@
   lost captures stop counting at the end of their transaction (RED prepends a hook to Rails' transaction
   manager once a capture waits). Plus the items listed for PRs 6-12 and PR 8's PR body.
 - Making the `mysql-8.0`, `mariadb` and nine "Host conditions" rows required is a ruleset change and needs a yes.
+  All of them passed on #391.
 - The Upgrade Path job runs only on release PRs and migration PRs (a CI change needs a yes).
 - Not code, untouched: dependabot #371, #372, #380, #390; outside contributor's #389; four old worktrees and
-  about 30 old local branches. Docker containers `red-mysql80` (3309) and `red-mariadb1011` (3310) are left for
-  PR 13's CI; `red-mysql84` is stopped.
+  about 30 old local branches. The local MySQL and MariaDB containers were removed after #391's CI, with a yes:
+  recreate one as the "MySQL 8.4 locally" note below says (8.0 and MariaDB 10.11 the same way, ports 3309, 3310).
 - The local, git-ignored Gemfile.lock has rack 3.2.9 and websocket-driver 0.9.2 (bundle-audit failed on 3.2.8
   and 0.9.0).
 
