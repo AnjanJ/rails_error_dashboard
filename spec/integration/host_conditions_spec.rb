@@ -167,7 +167,8 @@ RSpec.describe "Captures under the host's database conditions", :non_transaction
   end
 
   # Every connection of the pool checked out by other threads, and none held by
-  # this one: the pool has run dry. Checkouts are counted from here on.
+  # this one: the pool has run dry. Checkouts, and the timeout each hands
+  # Rails, are counted from here on.
   def with_pool_drained(pool)
     ActiveRecord::Base.connection_handler.clear_active_connections!(:all)
     ready = Queue.new
@@ -186,10 +187,21 @@ RSpec.describe "Captures under the host's database conditions", :non_transaction
     # example run on its own would time the pool's own wait.
     RailsErrorDashboard::Services::CaptureWriteGuard.lease { nil }
     allow(pool).to receive(:checkout).and_call_original
+    allow(pool).to receive(:acquire_connection).and_call_original
     yield
   ensure
     holders&.size&.times { release << true }
     holders&.each(&:join)
+  end
+
+  # REQ-20's bound, checked as hardening-1-0-rc2/REQ-89 asks: the timeout each
+  # checkout handed Rails, a wait no shorter than it, and one shorter than
+  # halfway to the pool's own timeout, the wait the bound replaces. A thread
+  # woken late can't fail it; a wait on the pool's timeout still does.
+  def expect_bounded_wait(took, pool:, checkouts: 1)
+    expect(pool).to have_received(:acquire_connection).with(timeout).exactly(checkouts).times
+    expect(took).to be >= timeout - 0.005
+    expect(took).to be < (timeout + pool.checkout_timeout) / 2.0
   end
 
   # Where a capture is reported, and the requirements each case covers.
@@ -434,26 +446,26 @@ RSpec.describe "Captures under the host's database conditions", :non_transaction
       expect(occurrences).to eq(1)
     end
 
-    it "gives a sync capture up after one wait of capture_connection_timeout, storing nothing (hardening-1-0-rc2/REQ-20)" do
+    it "gives a sync capture up after one wait of capture_connection_timeout, storing nothing (hardening-1-0-rc2/REQ-20, hardening-1-0-rc2/REQ-89)" do
       use_mode(:sync)
 
       with_pool_drained(host_pool) do
         took = elapsed { report(dry) }
 
-        expect(took).to be_between(timeout - 0.005, timeout + 0.05)
+        expect_bounded_wait(took, pool: host_pool)
         expect(host_pool).to have_received(:checkout).once
       end
       expect(occurrences).to eq(0)
     end
 
-    it "gives an async enqueue to a queue in the host's database up after one wait, enqueueing nothing (hardening-1-0-rc2/REQ-20)" do
+    it "gives an async enqueue to a queue in the host's database up after one wait, enqueueing nothing (hardening-1-0-rc2/REQ-20, hardening-1-0-rc2/REQ-89)" do
       use_mode(:async)
       watch_enqueues(queue_in_database: true)
 
       with_pool_drained(host_pool) do
         took = elapsed { report(dry) }
 
-        expect(took).to be_between(timeout - 0.005, timeout + 0.05)
+        expect_bounded_wait(took, pool: host_pool)
         expect(host_pool).to have_received(:checkout).once
       end
       expect(job_class.queue_adapter.enqueued_jobs.count { |job| job[:job] == job_class }).to eq(0)
@@ -472,7 +484,7 @@ RSpec.describe "Captures under the host's database conditions", :non_transaction
       expect(@enqueues.size).to eq(1)
     end
 
-    it "makes no checkout on the request thread, and one bounded wait after the response (hardening-1-0-rc2/REQ-53, hardening-1-0-rc2/REQ-20)" do
+    it "makes no checkout on the request thread, and one bounded wait after the response (hardening-1-0-rc2/REQ-53, hardening-1-0-rc2/REQ-20, hardening-1-0-rc2/REQ-89)" do
       use_mode(:async)
       watch_enqueues(queue_in_database: true)
       env = Rack::MockRequest.env_for("/orders/1")
@@ -491,7 +503,7 @@ RSpec.describe "Captures under the host's database conditions", :non_transaction
 
         after_response = elapsed { finish_response(env) }
 
-        expect(after_response).to be_between(timeout - 0.005, timeout + 0.05)
+        expect_bounded_wait(after_response, pool: host_pool)
         expect(host_pool).to have_received(:checkout).once
       end
       expect(job_class.queue_adapter.enqueued_jobs.count { |job| job[:job] == job_class }).to eq(0)
@@ -559,14 +571,14 @@ RSpec.describe "Captures under the host's database conditions", :non_transaction
     # The first capture down this path in a process took 0.09 to 0.29 s more
     # than the next ones (measured 2026-11-26, one checkout each), so the
     # second one is timed. Two exceptions: Rails reports an exception once.
-    it "gives up after one wait of capture_connection_timeout when the pool has run dry, without raising (hardening-1-0-rc2/REQ-20)" do
+    it "gives up after one wait of capture_connection_timeout when the pool has run dry, without raising (hardening-1-0-rc2/REQ-20, hardening-1-0-rc2/REQ-89)" do
       with_pool_drained(host_pool) do
         perform_enqueued_jobs(only: job_class) { report(failure("first")) }
         took = elapsed do
           expect { perform_enqueued_jobs(only: job_class) { report(failure("second")) } }.not_to raise_error
         end
 
-        expect(took).to be_between(timeout - 0.005, timeout + 0.05)
+        expect_bounded_wait(took, pool: host_pool, checkouts: 2)
         expect(host_pool).to have_received(:checkout).twice
       end
       expect(performed).to eq(2)
@@ -648,13 +660,13 @@ RSpec.describe "Captures under the host's database conditions", :non_transaction
         red_pool.checkout_timeout = was
       end
 
-      it "gives a sync capture up after one wait when RED's own pool has run dry" do
+      it "gives a sync capture up after one wait when RED's own pool has run dry (hardening-1-0-rc2/REQ-89)" do
         use_mode(:sync)
 
         with_pool_drained(red_pool) do
           took = elapsed { report(dry) }
 
-          expect(took).to be_between(timeout - 0.005, timeout + 0.05)
+          expect_bounded_wait(took, pool: red_pool)
           expect(red_pool).to have_received(:checkout).once
         end
         expect(occurrences).to eq(0)

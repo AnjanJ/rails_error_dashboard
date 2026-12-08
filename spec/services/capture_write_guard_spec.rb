@@ -252,10 +252,20 @@ RSpec.describe RailsErrorDashboard::Services::CaptureWriteGuard do
         end
       end
       pool.size.times { ready.pop }
+      allow(pool).to receive(:acquire_connection).and_call_original
       yield
     ensure
       holders&.size&.times { release << true }
       holders&.each(&:join)
+    end
+
+    # hardening-1-0-rc2/REQ-89: the timeout the checkout handed Rails, a wait no
+    # shorter than it, and one shorter than halfway to the wait it replaces. A
+    # thread woken late can't fail it; the longer wait still does.
+    def expect_bounded_wait(took, bound:, instead_of:)
+      expect(pool).to have_received(:acquire_connection).with(bound).once
+      expect(took).to be >= bound - 0.005
+      expect(took).to be < (bound + instead_of) / 2.0
     end
 
     it "holds one connection from the owner's pool for the whole block, then gives it back" do
@@ -275,11 +285,11 @@ RSpec.describe RailsErrorDashboard::Services::CaptureWriteGuard do
       ran = false
       result = nil
 
-      took = with_pool_drained do
-        elapsed { result = guard.lease(RailsErrorDashboard::ErrorLogsRecord) { ran = true } }
+      with_pool_drained do
+        took = elapsed { result = guard.lease(RailsErrorDashboard::ErrorLogsRecord) { ran = true } }
+        expect_bounded_wait(took, bound: 0.1, instead_of: pool.checkout_timeout)
       end
 
-      expect(took).to be_between(0.095, 0.15)
       expect(result).to be_nil
       expect(ran).to be(false)
     end
@@ -294,9 +304,8 @@ RSpec.describe RailsErrorDashboard::Services::CaptureWriteGuard do
             expect { pool.with_connection { nil } }.to raise_error(ActiveRecord::ConnectionTimeoutError)
           end
         end
+        expect_bounded_wait(took, bound: 0.2, instead_of: pool.checkout_timeout)
       end
-
-      expect(took).to be_between(0.195, 0.25)
     end
 
     it "never waits longer than the pool's own checkout_timeout" do
@@ -308,9 +317,8 @@ RSpec.describe RailsErrorDashboard::Services::CaptureWriteGuard do
         guard.lease do
           took = elapsed { expect { pool.with_connection { nil } }.to raise_error(ActiveRecord::ConnectionTimeoutError) }
         end
+        expect_bounded_wait(took, bound: 0.1, instead_of: 0.4)
       end
-
-      expect(took).to be_between(0.095, 0.15)
     end
 
     it "bounds at 0.1 s when capture_connection_timeout isn't a positive number" do
@@ -321,9 +329,8 @@ RSpec.describe RailsErrorDashboard::Services::CaptureWriteGuard do
         guard.lease do
           took = elapsed { expect { pool.with_connection { nil } }.to raise_error(ActiveRecord::ConnectionTimeoutError) }
         end
+        expect_bounded_wait(took, bound: 0.1, instead_of: pool.checkout_timeout)
       end
-
-      expect(took).to be_between(0.095, 0.15)
     end
 
     it "leaves the block's own errors to the caller" do
@@ -353,9 +360,8 @@ RSpec.describe RailsErrorDashboard::Services::CaptureWriteGuard do
           guard.lease { nil }
           took = elapsed { expect { pool.with_connection { nil } }.to raise_error(ActiveRecord::ConnectionTimeoutError) }
         end
+        expect_bounded_wait(took, bound: 0.2, instead_of: pool.checkout_timeout)
       end
-
-      expect(took).to be_between(0.195, 0.25)
     end
 
     it "keeps only the bound when the owner's pool can't be found" do

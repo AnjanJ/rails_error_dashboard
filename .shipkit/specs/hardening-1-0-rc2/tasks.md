@@ -769,7 +769,7 @@ Each pull request merges before the next branch starts from main. Rules for ever
 Added with the maintainer's yes, under the rule that a failing test stops everything: main's Tests had failed
 on `2503faf0` (Rails 7.2) and on `8ccdc73b` (mysql), and nobody had read either run.
 
-- [ ] **T56** The checkout-bound specs check the bound, not 50 ms of wall time → REQ-89
+- [x] **T56** The checkout-bound specs check the bound, not 50 ms of wall time → REQ-89
   - Files: spec/integration/host_conditions_spec.rb, spec/services/capture_write_guard_spec.rb
   - Test: those two files: each of the ten examples that timed a bounded wait checks the timeout Rails'
     `acquire_connection` received, a wait no shorter than it, and one shorter than halfway to the wait it
