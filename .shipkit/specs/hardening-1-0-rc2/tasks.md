@@ -777,7 +777,7 @@ on `2503faf0` (Rails 7.2) and on `8ccdc73b` (mysql), and nobody had read either 
   - After: T30, T33, T43, T45
   - Done when: both files → 0 failures under `taskpolicy -c background`, and the full suite → 0 failures on
     SQLite, PostgreSQL 16 and MySQL 8.4
-- [ ] **T57** A transactional example that leaves RED rows committed fails → REQ-90
+- [x] **T57** A transactional example that leaves RED rows committed fails → REQ-90
   - Files: spec/support/committed_rows_guard.rb, spec/support/database_cleaner.rb,
     spec/integration/committed_rows_guard_spec.rb
   - Test: spec/integration/committed_rows_guard_spec.rb: the guard names a table holding a committed row, and
