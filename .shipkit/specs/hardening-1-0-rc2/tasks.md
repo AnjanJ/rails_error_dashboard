@@ -790,10 +790,26 @@ on `2503faf0` (Rails 7.2) and on `8ccdc73b` (mysql), and nobody had read either 
 - [ ] **T58** The release workflow's publish job passes once the gem is out → REQ-91, REQ-92
   - Files: .github/workflows/release.yml, spec/ci/workflows_spec.rb
   - Test: spec/ci/workflows_spec.rb: `rubygems/release-gem` is pinned at v1.4.2 or later, which waits without
-    `rubygems-await`. REQ-92 is checked on RubyGems after the next release.
+    `rubygems-await`; the publish job installs its bundle in `vendor/bundle` and leaves attestations on.
+    REQ-92 is checked on RubyGems after the next release.
   - After: T51
   - Done when: #380 is merged with its own yes, and the next release's publish job passes with an attestation,
     or the maintainer is told why it can't have one. Due before 1.0.0.
+  - Amended 2026-12-09, for the maintainer to confirm: the task pins release-gem v1.5.0 itself, the line #380
+    also changes, so its test passes without waiting on #380; #380 keeps its own yes for setup-ruby. The
+    attestation's cause and fix are in design.md ("The publish job's bundle stays out of Ruby's gem directory").
+- [x] **T59** REQ-46's end-to-end example holds in a checkout of any name → REQ-46
+  - Files: spec/services/local_variable_capturer_spec.rb, spec/dummy/app/ruby/local_capture_fixture.rb
+  - Test: spec/services/local_variable_capturer_spec.rb: the example that captures a raise in a root whose path
+    contains `rails_error_dashboard` makes that root in a temporary folder, from the dummy app's fixture,
+    instead of asserting it of the checkout; it fails there when `skip_path?` skips a path containing
+    `rails_error_dashboard`.
+  - After: T26
+  - Done when: the file → 0 failures in this repository and in a worktree whose path lacks the name, and the
+    full suite → 0 failures
+  - Added 2026-12-09 under the No Known Gaps rule, found by a full suite run in a scratch worktree: the
+    example asserted `Rails.root` contains `rails_error_dashboard` and failed in any clone or worktree named
+    otherwise. CI's checkout path has the name, so CI never saw it. The maintainer is told.
 
 ## After the gate
 Release steps, not tasks: each needs the maintainer's yes.

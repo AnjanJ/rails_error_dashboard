@@ -460,6 +460,12 @@ was last seen less than `retention_days` ago (`RetentionCleanupJob.expired_scope
   one: `sigstore-cli` 0.2.3 failed on json 3.x (`unknown keywords: allow_blank, create_additions,
   allow_infinity`, rc.1 on json 3.1.0, rc.2 on 3.2.0), and release-gem retried the push without it.
 
+  Cause found 2026-12-09: release-gem (v1.4.1 and v1.5.0 alike) signs with `gem exec sigstore-cli:0.2.3` in an
+  environment cleared of the bundle, and that command reads Ruby's own gem directory, where the publish job's
+  `bundle install` had put json 3.2.0. protobug 0.1.0's `decode_json` passes json 3 options it rejects
+  (protobug #333 and #334, open; no fixed sigstore release). Reproduced on Ruby 3.4.12 with rc.2's runtime
+  bundle; with the bundle in `vendor/bundle`, the signer loads Ruby's json 2.9.1 and parses the trusted root.
+
 ## Spikes (they decide requirements; no product code)
 - **S1, host conditions.** Which mechanism stores a capture through a host rollback, through prevented
   writes and past a starved pool, on SQLite, PostgreSQL and MySQL, under Rails 7.2, 8.0 and 8.1; what it

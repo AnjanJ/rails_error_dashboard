@@ -124,6 +124,12 @@ jobs:
   # creates and pushes the vX.Y.Z tag BEFORE it uploads the gem. release-gem
   # stores the job token in its own git credential cache for that push, so the
   # checkout persists none.
+  #
+  # The bundle goes to vendor/bundle (git-ignored, outside the gem's files),
+  # not into Ruby's own gem directory. release-gem signs the gem with
+  # `gem exec sigstore-cli` in an environment cleared of the bundle, and that
+  # command reads Ruby's gem directory: the json 3 the bundle put there broke
+  # sigstore 0.2.3, so 1.0.0-rc.1 and rc.2 went out with no attestation.
   publish:
     needs: test
     if: ${{ !cancelled() && needs.test.result == 'success' }}
@@ -134,6 +140,7 @@ jobs:
       id-token: write
     env:
       BUNDLE_WITHOUT: development:test
+      BUNDLE_PATH: vendor/bundle
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -150,8 +157,10 @@ jobs:
       - name: Install runtime dependencies only
         run: bundle install --jobs 4 --retry 3
 
+      # v1.4.2 and later wait for the gem without rubygems-await, which crashed
+      # under Bundler 4.1.1 after rc.2's gem was pushed and failed this job.
       - name: Publish to RubyGems
-        uses: rubygems/release-gem@7f9650160c1a4e7989fdc9855807bdbd421d8b6b # v1.4.1
+        uses: rubygems/release-gem@2654a0fe0dc39725c07fe84d7fe863a084f2424e # v1.5.0
 
   # Smoke-test the live demo once a release has actually published.
   #

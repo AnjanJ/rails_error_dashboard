@@ -1,13 +1,18 @@
 # Handoff
 
-> Written 2026-12-08 on fix/timing-bounds-and-leak-guard, from main `03b1b2f8` (1.0.0-rc.2's release), to be
-> true once that branch's PR is squash-merged. Every push, merge, release and issue edit needs the maintainer's yes.
+> Written 2026-12-09 on fix/release-publish-attestation (T58, one commit on top of #393's branch
+> fix/timing-bounds-and-leak-guard), from main `03b1b2f8` (1.0.0-rc.2's release). Nothing of it is pushed.
+> Every push, merge, release and issue edit needs the maintainer's yes.
 
 ## In flight
 - **1.0.0-rc.2 is out** (2026-12-08): RubyGems `1.0.0.pre.rc.2` (prerelease), tags `v1.0.0.pre.rc.2` and
   `rails_error_dashboard/v1.0.0-rc.2` on `03b1b2f8`, the GitHub release marked Pre-release. Release run
   48039964691 is red on `publish` after a good push: `rubygems-await` crashed under Bundler 4.1.1 (T58).
-- **`hardening-1-0-rc2`**: T1 to T57 done; T58 open, due before 1.0.0. The tracking issue is #374: never close it.
+- **`hardening-1-0-rc2`**: T1 to T57 done (T56, T57 in #393, open, CI green); T58 committed locally as `810687fa`
+  (release-gem v1.5.0, publish bundle in `vendor/bundle`), not pushed; it stays open until the next release's
+  publish job passes with an attestation. Due before 1.0.0. The tracking issue is #374: never close it.
+- **T59** (REQ-46's example made its own root, so it passes in a checkout of any name), committed locally on
+  the same branch, added under the No Known Gaps rule.
 - **Held until this PR is merged and every run is green**: the demo's update workflow with `version=1.0.0-rc.2`,
   then `smoke-test-demo.yml` (the release run skipped it). Each needs its own yes.
 
@@ -32,9 +37,12 @@
   `failure_log_privacy_spec.rb` committed a `Dummy` application (fixed by #383; nothing caught it then).
 
 ## Next step
-1. After this PR merges and every run is green: the demo dispatch, then the smoke test, each with a yes.
-2. T58 before 1.0.0: review dependabot #380 (release-gem v1.5.0, which waits without `rubygems-await`) and
-   merge it with its own yes; the next release's publish job must pass, and its gem should carry an attestation.
+1. The maintainer acks run 48039964691's `publish` job; then #393 merges with a yes, and every run on main is read.
+2. Rebase this branch onto main (`git rebase --onto origin/main fix/timing-bounds-and-leak-guard`), run the full
+   suite, then push and open its PR (body: `tasks/scratch/pr-t58-body.md`), each with a yes.
+3. After main is green: the demo dispatch, then the smoke test, each with a yes. #380 (setup-ruby, and the
+   same release-gem line) gets its own yes after a rebase.
+4. The next release's publish log must not say "Failed to push with attestation"; then tick T58.
 
 ## Open questions
 - A test gate is live on the maintainer's machine: run every test command as `claude-test <command>`, or a hook
@@ -43,8 +51,14 @@
   forward step here is refused until the maintainer runs `claude-test ack <check-run-url> "<reason>"` in
   their own terminal; Claude can't.
 - Making the `mysql-8.0`, `mariadb` and nine "Host conditions" rows required checks (a ruleset change).
-- Not code, untouched: dependabot #371, #372, #390; the outside contributor's #389; four old worktrees and about
-  30 old local branches.
+- Dependabot #371 (shoulda-matchers 8), #372 (rspec-rails 8.1), #390 (webmock 4): dev-only majors, BEHIND main
+  (the ruleset is strict). #371's and #372's red mysql rows (2026-11-22, on `fa1b4696`) were the leaked
+  application row #383 fixed. Locally, all three applied together on #393's head (conservative update:
+  shoulda-matchers 8.0.1, rspec-rails 8.1.0, webmock 4.4.0): full suite 7,847/0 on SQLite, 2026-12-09. The
+  outside contributor closed #389 themselves on 2026-12-08 (empty by then).
+- Four old worktrees and 32 old local branches; ten branches equal their merged PR's head, five hold content
+  main doesn't have (`docs/qa-0-12-1-hardening-spec`, `docs/support-offers`, `fix/keep-module-name`,
+  `spec/release-1-0-rc1`, `spec/remote-transport`). Deleting any needs a yes.
 
 ## Do not forget
 - **A savepoint that commits hands its callbacks to the transaction around it:** it reads closed while they
@@ -113,3 +127,10 @@
   groups: count committed rows in `before(:each)` (through a connection of its own) to see real leaks.
 - **Timed waits on shared runners:** assert the timeout handed to Rails, and bound the wait halfway to the
   longer one it replaces; a window of 50 ms fails on a late wake-up.
+- **release-gem signs outside the bundle, from Ruby's gem directory:** `gem exec sigstore-cli` loads the newest
+  json installed there. Keep the publish job's bundle in `vendor/bundle`, or json 3 breaks the attestation.
+- **The gate records deliberate red runs too:** a test-first or break run through `claude-test` stays a failure
+  until the same command passes; rerun it green before any forward step.
+  Records are keyed by the command, not the checkout: a run in another worktree replaces this one's.
+- **A red job with no runner and no steps** ("The job was not acquired by Runner of type hosted") is GitHub's
+  capacity, not a test: no log exists. Only the maintainer can ack it.

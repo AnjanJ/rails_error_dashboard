@@ -657,6 +657,32 @@ RSpec.describe "GitHub Actions workflows" do
       expect(effective_permissions("release.yml", "smoke-test")).to eq({ "contents" => "read", "issues" => "write" })
     end
 
+    # The publish job's release-gem step, and the version its `uses:` line
+    # names in a comment: YAML drops comments, and the SHA alone is the pin.
+    def release_gem_step
+      job_steps("publish").find { |step| step["uses"].to_s.start_with?("rubygems/release-gem@") }
+    end
+
+    def release_gem_version
+      line = File.readlines(File.join(repo_root, ".github/workflows/release.yml"))
+        .find { |text| text.include?("uses: #{release_gem_step.fetch('uses')} # v") }
+      Gem::Version.new(line[/ # v(\d+\.\d+\.\d+)\s*\z/, 1]) if line
+    end
+
+    it "publishes with rubygems/release-gem v1.4.2 or later, which waits for the gem without rubygems-await (hardening-1-0-rc2/REQ-91)" do
+      expect(release_gem_step).not_to be_nil
+      expect(release_gem_version).not_to be_nil, "the release-gem line should name its version in a comment"
+      expect(release_gem_version).to be >= Gem::Version.new("1.4.2")
+    end
+
+    # release-gem signs the gem with `gem exec sigstore-cli` in an environment
+    # cleared of the bundle; json 3 installed beside it, where that command
+    # finds gems, broke both release candidates' attestations.
+    it "installs the publish job's bundle in a path of its own, and leaves attestations on (hardening-1-0-rc2/REQ-92)" do
+      expect(release_jobs.fetch("publish").fetch("env")["BUNDLE_PATH"]).to eq("vendor/bundle")
+      expect(release_gem_step.dig("with", "attestations")).to be_nil
+    end
+
     it "passes the smoke test only the two demo secrets (ci-least-privilege/REQ-17)" do
       expect(release_jobs.fetch("smoke-test")["secrets"]).to eq(
         "DEMO_USER" => "${{ secrets.DEMO_USER }}",
