@@ -6,8 +6,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "filepath=\"$TOOL_INPUT_FILE_PATH$TOOL_INPUT_file_path\"; if [ -n \"$filepath\" ] && echo \"$filepath\" | grep -q '\\.rb$'; then cd /Users/aj/code/rails_error_dashboard && bundle exec rubocop -a \"$filepath\" 2>&1 | tail -5; true; fi",
-            "timeout": 15000
+            "command": "f=$(ruby -rjson -e 'print JSON.parse($stdin.read).dig(\"tool_input\", \"file_path\").to_s' 2>/dev/null); case \"$f\" in \"$CLAUDE_PROJECT_DIR\"/*.rb) ;; *) exit 0 ;; esac; cd \"$CLAUDE_PROJECT_DIR\" || exit 0; if command -v mise >/dev/null 2>&1; then mise exec -- bundle exec rubocop -a \"$f\"; else bundle exec rubocop -a \"$f\"; fi 2>&1 | tail -5; exit 0",
+            "timeout": 30
           }
         ]
       }
