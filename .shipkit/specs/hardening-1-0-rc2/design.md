@@ -1394,6 +1394,64 @@ alternative worth a record:
   rescues (`Commands::LogError.enqueue_job (no connection in time)`). A plugin's site includes its name and
   hook, and a job's exhaustion site includes its class, so their keys stay distinct.
 
+## Decision: The checkout-bound specs check the bound handed to Rails   (→ REQ-89)
+
+**Context.** Ten examples in `host_conditions_spec.rb` and `capture_write_guard_spec.rb` proved REQ-20 by
+timing a wait on a drained pool: no less than the bound less 5 ms, and no more than the bound plus 50 ms.
+Main's run on `2503faf0` (Rails 7.2) took 0.2296 s where 0.15 s was the most allowed; locally, in CI's order,
+it took 0.108 s; on the efficiency cores all ten took 0.165 to 0.30 s, with no GC inside the timed block. The
+bound is handed to Rails as an argument: `CheckoutBudget#checkout` calls `super` with it, and Rails passes it
+to `acquire_connection(checkout_timeout)`, private but the same in 7.2.4, 8.0.5.2 and 8.1.4.1.
+
+**Alternatives.**
+1. Widen the window (bound plus 200 ms, say).
+2. Check the argument `acquire_connection` received, keep the lower limit, and set the upper limit halfway
+   between the bound and the longer wait each example rules out (the pool's `checkout_timeout`, 0.5 or 1 s).
+3. Stub the wait away and check only the argument.
+
+**Case for 2.** The argument is exact on any machine. The lower limit still proves the wait happened, and
+the halfway limit still fails a capture that waits the pool's own timeout, the defect REQ-20 is about.
+
+**Case against 2.** It spies on a private Rails method, which a Rails release could rename; the spies would
+then fail loudly, not pass. The halfway limit could still fail on a machine more than 0.35 s late to wake a
+thread.
+
+**Why not 1 or 3.** A wider window only moves the flake, and still can't tell a bound of 0.1 s from one of
+0.2 s. Without a real wait, nothing proves the pool honours the bound.
+
+**Decision.** Option 2, in both files, through one helper each.
+
+**Falsifiability.** I would reverse this if `acquire_connection` changes its name or arguments in a supported
+Rails, or any of the ten examples fails CI again on time alone.
+**Fired-if.** manual
+
+## Decision: Committed RED rows fail the transactional example that sees them   (→ REQ-90)
+
+**Context.** `8ccdc73b`'s mysql row failed three `flush_missing_translations_spec` examples because an example
+in another file had renamed a table inside the cleaner's transaction. MySQL committed the rename and the rows
+before it, and the rows outlived the example; only an unrelated spec, later and in some orders, noticed.
+
+**Alternatives.**
+1. Check before and after every example run in the cleaner's transaction, and fail it, naming the tables,
+   when any RED table holds a committed row; delete the rows so the next example starts clean.
+2. Truncate every table after every example.
+3. Leave it to review: DDL in a spec makes its file `:non_transactional`.
+
+**Case for 1.** It fails the example that leaked, or the one right after a late write, instead of a stranger
+much later. One query each time, an `EXISTS` per table joined by `UNION ALL`.
+
+**Case against 1.** Two queries per transactional example on every database; a write that lands late from an
+earlier example fails the next one, which the message says.
+
+**Why not 2 or 3.** Truncating hides leaks and costs one statement per table per example. Review missed the
+rename in #381.
+
+**Decision.** Option 1, in `spec/support/committed_rows_guard.rb`, called by `database_cleaner.rb`.
+
+**Falsifiability.** I would reverse this if the guard adds more than 30 s to a CI row's suite, or fails an
+example whose rows were committed on purpose and can't be made `:non_transactional`.
+**Fired-if.** manual
+
 ## Data / interface changes
 - **Config, new and frozen at 1.0:**
   - `occurrence_retention_days` (nil) → REQ-23, REQ-24

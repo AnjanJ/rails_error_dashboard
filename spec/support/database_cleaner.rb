@@ -29,8 +29,11 @@ RSpec.configure do |config|
       example.run
       DatabaseCleaner.clean_with(:deletion)
     else
-      DatabaseCleaner.cleaning do
-        example.run
+      # No RED rows committed before or after (CommittedRowsGuard, REQ-90).
+      CommittedRowsGuard.around(example.location) do
+        DatabaseCleaner.cleaning do
+          example.run
+        end
       end
     end
   end

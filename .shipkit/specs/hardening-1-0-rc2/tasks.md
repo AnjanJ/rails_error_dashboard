@@ -765,6 +765,36 @@ Each pull request merges before the next branch starts from main. Rules for ever
   - After: none
   - Done when: `rspec spec/helpers/user_model_detector_spec.rb` → 0 failures on MariaDB 10.11 and MySQL 8.0
 
+## Red runs found after the rc.2 cut (2026-12-08)
+Added with the maintainer's yes, under the rule that a failing test stops everything: main's Tests had failed
+on `2503faf0` (Rails 7.2) and on `8ccdc73b` (mysql), and nobody had read either run.
+
+- [x] **T56** The checkout-bound specs check the bound, not 50 ms of wall time → REQ-89
+  - Files: spec/integration/host_conditions_spec.rb, spec/services/capture_write_guard_spec.rb
+  - Test: those two files: each of the ten examples that timed a bounded wait checks the timeout Rails'
+    `acquire_connection` received, a wait no shorter than it, and one shorter than halfway to the wait it
+    replaces; both files pass on the efficiency cores and fail with the bound taken out of `CheckoutBudget`.
+  - After: T30, T33, T43, T45
+  - Done when: both files → 0 failures under `taskpolicy -c background`, and the full suite → 0 failures on
+    SQLite, PostgreSQL 16 and MySQL 8.4
+- [x] **T57** A transactional example that leaves RED rows committed fails → REQ-90
+  - Files: spec/support/committed_rows_guard.rb, spec/support/database_cleaner.rb,
+    spec/integration/committed_rows_guard_spec.rb
+  - Test: spec/integration/committed_rows_guard_spec.rb: the guard names a table holding a committed row, and
+    none once it is deleted; a rolled-back example passes; one that starts with another's rows fails and the
+    rows go; on MySQL, DDL inside a transactional example (as the rename at `failure_log_privacy_spec.rb:82`
+    was at `8ccdc73b`) fails it, and one that also fails on its own reports the leak with that failure as its
+    cause; an ordinary example runs inside the guard.
+  - After: none
+  - Done when: the full suite → 0 failures on SQLite, PostgreSQL 16 and MySQL 8.4 with the guard on
+- [ ] **T58** The release workflow's publish job passes once the gem is out → REQ-91, REQ-92
+  - Files: .github/workflows/release.yml, spec/ci/workflows_spec.rb
+  - Test: spec/ci/workflows_spec.rb: `rubygems/release-gem` is pinned at v1.4.2 or later, which waits without
+    `rubygems-await`. REQ-92 is checked on RubyGems after the next release.
+  - After: T51
+  - Done when: #380 is merged with its own yes, and the next release's publish job passes with an attestation,
+    or the maintainer is told why it can't have one. Due before 1.0.0.
+
 ## After the gate
 Release steps, not tasks: each needs the maintainer's yes.
 

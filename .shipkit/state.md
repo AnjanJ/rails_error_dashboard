@@ -1,56 +1,50 @@
 # Handoff
 
-> Written 2026-12-08 on feat/hardening-known-gaps (PR 13, #391), from main `67ff9d70`, to be true once
-> #391 is squash-merged. Every push, merge, release and issue edit needs the maintainer's yes.
+> Written 2026-12-08 on fix/timing-bounds-and-leak-guard, from main `03b1b2f8` (1.0.0-rc.2's release), to be
+> true once that branch's PR is squash-merged. Every push, merge, release and issue edit needs the maintainer's yes.
 
 ## In flight
-- **`hardening-1-0-rc2`**: every task, T1 to T55, is done, in 13 squash-merged PRs (#373, #375, #377, #378,
-  #379, #381, #383, #384, #385, #386, #387, #388, #391). #391's CI passed at `f4e9f704` (29 checks; Upgrade
-  Path skipped); its shipkit review passed (9 of 9). Next: the rc.2 cut, due 2026-12-11.
-- The tracking issue is #374: item 13 is ticked with #391 once it merges. Never close it.
+- **1.0.0-rc.2 is out** (2026-12-08): RubyGems `1.0.0.pre.rc.2` (prerelease), tags `v1.0.0.pre.rc.2` and
+  `rails_error_dashboard/v1.0.0-rc.2` on `03b1b2f8`, the GitHub release marked Pre-release. Release run
+  48039964691 is red on `publish` after a good push: `rubygems-await` crashed under Bundler 4.1.1 (T58).
+- **`hardening-1-0-rc2`**: T1 to T57 done; T58 open, due before 1.0.0. The tracking issue is #374: never close it.
+- **Held until this PR is merged and every run is green**: the demo's update workflow with `version=1.0.0-rc.2`,
+  then `smoke-test-demo.yml` (the release run skipped it). Each needs its own yes.
 
-## Core rule
-- **No Known Gaps** (CLAUDE.md, Core Principles): a gap or bug found during work is fixed, never left in the
-  codebase or shipped as "known, not changed". In the current PR when it's in that PR's area; otherwise a task in
-  the current spec, due before the next release, and the maintainer is told. PostgreSQL is about 99% of users: a
-  PostgreSQL-only gap is never an edge case.
+## Core rules
+- **A failing test stops everything** (the maintainer's rule, 2026-12-08, no exceptions): while any test
+  fails, locally or in CI, nothing moves forward. A flaky or one-off failure counts; a passing rerun clears
+  nothing. Before every forward step, read every CI run on the commit and on main since the last all-green
+  state (`gh run list --created '>=<date>'`), not only the runs you were watching.
+- **No Known Gaps** (CLAUDE.md, Core Principles): a gap found during work is fixed, never shipped as "known, not
+  changed". PostgreSQL is about 99% of users: a PostgreSQL-only gap is never an edge case.
 
-## Done (2026-12-07, PR 13, on this branch, with the maintainer's "yes to all" twice that day)
-- T41 (REQ-74): one `[RailsErrorDashboard]` prefix per line; 198 calls fixed; deprecation prefix
-  `[RailsErrorDashboard] DEPRECATION:`, stable for 1.x (decision 0011 amended).
-- T42 (REQ-75): nine Jekyll copies brought level; `spec/docs/jekyll_copies_spec.rb` checks every line.
-- T54 (REQ-86): a crash file records its root; the import stores the backtrace relative to it.
-- T55 (REQ-87, new): the user count is bounded on MariaDB (`SET STATEMENT max_statement_time`); found by T51.
-- T51 (REQ-83): MySQL 8.0 and MariaDB 10.11 named as the oldest supported; CI rows `mysql-8.0` and `mariadb`
-  (not required checks); MariaDB's time-zone command in the docs.
-- T45 (REQ-78): CreateIssueJob's dead handlers, SimpleCov deprecations, host_conditions_spec citations,
-  PROJECT_MAP, ROADMAP; release-1-0-rc1 and deploy-shape-benchmark moved to `_shipped`.
-- T43 (REQ-76): `CaptureWriteGuard::TransactionEnd` prepended to Rails' TransactionManager forgets lost
-  captures when no transaction is left open; the first plan (by the capture's own transaction) was wrong for
-  savepoints.
-- T44 (REQ-77): 30 full_sync runs passed; the E0 mechanism (16 random hex digits read as a card number) was
-  reproduced deterministically; eleven chaos probes get a letter, `spec/integration/chaos_probes_spec.rb` scans.
+## Done (2026-12-08, with the maintainer's yes at each step)
+- The `rubygems` environment requires the maintainer's review (AnjanJ), self-review allowed, `main` only.
+- #392 (`Release-As: 1.0.0-rc.2`): the upgrade guide names rc.2's three migrations and the MySQL `insert_all`
+  caveat; the release and demo-update skills corrected.
+- Chaos 1,742/1,742 on `ac37ae2f`; upgrade matrix 41 upgraded, 13 don't install, 0 failed; #376 merged as
+  `03b1b2f8` after CI 29/30 (Overhead benchmark skipped); the deployment approved through the API.
+- T56 (REQ-89): ten checkout-bound examples check the timeout Rails' `acquire_connection` receives. Cause of
+  `2503faf0`'s red Rails 7.2 row: a 50 ms window on a timed wait; a late wake-up, not GC.
+- T57 (REQ-90): `spec/support/committed_rows_guard.rb` fails a transactional example that starts or ends with
+  RED rows committed. Cause of `8ccdc73b`'s red mysql row, reproduced exactly: a table rename in
+  `failure_log_privacy_spec.rb` committed a `Dummy` application (fixed by #383; nothing caught it then).
 
 ## Next step
-1. The rc.2 cut, each step with its own yes: tasks.md "After the gate" (the `rubygems` environment's
-   reviewers, `bin/pre-release-test all` and the upgrade matrix on the head, then a commit with
-   `Release-As: 1.0.0-rc.2`, the release PR, the demo dispatch). Never merge #376. The rc.2 notes draw on
-   "Open questions" below and the bodies of #379 to #391.
+1. After this PR merges and every run is green: the demo dispatch, then the smoke test, each with a yes.
+2. T58 before 1.0.0: review dependabot #380 (release-gem v1.5.0, which waits without `rubygems-await`) and
+   merge it with its own yes; the next release's publish job must pass, and its gem should carry an attestation.
 
 ## Open questions
-- The rc.2 notes must also say (PR 13): one log prefix, and deprecation lines now start
-  `[RailsErrorDashboard] DEPRECATION:`; a crash keeps its group across deploys (rc.1 crash groups with frames
-  outside app/ regroup once); MySQL 8.0+ and MariaDB 10.11+ are supported; MariaDB's user count is bounded;
-  lost captures stop counting at the end of their transaction (RED prepends a hook to Rails' transaction
-  manager once a capture waits). Plus the items listed for PRs 6-12 and PR 8's PR body.
-- Making the `mysql-8.0`, `mariadb` and nine "Host conditions" rows required is a ruleset change and needs a yes.
-  All of them passed on #391.
-- The Upgrade Path job runs only on release PRs and migration PRs (a CI change needs a yes).
-- Not code, untouched: dependabot #371, #372, #380, #390; outside contributor's #389; four old worktrees and
-  about 30 old local branches. The local MySQL and MariaDB containers were removed after #391's CI, with a yes:
-  recreate one as the "MySQL 8.4 locally" note below says (8.0 and MariaDB 10.11 the same way, ports 3309, 3310).
-- The local, git-ignored Gemfile.lock has rack 3.2.9 and websocket-driver 0.9.2 (bundle-audit failed on 3.2.8
-  and 0.9.0).
+- A test gate is live on the maintainer's machine: run every test command as `claude-test <command>`, or a hook
+  refuses it; a gate refuses merges, releases, dispatches and pushes to main while a recorded test run or a CI
+  check on the moved commit or on main is red. Main's `03b1b2f8` carries the red `publish` job (T58), so every
+  forward step here is refused until the maintainer runs `claude-test ack <check-run-url> "<reason>"` in
+  their own terminal; Claude can't.
+- Making the `mysql-8.0`, `mariadb` and nine "Host conditions" rows required checks (a ruleset change).
+- Not code, untouched: dependabot #371, #372, #390; the outside contributor's #389; four old worktrees and about
+  30 old local branches.
 
 ## Do not forget
 - **A savepoint that commits hands its callbacks to the transaction around it:** it reads closed while they
@@ -106,3 +100,16 @@
 - **Flash text is HTML-escaped by the layout** before `showToast` inserts it: a link can't travel in a flash.
 - Rules: commit with `LEFTHOOK_EXCLUDE=chaos-tests` only for docs-only commits; write "Refs #N"; one commit per
   task, staged by name; every merge, release, push or setting change needs a yes.
+- **A release's tags:** the gem's own is RubyGems' spelling, `v1.0.0.pre.rc.N`; release-please's is
+  `rails_error_dashboard/v1.0.0-rc.N`.
+- **release-please writes `closes #374`** after every entry whose squash body says `Refs #374`: take those lines
+  out of the release PR's body and its changelog before merging, or #374 can close.
+- **The `rubygems` environment holds `publish`:** approve with
+  `gh api -X POST repos/AnjanJ/rails_error_dashboard/actions/runs/<id>/pending_deployments -F 'environment_ids[]=25013315329' -f state=approved -f comment=...`.
+- **Held bot runs read "failure" later:** CI held for approval on a release-please head ran 0 jobs, and GitHub
+  marks it failed when the PR closes. It proves nothing either way; the head after a human push runs unheld.
+- **The demo takes a prerelease only by name:** dispatch `update-demo-release.yml` with `-f version=1.0.0-rc.N`.
+- **A probe in `after(:each)` runs before the cleaner's deletion** for `:non_transactional` and `:migration`
+  groups: count committed rows in `before(:each)` (through a connection of its own) to see real leaks.
+- **Timed waits on shared runners:** assert the timeout handed to Rails, and bound the wait halfway to the
+  longer one it replaces; a window of 50 ms fails on a late wake-up.
