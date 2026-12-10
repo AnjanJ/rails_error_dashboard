@@ -811,6 +811,19 @@ on `2503faf0` (Rails 7.2) and on `8ccdc73b` (mysql), and nobody had read either 
     example asserted `Rails.root` contains `rails_error_dashboard` and failed in any clone or worktree named
     otherwise. CI's checkout path has the name, so CI never saw it. The maintainer is told.
 
+## Found during the rc.2 demo update (2026-12-10)
+Added under the No Known Gaps rule; the maintainer is told. Due before 1.0.0.
+
+- [ ] **T60** The smoke test's CDN checks match the assets the layout loads → REQ-93
+  - Files: bin/smoke-test, spec/ci/smoke_test_spec.rb
+  - Test: spec/ci/smoke_test_spec.rb: `bin/smoke-test` run against a local server serving fixture pages
+    passes on a page with the layout's jsDelivr tags for the Bootstrap JS bundle, Bootstrap Icons and
+    Chart.js, and fails on a page that only mentions `bootstrap` and `chart.js` in text or inline script;
+    the check names are the assets'. Package and file only, not the version: the smoke test runs from main
+    against a demo on the published gem.
+  - After: none
+  - Done when: the spec → 0 failures, and a dispatched `smoke-test-demo.yml` passes against the live demo
+
 ## After the gate
 Release steps, not tasks: each needs the maintainer's yes.
 
