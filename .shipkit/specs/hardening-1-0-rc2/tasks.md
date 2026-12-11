@@ -811,6 +811,35 @@ on `2503faf0` (Rails 7.2) and on `8ccdc73b` (mysql), and nobody had read either 
     example asserted `Rails.root` contains `rails_error_dashboard` and failed in any clone or worktree named
     otherwise. CI's checkout path has the name, so CI never saw it. The maintainer is told.
 
+## Found during the rc.2 demo update (2026-12-10)
+Added under the No Known Gaps rule; the maintainer is told. Due before 1.0.0.
+
+- [ ] **T60** The smoke test's CDN checks match the assets the layout loads → REQ-93
+  - Files: bin/smoke-test, spec/ci/smoke_test_spec.rb
+  - Test: spec/ci/smoke_test_spec.rb: `bin/smoke-test` run against a local server serving fixture pages
+    passes on a page with the layout's jsDelivr tags for the Bootstrap JS bundle, Bootstrap Icons and
+    Chart.js, and fails on a page that only mentions `bootstrap` and `chart.js` in text or inline script;
+    the check names are the assets'. Package and file only, not the version: the smoke test runs from main
+    against a demo on the published gem.
+  - After: none
+  - Done when: the spec → 0 failures, and a dispatched `smoke-test-demo.yml` passes against the live demo
+- [ ] **T61** A failing smoke-test check doesn't hide the checks after it → REQ-94
+  - Files: bin/smoke-test, spec/ci/smoke_test_spec.rb
+  - Test: spec/ci/smoke_test_spec.rb: against the same local server, a page missing only the Bootstrap JS
+    tag fails that check, passes the two asset checks after it, prints "Total Tests: 16" and "Failed: 1",
+    exits non-zero and leaves the folder the summary names; a run where every check passes leaves no folder.
+  - After: T60
+  - Done when: the spec → 0 failures, and the same dispatched `smoke-test-demo.yml` run as T60's passes
+  - Added 2026-12-11 under the No Known Gaps rule, found while building T60; the maintainer is told.
+- [ ] **T62** REQ-50's chaos phase cites it the way every other test does → REQ-50
+  - Files: test/pre_release/chaos/phase_q_host_conditions.rb
+  - Test: `git grep -F "hardening-1-0-rc2/REQ-50"` finds `phase_q_host_conditions.rb`; its header says
+    `(hardening-1-0-rc2, REQ-50)`, which a search for `<feature>/REQ-N` (spec-check, the reviewer) misses.
+  - After: none
+  - Done when: that grep finds the file and `bin/pre-release-test full_host_conditions` passes
+  - Added 2026-12-11 under the No Known Gaps rule, found by the shipkit reviewer on T60's branch; outside
+    that branch's area, so a task due before the next release. The maintainer is told.
+
 ## After the gate
 Release steps, not tasks: each needs the maintainer's yes.
 
