@@ -96,4 +96,27 @@ RSpec.describe "bin/smoke-test" do
       expect(output).to match(/#{Regexp.escape(name)} referenced\s+FAIL/), "#{name}: #{output}"
     end
   end
+
+  it "runs every check after one fails, sums them up and keeps the pages it names (hardening-1-0-rc2/REQ-94)" do
+    output, status = smoke(page(layout_tags.reject { |tag| tag.include?("/npm/bootstrap@") }))
+    artifacts = output[/Check test artifacts in: (\S+)/, 1]
+
+    expect(status).not_to be_success, output
+    expect(output).to match(/Bootstrap JS bundle referenced\s+FAIL/)
+    expect(output).to match(/Bootstrap Icons referenced\s+PASS/).and match(/Chart\.js referenced\s+PASS/)
+    expect(output).to match(/Total Tests:\s+16/).and match(/Failed:\s+1$/)
+    expect(artifacts).not_to be_nil, output
+    expect(Dir.exist?(artifacts)).to be(true), "#{artifacts} was named but is gone"
+  ensure
+    FileUtils.rm_rf(artifacts) if artifacts&.start_with?(Dir.tmpdir, "/tmp/", "/var/folders/")
+  end
+
+  it "removes its pages when every check passes (hardening-1-0-rc2/REQ-94)" do
+    output, status = smoke(page(layout_tags))
+    temp = output[/Temp dir: (\S+)/, 1]
+
+    expect(status).to be_success, output
+    expect(temp).not_to be_nil, output
+    expect(Dir.exist?(temp)).to be(false)
+  end
 end

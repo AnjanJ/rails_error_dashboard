@@ -823,6 +823,14 @@ Added under the No Known Gaps rule; the maintainer is told. Due before 1.0.0.
     against a demo on the published gem.
   - After: none
   - Done when: the spec → 0 failures, and a dispatched `smoke-test-demo.yml` passes against the live demo
+- [ ] **T61** A failing smoke-test check doesn't hide the checks after it → REQ-94
+  - Files: bin/smoke-test, spec/ci/smoke_test_spec.rb
+  - Test: spec/ci/smoke_test_spec.rb: against the same local server, a page missing only the Bootstrap JS
+    tag fails that check, passes the two asset checks after it, prints "Total Tests: 16" and "Failed: 1",
+    exits non-zero and leaves the folder the summary names; a run where every check passes leaves no folder.
+  - After: T60
+  - Done when: the spec → 0 failures, and the same dispatched `smoke-test-demo.yml` run as T60's passes
+  - Added 2026-12-11 under the No Known Gaps rule, found while building T60; the maintainer is told.
 
 ## After the gate
 Release steps, not tasks: each needs the maintainer's yes.

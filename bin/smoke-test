@@ -22,7 +22,9 @@
 #   1 - One or more tests failed
 #
 
-set -e
+# No `set -e`: a failing check returns 1, and set -e ended the run there, so
+# the checks after it never ran and the summary never printed. The counters
+# decide the exit code.
 
 # Colors for output
 RED='\033[0;31m'
@@ -55,9 +57,10 @@ if [ -z "$DASHBOARD_URL" ] || [ -z "$DASHBOARD_USER" ] || [ -z "$DASHBOARD_PASSW
   exit 1
 fi
 
-# Temp directory for test artifacts
-TEST_DIR=$(mktemp -d)
-trap "rm -rf $TEST_DIR" EXIT
+# Temp directory for test artifacts: kept when a check fails, since the
+# summary names it, and removed when every check passes.
+TEST_DIR=$(mktemp -d) || exit 1
+trap '[ "$TESTS_FAILED" -eq 0 ] && rm -rf "$TEST_DIR"' EXIT
 
 echo -e "${BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
 echo -e "${BLUE}  Rails Error Dashboard - Deployment Smoke Tests${NC}"
