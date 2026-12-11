@@ -239,9 +239,15 @@ echo ""
 echo -e "${YELLOW}Running asset tests...${NC}"
 echo ""
 
-# Test that Bootstrap CSS loads (via CDN check in HTML)
-run_test "Bootstrap CSS referenced" "/error_dashboard" 200 "bootstrap" 30000
-run_test "Chart.js referenced" "/error_dashboard/errors/analytics" 200 "chart.js\|Chartkick" 30000
+# Each check looks for the tag that loads its asset from jsDelivr, by npm
+# package and file. A word isn't enough: RED has loaded no Bootstrap CSS since
+# v0.6.0, yet "bootstrap" is on every page (inline `bootstrap.Modal` calls).
+# The version isn't checked: this runs from main against a demo on the
+# published gem, whose layout may pin other versions.
+JSDELIVR='https://cdn\.jsdelivr\.net/npm'
+run_test "Bootstrap JS bundle referenced" "/error_dashboard" 200 "src=\"$JSDELIVR/bootstrap@[^/\"]*/dist/js/bootstrap\.bundle\.min\.js\"" 30000
+run_test "Bootstrap Icons referenced" "/error_dashboard" 200 "href=\"$JSDELIVR/bootstrap-icons@[^/\"]*/font/bootstrap-icons\.min\.css\"" 30000
+run_test "Chart.js referenced" "/error_dashboard/errors/analytics" 200 "src=\"$JSDELIVR/chart\.js@[^/\"]*/dist/chart\.umd\.js\"" 30000
 
 echo ""
 echo -e "${BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
