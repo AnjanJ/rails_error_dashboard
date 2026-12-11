@@ -831,6 +831,14 @@ Added under the No Known Gaps rule; the maintainer is told. Due before 1.0.0.
   - After: T60
   - Done when: the spec → 0 failures, and the same dispatched `smoke-test-demo.yml` run as T60's passes
   - Added 2026-12-11 under the No Known Gaps rule, found while building T60; the maintainer is told.
+- [ ] **T62** REQ-50's chaos phase cites it the way every other test does → REQ-50
+  - Files: test/pre_release/chaos/phase_q_host_conditions.rb
+  - Test: `git grep -F "hardening-1-0-rc2/REQ-50"` finds `phase_q_host_conditions.rb`; its header says
+    `(hardening-1-0-rc2, REQ-50)`, which a search for `<feature>/REQ-N` (spec-check, the reviewer) misses.
+  - After: none
+  - Done when: that grep finds the file and `bin/pre-release-test full_host_conditions` passes
+  - Added 2026-12-11 under the No Known Gaps rule, found by the shipkit reviewer on T60's branch; outside
+    that branch's area, so a task due before the next release. The maintainer is told.
 
 ## After the gate
 Release steps, not tasks: each needs the maintainer's yes.
