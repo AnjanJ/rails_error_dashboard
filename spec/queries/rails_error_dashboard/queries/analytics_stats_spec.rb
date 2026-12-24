@@ -334,4 +334,112 @@ RSpec.describe RailsErrorDashboard::Queries::AnalyticsStats do
       expect(described_class.call[:errors_by_environment]).to eq({})
     end
   end
+
+  # hardening-1-0-rc2/REQ-95. The pattern insights asked three queries for
+  # each top error type, the top users one lookup each, and four figures were
+  # worked out two or three times a call.
+  describe "asked once for all of its top types and users" do
+    let(:detector) { RailsErrorDashboard::Services::PatternDetector }
+
+    around { |example| travel_to(Time.utc(2026, 11, 3, 17, 0, 0)) { example.run } }
+
+    # The five-minute cache would answer a second call in the same example.
+    def uncached_call
+      Rails.cache.clear
+      described_class.new(30).call
+    end
+
+    def groups(error_type, platform, times)
+      times.each { |at| create(:error_log, error_type: error_type, platform: platform, occurred_at: at) }
+    end
+
+    it "runs the same statements for 2 and for 5 error types, platforms and users" do
+      seed = DashboardSeed.new.grow_to(2)
+      small = QueryGrowth.measure { uncached_call }
+      seed.grow_to(5)
+      large = QueryGrowth.measure { uncached_call }
+
+      expect(QueryGrowth.difference(small, large)).to eq([])
+      expect(QueryGrowth.n_plus_one_report(large)).to eq([])
+      expect(large.count).to be_positive
+    end
+
+    it "asks for the by-type, by-day, total and resolved figures once a call" do
+      DashboardSeed.new.grow_to(3)
+      volumes = []
+      allow(RailsErrorDashboard::Queries::EventVolume).to receive(:new).and_wrap_original do |original, *arguments|
+        original.call(*arguments).tap do |volume|
+          %i[by_group_attribute by_day count].each { |figure| allow(volume).to receive(figure).and_call_original }
+          volumes << volume
+        end
+      end
+
+      run = QueryGrowth.measure { uncached_call }
+
+      expect(volumes.size).to eq(1)
+      expect(volumes.first).to have_received(:by_group_attribute).with(:error_type).once
+      expect(volumes.first).to have_received(:by_day).once
+      expect(volumes.first).to have_received(:count).once
+      # One count of resolved groups and one of unresolved.
+      expect(run.statements.grep(/resolved\W* = /).size).to eq(2)
+    end
+
+    it "reads each top type's pattern and bursts from the groups on its most common platform" do
+      burst = Array.new(6) { |index| 1.day.ago + (index * 10).seconds }
+      steady = Array.new(3) { |index| (10 + index).days.ago }
+      groups("BurstError", "iOS", burst)
+      groups("BurstError", "Web", [ 9.days.ago, 10.days.ago ])
+      groups("SteadyError", "Android", steady)
+      # A burst from before the seven days the bursts are read from.
+      old_burst = Array.new(5) { |index| 12.days.ago + (index * 10).seconds }
+      groups("OldBurstError", "Web", old_burst)
+
+      insights = uncached_call[:pattern_insights]
+
+      expect(insights.keys).to eq(%w[BurstError OldBurstError SteadyError])
+      expect(detector.detect_bursts(timestamps: old_burst)).not_to be_empty
+      expect(insights["OldBurstError"]).to include(
+        pattern: detector.analyze_cyclical_pattern(timestamps: old_burst, days: 30), bursts: [], has_bursts: false
+      )
+      expect(insights["BurstError"]).to eq(
+        pattern: detector.analyze_cyclical_pattern(timestamps: burst, days: 30),
+        bursts: detector.detect_bursts(timestamps: burst),
+        has_pattern: detector.analyze_cyclical_pattern(timestamps: burst, days: 30)[:pattern_type] != :none,
+        has_bursts: true
+      )
+      expect(insights["BurstError"][:bursts]).not_to be_empty
+      # Its groups are older than the seven days the bursts are read from.
+      expect(insights["SteadyError"]).to include(
+        pattern: detector.analyze_cyclical_pattern(timestamps: steady, days: 30), bursts: [], has_bursts: false
+      )
+    end
+
+    it "takes the platform that sorts first when two have as many groups" do
+      android = [ 5.hours.ago, 6.hours.ago ]
+      groups("TieError", "iOS", [ 2.days.ago, 3.days.ago ])
+      groups("TieError", "Android", android)
+
+      pattern = uncached_call[:pattern_insights].fetch("TieError")[:pattern]
+
+      expect(pattern).to eq(detector.analyze_cyclical_pattern(timestamps: android, days: 30))
+      expect(pattern).not_to eq(detector.analyze_cyclical_pattern(timestamps: [ 2.days.ago, 3.days.ago ], days: 30))
+    end
+
+    it "looks up the ten users it lists in one query on the host's table" do
+      stub_const("QueryGrowthHostUser", HostUserDouble.build(12 => "twelve@example.com"))
+      RailsErrorDashboard.configuration.user_model = "QueryGrowthHostUser"
+      group = create(:error_log, occurred_at: 1.day.ago)
+      12.times do |user|
+        (user + 1).times { create(:error_occurrence, error_log: group, user_id: user + 1, occurred_at: 1.day.ago) }
+      end
+
+      top = uncached_call[:top_users]
+
+      expect(QueryGrowthHostUser.lookups).to eq([ (3..12).to_a.reverse ])
+      expect(top.first).to eq(user_id: 12, email: "twelve@example.com", count: 12)
+      expect(top.last).to eq(user_id: 3, email: "User #3", count: 3)
+    ensure
+      RailsErrorDashboard.reset_configuration!
+    end
+  end
 end

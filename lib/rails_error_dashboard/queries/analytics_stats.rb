@@ -85,12 +85,32 @@ module RailsErrorDashboard
         {
           total: event_count,
           total_groups: base_query.count,
-          unresolved: base_query.unresolved.count,
-          resolved: base_query.resolved.count,
-          by_type: volume.by_group_attribute(:error_type).sort_by { |_, count| -count }.to_h,
-          by_day: volume.by_day.transform_keys(&:to_s),
+          unresolved: unresolved_groups,
+          resolved: resolved_groups,
+          by_type: events_by_type.sort_by { |_, count| -count }.to_h,
+          by_day: events_by_day.transform_keys(&:to_s),
           affected_users_incomplete: affected_users_incomplete?
         }
+      end
+
+      # The figures below are each read by two or three parts of one call (the
+      # statistics, a chart, the resolution rate, the pattern insights), so each
+      # is worked out once. They were asked again every time, up to four queries
+      # a time (hardening-1-0-rc2/REQ-95).
+      def events_by_type
+        @events_by_type ||= volume.by_group_attribute(:error_type)
+      end
+
+      def events_by_day
+        @events_by_day ||= volume.by_day
+      end
+
+      def resolved_groups
+        @resolved_groups ||= base_query.resolved.count
+      end
+
+      def unresolved_groups
+        @unresolved_groups ||= base_query.unresolved.count
       end
 
       # One EventVolume for the window, reused by every EVENT figure below so
@@ -103,20 +123,19 @@ module RailsErrorDashboard
       # through the same primitive -- that agreement is asserted by
       # spec/queries/overview_analytics_agreement_spec.rb.
       def event_count
-        volume.count
+        @event_count ||= volume.count
       end
 
       def errors_over_time
-        volume.by_day
+        events_by_day
       end
 
       # Top 10 by EVENTS. Deliberately a partial breakdown -- it does not sum
       # to the headline total, and the agreement spec treats it as such.
       def errors_by_type
-        volume.by_group_attribute(:error_type)
-              .sort_by { |_, count| -count }
-              .first(10)
-              .to_h
+        events_by_type.sort_by { |_, count| -count }
+                      .first(10)
+                      .to_h
       end
 
       def errors_by_platform
@@ -150,12 +169,11 @@ module RailsErrorDashboard
       # Storm count-only events create no occurrence row, so during a storm
       # this is a floor; affected_users_incomplete? says when.
       def top_affected_users
-        user_model = RailsErrorDashboard.configuration.user_model
+        top = user_event_counts.sort_by { |_, count| -count }.first(10)
+        # One query on the host's user table for the ten, not one each.
+        emails = UserEmails.call(top.map(&:first))
 
-        counts = user_event_counts
-        counts.sort_by { |_, count| -count }
-              .first(10)
-              .map { |user_id, count| { user_id: user_id, email: find_user_email(user_id, user_model), count: count } }
+        top.map { |user_id, count| { user_id: user_id, email: emails[user_id], count: count } }
       end
 
       def user_event_counts
@@ -242,13 +260,6 @@ module RailsErrorDashboard
         false
       end
 
-      def find_user_email(user_id, user_model)
-        user = user_model.constantize.find_by(id: user_id)
-        user&.email || "User ##{user_id}"
-      rescue
-        "User ##{user_id}"
-      end
-
       # Resolution rate is GROUPS over GROUPS.
       #
       # Volume is now measured in events, but resolving is something that
@@ -261,8 +272,8 @@ module RailsErrorDashboard
       # application's resolved errors against one application's total, and the
       # "rate" went past 100%.
       def resolution_rate
-        resolved_count = base_query.resolved.count
-        total_groups = resolved_count + base_query.unresolved.count
+        resolved_count = resolved_groups
+        total_groups = resolved_count + unresolved_groups
         return 0 if total_groups.zero?
 
         ((resolved_count.to_f / total_groups) * 100).round(1)
@@ -274,20 +285,26 @@ module RailsErrorDashboard
         return {} unless defined?(Services::PatternDetector)
 
         # Get top 5 error types by count
-        top_errors = errors_by_type.first(5)
+        top_types = errors_by_type.first(5).map(&:first)
+        return {} if top_types.empty?
+
+        # Two queries for the five types, where there were three for each
+        # (hardening-1-0-rc2/REQ-95): every type's most common platform, then
+        # the timestamps of each type's groups on that platform.
+        platforms = most_common_platforms(top_types)
+        timestamps_by_type = Hash.new { |by_type, error_type| by_type[error_type] = [] }
+        base_query.where(error_type: top_types, platform: platforms.values.uniq)
+                  .pluck(:error_type, :platform, :occurred_at)
+                  .each do |error_type, platform, occurred_at|
+          # The two lists also match a top type on another type's platform.
+          timestamps_by_type[error_type] << occurred_at if platform == platforms[error_type]
+        end
+        burst_start = [ 7, @days ].min.days.ago
 
         insights = {}
-        top_errors.each do |error_type, _count|
-          # Get platform for this error type (most common platform)
-          platform = base_query.where(error_type: error_type)
-                              .group(:platform)
-                              .count
-                              .max_by { |_, count| count }
-                              &.first || "API"
-
-          # Fetch timestamps for this error type+platform (Query fetches, Service computes)
-          pattern_scope = base_query.where(error_type: error_type, platform: platform)
-          timestamps = pattern_scope.pluck(:occurred_at)
+        top_types.each do |error_type|
+          # Timestamps for this error type+platform (Query fetches, Service computes)
+          timestamps = timestamps_by_type.fetch(error_type, [])
 
           # Analyze pattern using pure algorithm
           pattern = Services::PatternDetector.analyze_cyclical_pattern(
@@ -295,12 +312,8 @@ module RailsErrorDashboard
             days: @days
           )
 
-          # Detect bursts using pure algorithm
-          burst_days = [ 7, @days ].min
-          burst_timestamps = base_query.where(error_type: error_type, platform: platform)
-                                       .where("occurred_at >= ?", burst_days.days.ago)
-                                       .pluck(:occurred_at)
-          bursts = Services::PatternDetector.detect_bursts(timestamps: burst_timestamps)
+          # Detect bursts using pure algorithm, from the last days of the same timestamps
+          bursts = Services::PatternDetector.detect_bursts(timestamps: timestamps.select { |at| at >= burst_start })
 
           insights[error_type] = {
             pattern: pattern,
@@ -311,6 +324,20 @@ module RailsErrorDashboard
         end
 
         insights
+      end
+
+      # { error type => the platform most of its groups are on }, "API" for a
+      # type whose groups have none. Two platforms with as many groups: the one
+      # that sorts first, so the answer doesn't depend on the order the
+      # database returns the groups in.
+      def most_common_platforms(error_types)
+        groups = base_query.where(error_type: error_types).group(:error_type, :platform).count
+
+        error_types.index_with do |error_type|
+          candidates = groups.select { |(type, _platform), _count| type == error_type }
+          platform = candidates.min_by { |(_type, name), count| [ -count, name.to_s ] }&.first&.last
+          platform || "API"
+        end
       end
     end
   end

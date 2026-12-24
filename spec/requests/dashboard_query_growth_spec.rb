@@ -46,7 +46,8 @@ RSpec.describe "Dashboard query growth", type: :request do
     "Platform Comparison" => { path: "/errors/platform_comparison" },
     "Correlation" => { path: "/errors/correlation" },
     "Overview" => { path: "/overview" },
-    "Overview, as the root" => { path: "/" }
+    "Overview, as the root" => { path: "/" },
+    "Analytics" => { path: "/errors/analytics" }
   }
 
   before do
@@ -90,23 +91,10 @@ RSpec.describe "Dashboard query growth", type: :request do
     end
   end
 
-  # The users a page lists are the host's rows, not RED's. A class that
-  # answers `where(id:)` stands in for the host's model and records what it
-  # was asked, so no table has to be created for it.
+  # The users a page lists are the host's rows, not RED's: HostUserDouble
+  # stands in for the host's model and records what it was asked.
   describe "the host's user table" do
-    let(:host_users) do
-      Class.new do
-        class << self
-          attr_accessor :lookups
-
-          def where(id:)
-            lookups << Array(id)
-            []
-          end
-        end
-        self.lookups = []
-      end
-    end
+    let(:host_users) { HostUserDouble.build }
 
     before do
       stub_const("QueryGrowthHostUser", host_users)

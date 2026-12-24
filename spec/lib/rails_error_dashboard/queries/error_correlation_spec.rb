@@ -622,24 +622,9 @@ RSpec.describe RailsErrorDashboard::Queries::ErrorCorrelation do
       expect(shared[:also_on]).to match_array(%w[iOS Android])
     end
 
-    # The host's user model, without a table of its own: a class that answers
-    # `where(id:)` and records what it was asked.
+    # The host's user model, without a table of its own (HostUserDouble).
     describe "the users' emails" do
-      let(:host_users) do
-        Class.new do
-          class << self
-            attr_accessor :lookups, :rows
-
-            def where(id:)
-              lookups << Array(id)
-              rows.select { |row| Array(id).map(&:to_s).include?(row.id.to_s) }
-            end
-          end
-          self.lookups = []
-          self.rows = []
-        end
-      end
-      let(:user_row) { Struct.new(:id, :email) }
+      let(:host_users) { HostUserDouble.build((1..5).to_h { |id| [ id, "user#{id}@example.com" ] }) }
 
       before do
         stub_const("QueryGrowthHostUser", host_users)
@@ -647,7 +632,6 @@ RSpec.describe RailsErrorDashboard::Queries::ErrorCorrelation do
         6.times do |user|
           (user + 2).times { |type| group(user_id: user + 1, error_type: "Type#{type}") }
         end
-        host_users.rows = (1..5).map { |id| user_row.new(id, "user#{id}@example.com") }
       end
 
       after { RailsErrorDashboard.reset_configuration! }

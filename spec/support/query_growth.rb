@@ -89,12 +89,14 @@ module QueryGrowth
   end
 
   # A statement with its values taken out, so the same query with other ids,
-  # dates or list lengths is one shape.
+  # dates or list lengths is one shape. A list of one value too: ActiveRecord
+  # writes `x = 1` for it and `x IN (1, 2)` for two.
   def shape(sql)
     sql.gsub(/'(?:[^']|'')*'/, "?")
        .gsub(/\$\d+/, "?")
        .gsub(/\b\d+(?:\.\d+)?\b/, "?")
        .gsub(/\((?:\s*\?\s*,)+\s*\?\s*\)/, "(?)")
+       .gsub(/(?<!NOT) IN \(\?\)/, " = ?")
        .squish
   end
 
