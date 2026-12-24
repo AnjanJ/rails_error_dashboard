@@ -2,7 +2,7 @@
 
 > Spec accepted at commit `4afd12db` on spec/hardening-1-0-rc2.
 > Status: open
-> Paths: lib/,app/,db/migrate/,config/locales/,spec/,test/pre_release/,bin/pre-release-test,docs/,README.md,rails_error_dashboard.gemspec,_getting_started/,_guides/,_reference/,_features/,.github/workflows/,.shipkit/decisions/,.shipkit/research/,.shipkit/specs/_shipped/release-1-0-rc1/,.shipkit/specs/_shipped/deploy-shape-benchmark/
+> Paths: lib/,app/,db/migrate/,config/locales/,spec/,test/pre_release/,bin/pre-release-test,bin/smoke-test,docs/,README.md,rails_error_dashboard.gemspec,_getting_started/,_guides/,_reference/,_features/,.github/workflows/,.shipkit/decisions/,.shipkit/research/,.shipkit/specs/_shipped/release-1-0-rc1/,.shipkit/specs/_shipped/deploy-shape-benchmark/
 
 ## Purpose
 Fix every finding of the independent 1.0.0-rc.1 review that held up on verification, before 1.x freezes
@@ -465,6 +465,21 @@ was last seen less than `retention_days` ago (`RetentionCleanupJob.expired_scope
   `bundle install` had put json 3.2.0. protobug 0.1.0's `decode_json` passes json 3 options it rejects
   (protobug #333 and #334, open; no fixed sigstore release). Reproduced on Ruby 3.4.12 with rc.2's runtime
   bundle; with the bundle in `vendor/bundle`, the signer loads Ruby's json 2.9.1 and parses the trusted root.
+- **REQ-93.** When `bin/smoke-test` checks that the dashboard references a CDN asset, the check shall pass only
+  on that asset's jsDelivr URL (its npm package and file), and its name shall say which asset it is.
+
+  Added 2026-12-10 under the No Known Gaps rule, found reading the smoke test run against the rc.2 demo
+  (run 48614392483): "Test 14: Bootstrap CSS referenced" looks for the word `bootstrap` anywhere on the
+  overview page. RED dropped Bootstrap CSS in v0.6.0; the word comes from the Bootstrap JS bundle, Bootstrap
+  Icons and inline `bootstrap.Modal` calls, so the check passes whatever the layout loads.
+- **REQ-94.** When a `bin/smoke-test` check fails, the script shall run every later check, print the results
+  summary and exit 1, and the folder of fetched pages it names in that summary shall still exist; when every
+  check passes, it shall remove that folder.
+
+  Added 2026-12-11 under the No Known Gaps rule, found while building T60; the maintainer is told. The
+  script ran under `set -e`, so the first failing check ended the run: the checks after it never ran and
+  no summary printed (a page missing only the Bootstrap JS tag stopped at Test 14 of 16). The summary's
+  "Check test artifacts in" named a folder the exit trap had already deleted.
 
 ## Spikes (they decide requirements; no product code)
 - **S1, host conditions.** Which mechanism stores a capture through a host rollback, through prevented
