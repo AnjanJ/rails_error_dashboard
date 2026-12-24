@@ -43,7 +43,10 @@ RSpec.describe "Dashboard query growth", type: :request do
     "Action Cable Health" => { path: "/errors/actioncable_health_summary" },
     "Active Storage Health" => { path: "/errors/activestorage_health_summary" },
     "LLM Health" => { path: "/errors/llm_health_summary" },
-    "Platform Comparison" => { path: "/errors/platform_comparison" }
+    "Platform Comparison" => { path: "/errors/platform_comparison" },
+    "Correlation" => { path: "/errors/correlation" },
+    "Overview" => { path: "/overview" },
+    "Overview, as the root" => { path: "/" }
   }
 
   before do
@@ -84,6 +87,45 @@ RSpec.describe "Dashboard query growth", type: :request do
       reported = QueryGrowth.n_plus_one_report(small_run) | QueryGrowth.n_plus_one_report(large_run)
       expect(reported).to be_empty,
         "Prosopite would report #{reported.size} N+1 on #{page[:path]}:\n  #{reported.join("\n  ")}"
+    end
+  end
+
+  # The users a page lists are the host's rows, not RED's. A class that
+  # answers `where(id:)` stands in for the host's model and records what it
+  # was asked, so no table has to be created for it.
+  describe "the host's user table" do
+    let(:host_users) do
+      Class.new do
+        class << self
+          attr_accessor :lookups
+
+          def where(id:)
+            lookups << Array(id)
+            []
+          end
+        end
+        self.lookups = []
+      end
+    end
+
+    before do
+      stub_const("QueryGrowthHostUser", host_users)
+      RailsErrorDashboard.configuration.user_model = "QueryGrowthHostUser"
+      application = create(:application)
+      # 22 users with errors of two or more types each.
+      22.times do |user|
+        (2 + (user % 3)).times { |type| create(:error_log, application: application, user_id: user + 1, error_type: "UserError#{type}") }
+      end
+    end
+
+    { "/overview" => 5, "/errors/correlation" => 20 }.each do |path, shown|
+      it "is asked once by #{path}, for the #{shown} users the page shows" do
+        get "/error_dashboard#{path}"
+
+        expect(response).to have_http_status(:ok)
+        expect(host_users.lookups.size).to eq(1)
+        expect(host_users.lookups.first.size).to eq(shown)
+      end
     end
   end
 

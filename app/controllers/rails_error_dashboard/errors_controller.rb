@@ -72,7 +72,7 @@ module RailsErrorDashboard
         correlation = Queries::ErrorCorrelation.new(days: 7, application_id: @current_application_id)
         @problematic_releases = correlation.problematic_releases.first(3)
         @time_correlated_errors = correlation.time_correlated_errors.first(3)
-        @multi_error_users = correlation.multi_error_users(min_error_types: 2).first(5)
+        @multi_error_users = correlation.multi_error_users(min_error_types: 2, emails_for: 5).first(5)
       else
         @problematic_releases = []
         @time_correlated_errors = []
@@ -420,7 +420,8 @@ module RailsErrorDashboard
       @errors_by_version = correlation.errors_by_version
       @errors_by_git_sha = correlation.errors_by_git_sha
       @problematic_releases = correlation.problematic_releases
-      @multi_error_users = correlation.multi_error_users(min_error_types: 2)
+      # The page lists the first 20 and counts the rest (correlation.html.erb).
+      @multi_error_users = correlation.multi_error_users(min_error_types: 2, emails_for: 20)
       @time_correlated_errors = correlation.time_correlated_errors
       @period_comparison = correlation.period_comparison
       @platform_specific_errors = correlation.platform_specific_errors

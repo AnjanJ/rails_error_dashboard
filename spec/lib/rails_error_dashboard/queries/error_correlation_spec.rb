@@ -503,4 +503,191 @@ RSpec.describe RailsErrorDashboard::Queries::ErrorCorrelation do
       expect(result_30["1.0.0"][:count]).to eq(1)
     end
   end
+
+  # hardening-1-0-rc2/REQ-95. Every figure here used to be asked once per
+  # version, per git SHA, per platform or per user.
+  describe "asked for every version, SHA, platform and user at once" do
+    around { |example| travel_to(Time.utc(2026, 11, 3, 17, 0, 0)) { example.run } }
+
+    def group(**attributes)
+      create(:error_log, { occurred_at: 2.days.ago }.merge(attributes))
+    end
+
+    it "gives each version its own groups, types, critical groups, platforms and first and last sighting" do
+      group(app_version: "1.0.0", error_type: "NoMethodError", platform: "iOS", occurred_at: 5.days.ago)
+      group(app_version: "1.0.0", error_type: "NoMethodError", platform: "Web", occurred_at: 3.days.ago)
+      group(app_version: "1.0.0", error_type: "SecurityError", platform: "iOS", occurred_at: 4.days.ago)
+      group(app_version: "1.0.0", error_type: "SecurityError", platform: "iOS", occurred_at: 4.days.ago + 1.hour)
+      group(app_version: "1.1.0", error_type: "ArgumentError", platform: "boot_crash", occurred_at: 2.days.ago)
+      group(app_version: "1.1.0", error_type: "ArgumentError", platform: "boot_crash", occurred_at: 1.day.ago)
+      group(app_version: "2.0.0", error_type: "SecurityError", platform: "Android", occurred_at: 6.hours.ago)
+      group(app_version: "3.0.0", error_type: "ArgumentError", platform: "Web", occurred_at: 5.hours.ago)
+      group(app_version: "3.0.0", error_type: "ArgumentError", platform: "iOS", occurred_at: 4.hours.ago)
+      group(app_version: "3.0.0", error_type: "ArgumentError", platform: "API", occurred_at: 3.hours.ago)
+      group(app_version: "3.0.0", error_type: "ArgumentError", platform: "Android", occurred_at: 2.hours.ago)
+      group(app_version: nil, error_type: "SecurityError", platform: "Android")
+      group(app_version: "0.9.0", error_type: "SecurityError", platform: "Android", occurred_at: 40.days.ago)
+
+      result = described_class.new(days: 30).errors_by_version
+
+      # The versions come in the database's grouping order; the page sorts them by count.
+      expect(result.keys).to match_array(%w[1.0.0 1.1.0 2.0.0 3.0.0])
+      # Sorted without regard to case: a DISTINCT has no order of its own.
+      expect(result["3.0.0"][:platforms]).to eq(%w[Android API iOS Web])
+      # Two groups of one critical type: critical_count counts groups, error_types counts types.
+      expect(result["1.0.0"]).to eq(count: 4, error_types: 2, critical_count: 2, platforms: %w[iOS Web],
+                                    first_seen: 5.days.ago, last_seen: 3.days.ago)
+      expect(result["1.1.0"]).to eq(count: 2, error_types: 1, critical_count: 0, platforms: [],
+                                    first_seen: 2.days.ago, last_seen: 1.day.ago)
+      expect(result["2.0.0"]).to eq(count: 1, error_types: 1, critical_count: 1, platforms: %w[Android],
+                                    first_seen: 6.hours.ago, last_seen: 6.hours.ago)
+    end
+
+    it "gives each git SHA its own groups, types, versions and first and last sighting" do
+      group(git_sha: "aaa1111", app_version: "1.0.0", error_type: "NoMethodError", occurred_at: 5.days.ago)
+      group(git_sha: "aaa1111", app_version: "1.0.1", error_type: "NoMethodError", occurred_at: 3.days.ago)
+      group(git_sha: "aaa1111", app_version: nil, error_type: "ArgumentError", occurred_at: 4.days.ago)
+      group(git_sha: "bbb2222", app_version: "1.1.0", error_type: "ArgumentError", occurred_at: 1.day.ago)
+      group(git_sha: nil, app_version: "1.1.0", error_type: "SecurityError")
+      group(git_sha: "ccc3333", app_version: "0.9.0", error_type: "SecurityError", occurred_at: 40.days.ago)
+
+      result = described_class.new(days: 30).errors_by_git_sha
+
+      expect(result.keys).to match_array(%w[aaa1111 bbb2222])
+      expect(result["aaa1111"]).to eq(count: 3, error_types: 2, app_versions: %w[1.0.0 1.0.1],
+                                      first_seen: 5.days.ago, last_seen: 3.days.ago)
+      expect(result["bbb2222"]).to eq(count: 1, error_types: 1, app_versions: %w[1.1.0],
+                                      first_seen: 1.day.ago, last_seen: 1.day.ago)
+    end
+
+    it "keeps the application filter on every per-version figure" do
+      mine = create(:application)
+      group(application: mine, app_version: "1.0.0", error_type: "NoMethodError", platform: "iOS")
+      group(app_version: "1.0.0", error_type: "SecurityError", platform: "Web", occurred_at: 9.days.ago)
+
+      result = described_class.new(days: 30, application_id: mine.id).errors_by_version
+
+      expect(result).to eq("1.0.0" => { count: 1, error_types: 1, critical_count: 0, platforms: %w[iOS],
+                                        first_seen: 2.days.ago, last_seen: 2.days.ago })
+    end
+
+    it "runs the same statements for 2 and for 5 versions, SHAs and platforms" do
+      seed = DashboardSeed.new.grow_to(2)
+      read = lambda do
+        correlation = described_class.new(days: 30)
+        [ correlation.errors_by_version, correlation.errors_by_git_sha, correlation.problematic_releases,
+          correlation.platform_specific_errors ]
+      end
+      small = QueryGrowth.measure(&read)
+      seed.grow_to(5)
+      large = QueryGrowth.measure(&read)
+
+      expect(QueryGrowth.difference(small, large)).to eq([])
+      expect(QueryGrowth.n_plus_one_report(large)).to eq([])
+      expect(large.count).to be_positive
+    end
+
+    it "reads the versions again for the problematic releases without a query" do
+      DashboardSeed.new.grow_to(3)
+      correlation = described_class.new(days: 30)
+      versions = correlation.errors_by_version
+
+      again = QueryGrowth.measure do
+        correlation.problematic_releases
+        expect(correlation.errors_by_version).to eq(versions)
+      end
+
+      expect(versions.size).to eq(3)
+      expect(again.count).to eq(0)
+    end
+
+    it "gives each platform's top types what EventVolume gives for that platform's own scope" do
+      DashboardSeed.new.grow_to(3)
+      start = 30.days.ago
+      counts = DashboardSeed::PLATFORMS.first(3).index_with do |platform|
+        RailsErrorDashboard::Queries::EventVolume
+          .by_group_attribute(RailsErrorDashboard::ErrorLog.where(platform: platform), :error_type, start)
+          .select { |_type, events| events.positive? }
+      end
+      expected = counts.transform_values do |by_type|
+        by_type.sort_by { |error_type, events| [ -events, error_type.to_s ] }.first(5).map { |error_type, events| [ error_type, events ] }
+      end
+
+      result = described_class.new(days: 30).platform_specific_errors
+
+      expect(result.slice(*expected.keys).transform_values { |rows| rows.map { |row| row.values_at(:error_type, :count) } })
+        .to eq(expected)
+      shared = result.fetch("Web").find { |row| row[:error_type] == "SeedError0" }
+      expect(shared).to include(platform_specific: false)
+      expect(shared[:also_on]).to match_array(%w[iOS Android])
+    end
+
+    # The host's user model, without a table of its own: a class that answers
+    # `where(id:)` and records what it was asked.
+    describe "the users' emails" do
+      let(:host_users) do
+        Class.new do
+          class << self
+            attr_accessor :lookups, :rows
+
+            def where(id:)
+              lookups << Array(id)
+              rows.select { |row| Array(id).map(&:to_s).include?(row.id.to_s) }
+            end
+          end
+          self.lookups = []
+          self.rows = []
+        end
+      end
+      let(:user_row) { Struct.new(:id, :email) }
+
+      before do
+        stub_const("QueryGrowthHostUser", host_users)
+        RailsErrorDashboard.configuration.user_model = "QueryGrowthHostUser"
+        6.times do |user|
+          (user + 2).times { |type| group(user_id: user + 1, error_type: "Type#{type}") }
+        end
+        host_users.rows = (1..5).map { |id| user_row.new(id, "user#{id}@example.com") }
+      end
+
+      after { RailsErrorDashboard.reset_configuration! }
+
+      it "are looked up in one query, for the users the caller shows and no others" do
+        users = described_class.new(days: 30).multi_error_users(min_error_types: 2, emails_for: 3)
+
+        expect(users.size).to eq(6)
+        expect(users.map { |user| user[:error_type_count] }).to eq([ 7, 6, 5, 4, 3, 2 ])
+        expect(host_users.lookups).to eq([ [ 6, 5, 4 ] ])
+        expect(users.first(3).map { |user| user[:user_email] }).to eq([ "User #6", "user5@example.com", "user4@example.com" ])
+        expect(users.last(3).map { |user| user[:user_email] }).to eq([ "User #3", "User #2", "User #1" ])
+      end
+
+      it "are looked up for every user, still in one query, when no number is given" do
+        users = described_class.new(days: 30).multi_error_users(min_error_types: 2)
+
+        expect(host_users.lookups.size).to eq(1)
+        expect(host_users.lookups.first).to match_array([ 1, 2, 3, 4, 5, 6 ])
+        expect(users.map { |user| user[:user_email] }).to eq(
+          [ "User #6", "user5@example.com", "user4@example.com", "user3@example.com", "user2@example.com", "user1@example.com" ]
+        )
+      end
+
+      it "fall back to the user's number when the host's model raises" do
+        allow(host_users).to receive(:where).and_raise(StandardError, "no such table")
+
+        users = described_class.new(days: 30).multi_error_users(min_error_types: 2, emails_for: 3)
+
+        expect(users.map { |user| user[:user_email] }).to eq((1..6).map { |id| "User ##{id}" }.reverse)
+      end
+
+      it "run no query at all when no user model is configured" do
+        RailsErrorDashboard.configuration.user_model = nil
+
+        users = described_class.new(days: 30).multi_error_users(min_error_types: 2, emails_for: 3)
+
+        expect(host_users.lookups).to eq([])
+        expect(users.first[:user_email]).to eq("User #6")
+      end
+    end
+  end
 end
