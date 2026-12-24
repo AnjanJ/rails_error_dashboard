@@ -814,7 +814,7 @@ on `2503faf0` (Rails 7.2) and on `8ccdc73b` (mysql), and nobody had read either 
 ## Found during the rc.2 demo update (2026-12-10)
 Added under the No Known Gaps rule; the maintainer is told. Due before 1.0.0.
 
-- [ ] **T60** The smoke test's CDN checks match the assets the layout loads → REQ-93
+- [x] **T60** The smoke test's CDN checks match the assets the layout loads → REQ-93
   - Files: bin/smoke-test, spec/ci/smoke_test_spec.rb
   - Test: spec/ci/smoke_test_spec.rb: `bin/smoke-test` run against a local server serving fixture pages
     passes on a page with the layout's jsDelivr tags for the Bootstrap JS bundle, Bootstrap Icons and
@@ -823,13 +823,16 @@ Added under the No Known Gaps rule; the maintainer is told. Due before 1.0.0.
     against a demo on the published gem.
   - After: none
   - Done when: the spec → 0 failures, and a dispatched `smoke-test-demo.yml` passes against the live demo
-- [ ] **T61** A failing smoke-test check doesn't hide the checks after it → REQ-94
+    Done 2026-12-24: #399 merged as `1111de1d`, and the dispatched run 51637643815 passed 16 of 16 against
+    the live demo, with "Bootstrap JS bundle referenced", "Bootstrap Icons referenced" and "Chart.js referenced".
+- [x] **T61** A failing smoke-test check doesn't hide the checks after it → REQ-94
   - Files: bin/smoke-test, spec/ci/smoke_test_spec.rb
   - Test: spec/ci/smoke_test_spec.rb: against the same local server, a page missing only the Bootstrap JS
     tag fails that check, passes the two asset checks after it, prints "Total Tests: 16" and "Failed: 1",
     exits non-zero and leaves the folder the summary names; a run where every check passes leaves no folder.
   - After: T60
   - Done when: the spec → 0 failures, and the same dispatched `smoke-test-demo.yml` run as T60's passes
+    Done 2026-12-24: run 51637643815, as T60.
   - Added 2026-12-11 under the No Known Gaps rule, found while building T60; the maintainer is told.
 - [ ] **T62** REQ-50's chaos phase cites it the way every other test does → REQ-50
   - Files: test/pre_release/chaos/phase_q_host_conditions.rb
@@ -841,7 +844,8 @@ Added under the No Known Gaps rule; the maintainer is told. Due before 1.0.0.
     that branch's area, so a task due before the next release. The maintainer is told.
 
 ## Query loops (rc.3, from discussion #402, 2026-12-24)
-**Proposed: for the maintainer to confirm before any code.** Three pull requests, each merged before the next
+**Confirmed by the maintainer on 2026-12-24**, with Prosopite as a development and test gem and the three
+behaviours T65, T74 and T77 name. Three pull requests, each merged before the next
 branch starts from main: PR 14 (T63-T71, the dashboard pages and their spec), PR 15 (T72-T78, jobs, flushes
 and batch actions), PR 16 (T79-T81, the capture path, host defaults, the guide). The decision and the
 measurements are in design.md; the probes and their results are in `tasks/scratch/query-loops/`.
@@ -856,7 +860,7 @@ Rules for these tasks, on top of the ones above:
 - Before each pull request opens, the Prosopite and Bullet probes in `tasks/scratch/query-loops/` are run
   again by hand in a scratch worktree, and the pull request records their output.
 
-- [ ] **T63** The page spec exists, and holds the 17 pages that are flat today → REQ-95, REQ-96
+- [x] **T63** The page spec exists, and holds the 17 pages that are flat today → REQ-95, REQ-96
   - Files: Gemfile, spec/support/query_growth.rb, spec/support/dashboard_seed.rb,
     spec/requests/dashboard_query_growth_spec.rb
   - Test: spec/requests/dashboard_query_growth_spec.rb: with every page's feature flag on and a seed of N
@@ -870,7 +874,9 @@ Rules for these tasks, on top of the ones above:
   - After: none
   - Done when: `rspec spec/requests/dashboard_query_growth_spec.rb` → 0 failures on SQLite, PostgreSQL
     and MySQL, and `prosopite` is in the Gemfile's development and test group only
-- [ ] **T64** `EventVolume` groups by two columns, and by day with a column → REQ-95
+    Done 2026-12-24 (`f0cc9762`): 18 examples on the three databases, six breaks caught. The spec also
+    requires a larger page at the larger size, which is what catches a page whose flag is off.
+- [x] **T64** `EventVolume` groups by two columns, and by day with a column → REQ-95
   - Files: lib/rails_error_dashboard/queries/event_volume.rb, spec/queries/event_volume_grouped_spec.rb
   - Test: spec/queries/event_volume_grouped_spec.rb: on a fixture that holds all three kinds of event
     (occurrence rows, buckets, an untracked remainder) on three platforms:
@@ -882,7 +888,8 @@ Rules for these tasks, on top of the ones above:
       catalog about `event_counts` once at most.
   - After: T63
   - Done when: the spec → 0 failures on SQLite, PostgreSQL and MySQL; `rspec spec/queries` → 0 failures
-- [ ] **T65** Platform Comparison asks once for all platforms → REQ-95, REQ-96
+    Done 2026-12-24 (`3ea336bf`): `by_group_attributes` and `by_day_and_attribute`, eight breaks caught.
+- [x] **T65** Platform Comparison asks once for all platforms → REQ-95, REQ-96
   - Files: lib/rails_error_dashboard/queries/platform_comparison.rb,
     spec/requests/dashboard_query_growth_spec.rb, spec/lib/rails_error_dashboard/queries/platform_comparison_spec.rb
   - Test: the page spec gains Platform Comparison and fails on today's code (50 → 113 statements).
@@ -891,9 +898,14 @@ Rules for these tasks, on top of the ones above:
     **To confirm before the code:** `resolution_time_by_platform` rounds each row to two decimals and then
     averages. One grouped `AVG` (the expression REQ-44 chose for MTTR) rounds once, so a figure's last
     decimal can move. The other way keeps every figure and loads two timestamps per resolved group.
+    Confirmed 2026-12-24: the grouped average.
   - After: T64
   - Done when: the page spec and `rspec spec/lib/rails_error_dashboard/queries/platform_comparison_spec.rb
     spec/requests/platform_health_cards_spec.rb spec/requests/platform_not_rated_spec.rb` → 0 failures
+    Done 2026-12-25 (`f3af5845`): 61 and 139 statements before, the same at both sizes after; nine breaks
+    caught. On the seed four resolution times move by 0.01 and nothing else the class returns changes.
+    `platform_stability_scores` has no memo of its own: what it reads is memoized, so reading it again
+    runs no query.
 - [ ] **T66** Correlation asks once for all versions, SHAs, platforms and users → REQ-95, REQ-96
   - Files: lib/rails_error_dashboard/queries/error_correlation.rb,
     app/controllers/rails_error_dashboard/errors_controller.rb, spec/requests/dashboard_query_growth_spec.rb,
@@ -990,6 +1002,7 @@ Rules for these tasks, on top of the ones above:
     write a pair. Frequency, delay and probability equal today's for new and for known pairs.
     **To confirm:** a known pair's frequency goes up by one a run, whatever the count detected; a new pair
     stores the count. The task keeps both as they are.
+    Confirmed 2026-12-24: kept as they are.
   - After: none
   - Done when: the batch spec and `rspec spec/services/cascade_detector_spec.rb spec/commands` → 0 failures
 - [ ] **T75** The tracker flushes add in the database and look nothing up a key at a time → REQ-98, REQ-101
@@ -1028,6 +1041,7 @@ Rules for these tasks, on top of the ones above:
     applications. The per-row transaction and the per-row result stay.
     **To confirm:** `batch_action` takes any number of ids; the page sends at most 100. A cap is a change
     in behaviour, so this task doesn't add one.
+    Confirmed 2026-12-24: no cap in this work.
   - After: T70
   - Done when: the batch spec and `rspec spec/commands spec/services` → 0 failures
 - [ ] **T78** The rake tasks that walk rows write a group of rows at a time → REQ-98

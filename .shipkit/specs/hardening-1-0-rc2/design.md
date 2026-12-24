@@ -1497,7 +1497,7 @@ attestation" again, or if `rake release` can't find the bundle in `vendor/bundle
 
 ## Decision: Query loops become grouped queries, and specs that scan every page keep them out   (→ REQ-95 to REQ-103)
 
-**Proposed 2026-12-24, for the maintainer to confirm before any code.**
+**Proposed 2026-12-24 and confirmed by the maintainer the same day.**
 
 **Context.** Discussion #402: a user running rc.2 got `Prosopite::NPlusOneQueriesError` on the Analytics
 and Correlation pages, had seen Bullet alerts on RED pages before, ran Prosopite over RED's suite and

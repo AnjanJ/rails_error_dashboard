@@ -483,7 +483,7 @@ was last seen less than `retention_days` ago (`RetentionCleanupJob.expired_scope
 
 ### Query loops
 Added 2026-12-24 for rc.3, from discussion #402 (a user ran Prosopite against rc.2, and Bullet before it)
-and the audit of the whole gem that followed. **Proposed: for the maintainer to confirm before any code.**
+and the audit of the whole gem that followed. Confirmed by the maintainer on 2026-12-24.
 What was measured, and why this shape, is in design.md, "Decision: Query loops become grouped queries, and
 specs that scan every page keep them out".
 
