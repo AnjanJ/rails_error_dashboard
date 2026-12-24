@@ -15,12 +15,10 @@ module RailsErrorDashboard
 
       def call
         error = ErrorLog.find(@error_id)
-        error.update!(
-          muted: false,
-          muted_at: nil,
-          muted_by: nil,
-          muted_reason: nil
-        )
+        attributes = { muted: false, muted_at: nil, muted_by: nil, muted_reason: nil }
+        # The name's verified mark goes with the name.
+        attributes[:muted_by_verified] = nil if ErrorLog.column_names.include?("muted_by_verified")
+        error.update!(attributes)
 
         Services::AnalyticsCacheManager.clear
         PluginRegistry.dispatch(:on_error_unmuted, error)

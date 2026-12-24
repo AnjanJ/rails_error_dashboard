@@ -157,10 +157,11 @@ module RailsErrorDashboard
     end
 
     def resolve
-      # Use Command to resolve error
+      name, verified = recorded_actor(params[:resolved_by_name])
       @error = Commands::ResolveError.call(
         params[:id],
-        resolved_by_name: params[:resolved_by_name],
+        resolved_by_name: name,
+        resolved_by_verified: verified,
         resolution_comment: params[:resolution_comment],
         resolution_reference: params[:resolution_reference]
       )
@@ -172,7 +173,9 @@ module RailsErrorDashboard
 
     def assign
       result = Commands::AssignError.call(params[:id], assigned_to: params[:assigned_to])
-      flash[:alert] = red_t("red.flash.assign.blank") unless result[:success]
+      unless result[:success]
+        flash[:alert] = result[:reason] == :open_duplicate ? open_duplicate_alert(result[:open_error]) : red_t("red.flash.assign.blank")
+      end
       redirect_to error_path(result[:error], **app_context_params)
     end
 
@@ -190,7 +193,8 @@ module RailsErrorDashboard
     def snooze
       # The raw value, not to_i: "abc".to_i is 0 and a nested parameter has no
       # to_i at all. The command decides what a number of hours is.
-      result = Commands::SnoozeError.call(params[:id], hours: params[:hours], reason: params[:reason])
+      result = Commands::SnoozeError.call(params[:id], hours: params[:hours], reason: params[:reason],
+                                                        actor_name: dashboard_actor_name)
       unless result[:success]
         flash[:alert] = red_t("red.flash.snooze.invalid_hours", max: Commands::SnoozeError::MAX_SNOOZE_HOURS)
       end
@@ -203,7 +207,8 @@ module RailsErrorDashboard
     end
 
     def mute
-      @error = Commands::MuteError.call(params[:id], muted_by: params[:muted_by], reason: params[:reason])
+      name, verified = recorded_actor(params[:muted_by])
+      @error = Commands::MuteError.call(params[:id], muted_by: name, muted_by_verified: verified, reason: params[:reason])
       redirect_to error_path(@error, **app_context_params)
     end
 
@@ -213,13 +218,18 @@ module RailsErrorDashboard
     end
 
     def update_status
-      result = Commands::UpdateErrorStatus.call(params[:id], status: params[:status], comment: params[:comment])
+      # The status form asks for no name: only dashboard_actor's is recorded.
+      name, verified = recorded_actor(nil)
+      result = Commands::UpdateErrorStatus.call(params[:id], status: params[:status], comment: params[:comment],
+                                                actor_name: name, actor_verified: verified)
       error = result[:error]
 
       # The command refuses some transitions; saying nothing made a refused
       # change look like a successful one.
       if result[:success]
         flash[:notice] = red_t("red.flash.status.updated", status: status_flash_label(error.status))
+      elsif result[:reason] == :open_duplicate
+        flash[:alert] = open_duplicate_alert(result[:open_error])
       elsif result[:reason] == :invalid_transition
         flash[:alert] = red_t("red.flash.status.invalid_transition",
                               from: status_flash_label(error.status), to: status_flash_label(params[:status]))
@@ -356,13 +366,16 @@ module RailsErrorDashboard
 
       result = case action_type
       when "resolve"
+        name, verified = recorded_actor(params[:resolved_by_name])
         Commands::BatchResolveErrors.call(
           error_ids,
-          resolved_by_name: params[:resolved_by_name],
+          resolved_by_name: name,
+          resolved_by_verified: verified,
           resolution_comment: params[:resolution_comment]
         )
       when "mute"
-        Commands::BatchMuteErrors.call(error_ids, muted_by: params[:muted_by], reason: params[:reason])
+        name, verified = recorded_actor(params[:muted_by])
+        Commands::BatchMuteErrors.call(error_ids, muted_by: name, muted_by_verified: verified, reason: params[:reason])
       when "unmute"
         Commands::BatchUnmuteErrors.call(error_ids)
       when "delete"
@@ -921,6 +934,41 @@ module RailsErrorDashboard
     # value ("new" has no key) falls back to the raw text.
     def status_flash_label(status)
       red_t("red.errors.row.status.#{status}", default: status.to_s.tr("_", " "))
+    end
+
+    # A resolved error couldn't be reopened because an open error holds its
+    # group (REQ-79). The message names the open error; the error page links it
+    # from the id left here, since a flash is shown as text.
+    def open_duplicate_alert(open_error)
+      return red_t("red.flash.open_duplicate.unknown") unless open_error
+
+      flash[:open_duplicate_id] = open_error.id
+      red_t("red.flash.open_duplicate.named", id: open_error.id)
+    end
+
+    # Longest name the actor columns take: MySQL's limit for a string column.
+    ACTOR_NAME_LIMIT = 255
+
+    # The name to record for a resolve, a mute or a status change, and whether it is verified:
+    # config.dashboard_actor's answer for whoever is signed in when it gives one,
+    # else the name typed in the form, unverified. Assigning doesn't come here:
+    # the assignee is who should investigate, not who acted.
+    def recorded_actor(typed)
+      name = dashboard_actor_name
+      name ? [ name, true ] : [ typed.presence, false ]
+    end
+
+    # config.dashboard_actor, run in this controller as authenticate_with is, so
+    # it reaches current_user. nil when it is unset, answers nil or blank, or
+    # raises: a broken setting must not stop the resolve or the mute.
+    def dashboard_actor_name
+      actor = RailsErrorDashboard.configuration.dashboard_actor
+      return unless actor
+
+      instance_exec(&actor).to_s.strip.presence&.truncate(ACTOR_NAME_LIMIT, omission: "")
+    rescue => e
+      Rails.logger.error("[RailsErrorDashboard] dashboard_actor raised #{e.class}: #{e.message}")
+      nil
     end
 
     # Looked up through the error, so another error's occurrence id finds

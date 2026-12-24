@@ -301,7 +301,7 @@ PreReleaseTestHarness.section("A10: Occurrence tracking")
 
 if RailsErrorDashboard::ErrorLog.column_names.include?("occurrence_count")
   occ_error = begin
-    raise RuntimeError, "occurrence tracking chaos #{SecureRandom.hex(8)}"
+    raise RuntimeError, "occurrence tracking chaos p#{SecureRandom.hex(8)}"
   rescue => e
     log_error_and_find(e, { controller_name: "occ_test", platform: "Web" })
   end

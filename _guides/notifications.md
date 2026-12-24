@@ -314,9 +314,11 @@ Content-Type: application/json
 User-Agent: RailsErrorDashboard/1.0
 X-Error-Dashboard-Event: error.created
 X-Error-Dashboard-ID: 123
+X-Error-Dashboard-Delivery: 3f2a9c0e7b1d4e6f8a0b2c4d6e8f0a1b
 ```
 
-`X-Error-Dashboard-ID` is only on events about one error.
+`X-Error-Dashboard-ID` is only on events about one error. `X-Error-Dashboard-Delivery` is the same on every retry
+of a post, so a receiver can drop duplicates by it ([Delivery: at least once](/rails_error_dashboard/docs/reference/webhooks/#delivery-at-least-once)).
 
 ### Signing (HMAC-SHA256)
 
@@ -601,6 +603,38 @@ RailsErrorDashboard::Commands::LogError.call(error, {})
 
 ---
 
+## Muting Notifications for Specific Errors
+
+You can mute individual errors to suppress all notifications while still tracking them in the dashboard. This is useful for known issues, expected errors from scanners, or errors waiting on third-party fixes.
+
+**Muted errors:**
+- Still appear in the dashboard (with a bell-slash icon)
+- Still get ingested, deduplicated, and counted
+- Still fire plugin events (`:on_error_logged`, `:on_error_recurred`)
+- Do **not** trigger any notifications (Slack, email, Discord, Telegram, PagerDuty, webhooks)
+- Do **not** trigger baseline anomaly alerts
+
+**How to mute:**
+- Click the "Mute" button on the error detail page sidebar
+- Optionally provide your name and a reason (reason is saved as a comment)
+- For several errors, use a batch mute from a script or the console (the error list's toolbar has
+  only Resolve and Delete); see [Batch Operations](/rails_error_dashboard/docs/guides/batch-operations/)
+
+**How to unmute:**
+- Click the "Unmute" button on the error detail page sidebar
+- For several errors, use a batch unmute from a script or the console
+
+**Mute vs Snooze:**
+
+| | Mute | Snooze |
+|---|---|---|
+| **Purpose** | Suppress notifications | Hide from dashboard list |
+| **Duration** | Permanent (until unmuted) | Time-limited (auto-expires) |
+| **Notifications** | Silenced | Still fire |
+| **Dashboard** | Visible (bell-slash icon) | Hidden when "Hide snoozed" filter is on |
+
+---
+
 ## Next Steps
 
 - Configure your preferred notification backends
@@ -608,5 +642,6 @@ RailsErrorDashboard::Commands::LogError.call(error, {})
 - Set up appropriate channels/webhooks
 - Configure environment variables
 - Monitor error notifications
+- Use mute to silence known/expected errors
 
 For more help, see the [main README](https://github.com/AnjanJ/rails_error_dashboard/blob/main/README.md).

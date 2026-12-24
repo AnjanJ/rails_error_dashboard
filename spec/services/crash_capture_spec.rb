@@ -522,6 +522,80 @@ RSpec.describe RailsErrorDashboard::Services::CrashCapture do
     end
   end
 
+  # A boot crash's frames are under the app's own config/ and lib/, which the
+  # import used to store and hash with the release directory in them: each
+  # Capistrano deploy opened a new group for one crash (hardening-1-0-rc2,
+  # REQ-86).
+  describe "the crashing app's root" do
+    def release_crash(release, pid)
+      root = "/srv/shop/releases/#{release}/"
+      build_crash_data(
+        pid: pid, phase: "boot", root: root,
+        backtrace: [
+          "#{root}config/initializers/payments.rb:12:in '<main>'",
+          "/home/deploy/.gem/ruby/3.4.0/gems/railties-8.1.4.1/lib/rails/engine.rb:689:in 'block in Rails::Engine#load_config_initializer'",
+          "#{root}config/environment.rb:5:in '<main>'"
+        ]
+      )
+    end
+
+    it "is recorded in the crash file (hardening-1-0-rc2/REQ-86)" do
+      described_class.enable!
+      exception = RuntimeError.new("boom")
+      exception.set_backtrace([ "#{Rails.root}/config/initializers/payments.rb:12:in '<main>'" ])
+
+      described_class.capture!(exception)
+
+      expect(read_crash_file["root"]).to eq("#{Rails.root}/")
+    end
+
+    it "makes one boot crash from two release directories one group, stored as other captures store theirs (hardening-1-0-rc2/REQ-86)" do
+      write_crash_file(release_crash("20261201000000", 101))
+      write_crash_file(release_crash("20261202000000", 102))
+
+      described_class.import!
+
+      logs = RailsErrorDashboard::ErrorLog.where(error_type: "RuntimeError")
+      expect(logs.count).to eq(1)
+      expect(logs.first.occurrence_count).to eq(2)
+      expect(logs.first.backtrace.lines.map(&:chomp)).to eq([
+        "config/initializers/payments.rb:12:in '<main>'",
+        "gems/railties-8.1.4.1/lib/rails/engine.rb:689:in 'block in Rails::Engine#load_config_initializer'",
+        "config/environment.rb:5:in '<main>'"
+      ])
+    end
+
+    it "imports a crash file written without a root as before (hardening-1-0-rc2/REQ-86)" do
+      data = release_crash("20261201000000", 103).except(:root)
+      write_crash_file(data)
+
+      described_class.import!
+
+      expect(RailsErrorDashboard::ErrorLog.last.backtrace).to eq(data[:backtrace].join("\n"))
+    end
+
+    it "imports as before a file whose root RED didn't write (hardening-1-0-rc2/REQ-86)" do
+      [ 42, "/srv/shop/releases/20261201000000" ].each_with_index do |root, i|
+        data = release_crash("20261201000000", 110 + i).merge(root: root, message: "odd root #{i}")
+        write_crash_file(data)
+
+        described_class.import!
+
+        expect(RailsErrorDashboard::ErrorLog.find_by(message: "odd root #{i}").backtrace).to eq(data[:backtrace].join("\n"))
+      end
+    end
+
+    it "still has the exit hook write its file when Rails.root raises (hardening-1-0-rc2/REQ-86)" do
+      described_class.enable!
+      allow(Rails).to receive(:root).and_raise(RuntimeError, "no root")
+
+      described_class.capture!(RuntimeError.new("boom"))
+
+      expect(read_crash_file).to include("exception_class" => "RuntimeError")
+      expect(read_crash_file).not_to have_key("root")
+    end
+  end
+
   describe ".reset!" do
     it "resets enabled state and boot time" do
       described_class.enable!

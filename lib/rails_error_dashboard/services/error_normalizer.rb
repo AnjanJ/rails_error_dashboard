@@ -65,6 +65,16 @@ module RailsErrorDashboard
         large_number: /\b\d{4,}\b/
       }.freeze
 
+      # A backtrace line: "file:line:in 'method'" (Ruby 3.4+) or
+      # "file:line:in `method'" (Ruby 3.3); the method may be missing.
+      FRAME = /\A(.+?):(\d+)(?::in [`'](.+)')?/
+
+      # The owner Ruby 3.4 and later write before a method ("Order#",
+      # "Billing::Invoice.", none for an anonymous class), after any "block in",
+      # "rescue in" or "ensure in": without it, a 3.4 label reads as 3.3's
+      # (hardening-1-0-rc2/REQ-84).
+      LABEL_OWNER = /\A((?:(?:block(?: \(\d+ levels\))?|rescue|ensure) in )*)[A-Z]\w*(?:::[A-Z]\w*)*[#.]/
+
       class << self
         # Normalize an error message by replacing dynamic values with placeholders
         #
@@ -108,29 +118,39 @@ module RailsErrorDashboard
 
         private
 
-        # Check if a backtrace line is from gem/vendor code
+        # Whether a backtrace line is a gem's, by where its file is
+        # (BacktraceParser.gem_code?), not "gems/" anywhere in it
+        # (hardening-1-0-rc2/REQ-82)
         def gem_or_vendor_code?(line)
-          line.include?("vendor/bundle") ||
-            line.include?("gems/") ||
-            line.include?(".gem/ruby")
+          BacktraceParser.gem_code?(line)
         end
 
-        # Check if a backtrace line is from Ruby standard library
+        # Whether a backtrace line is Ruby's own library or "<internal:", by
+        # where its file is (BacktraceParser.ruby_code?), not "/ruby/" anywhere
+        # in it (hardening-1-0-rc2/REQ-82)
         def ruby_stdlib_code?(line)
-          line.include?("/ruby/") ||
-            line.include?("/lib/ruby/") ||
-            line.match?(%r{ruby-\d+\.\d+\.\d+/lib})
+          BacktraceParser.ruby_code?(line)
         end
 
         # Extract file path and method name from a backtrace line
         # Example: "/app/models/user.rb:10:in `name'" => "/app/models/user.rb:name"
+        #
+        # The method as Ruby 3.3 writes it, on every Ruby. Of the files that
+        # aren't .rb ones, a compiled template's counts, by its file alone: its
+        # method changes per process. A binstub's or "-e" adds nothing, as in
+        # rc.1 (hardening-1-0-rc2/REQ-84, REQ-85).
         def extract_file_and_method(line)
-          # Match pattern: file.rb:line:in `method'
-          match = line.match(%r{^(.+\.rb):(\d+)(?::in `(.+)')?})
+          # file:line:in 'method' (Ruby 3.4+) or file:line:in `method' (3.3)
+          match = line.match(FRAME)
           return nil unless match
 
           file = match[1]
-          method = match[3]
+          method = match[3]&.sub(LABEL_OWNER, '\1')
+          unless file.end_with?(".rb")
+            return nil unless method && ErrorHashGenerator.compiled_template?(file, method.sub(ErrorHashGenerator::LABEL_PREFIX, ""))
+
+            method = nil
+          end
 
           # Remove absolute path prefix for consistency
           file = file.sub(%r{.*/(?=app/)}, "")

@@ -7,20 +7,23 @@ module RailsErrorDashboard
     class BatchResolveErrors
       include RailsErrorDashboard::Translation
 
-      def self.call(error_ids, resolved_by_name: nil, resolution_comment: nil)
-        new(error_ids, resolved_by_name, resolution_comment).call
+      def self.call(error_ids, resolved_by_name: nil, resolution_comment: nil, resolved_by_verified: false)
+        new(error_ids, resolved_by_name, resolution_comment, resolved_by_verified).call
       end
 
-      def initialize(error_ids, resolved_by_name = nil, resolution_comment = nil)
+      def initialize(error_ids, resolved_by_name = nil, resolution_comment = nil, resolved_by_verified = false)
         @error_ids = Array(error_ids).compact
         @resolved_by_name = resolved_by_name
         @resolution_comment = resolution_comment
+        @resolved_by_verified = resolved_by_verified == true
       end
 
       def call
         return { success: false, count: 0, errors: [ red_t("red.commands.no_error_ids") ] } if @error_ids.empty?
 
         errors = ErrorLog.where(id: @error_ids)
+        # Skipped on an app that updated the gem but hasn't migrated.
+        mark = ErrorLog.column_names.include?("resolved_by_verified") ? { resolved_by_verified: @resolved_by_verified } : {}
 
         resolved_count = 0
         failed_ids = []
@@ -35,7 +38,8 @@ module RailsErrorDashboard
               resolved_at: Time.current,
               resolved_by_name: @resolved_by_name,
               resolution_comment: @resolution_comment,
-              status: "resolved"
+              status: "resolved",
+              **mark
             )
             resolved_count += 1
             resolved_errors << error

@@ -301,8 +301,9 @@ RSpec.describe "Query Integration", type: :system do
       expect(workflow_error.snoozed_until).to be_present
     end
 
-    it "snooze with reason creates a comment attributed to assignee" do
-      # Pre-assign so comment is attributed to the assignee
+    # hardening-1-0-rc2/REQ-72: the snooze form asks who is acting for no name,
+    # and the assignee need not be who snoozed it.
+    it "snooze with reason creates a comment attributed to System, not the assignee" do
       RailsErrorDashboard::Commands::AssignError.call(workflow_error.id, assigned_to: "legolas")
 
       visit_error(workflow_error)
@@ -314,9 +315,8 @@ RSpec.describe "Query Integration", type: :system do
       expect(page).to have_content("Snoozed")
       expect(page).to have_content("Deploy pending")
 
-      # Verify comment was attributed to the assignee
       comment = workflow_error.comments.last
-      expect(comment.author_name).to eq("legolas")
+      expect(comment.author_name).to eq("System")
       expect(comment.body).to include("Snoozed for 4 hours")
     end
 

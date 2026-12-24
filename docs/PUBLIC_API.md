@@ -32,11 +32,13 @@ baseline_alert_severities
 baseline_alert_threshold_std_devs
 breadcrumb_buffer_size
 breadcrumb_categories
+capture_connection_timeout
 context_sampling_keep_every
 context_sampling_threshold_per_day
 crash_capture_path
 custom_fingerprint
 custom_severity_rules
+dashboard_actor
 dashboard_base_url
 dashboard_locale
 dashboard_password
@@ -91,6 +93,7 @@ git_sha
 ignored_exceptions
 instance_variable_filter_patterns
 instance_variable_max_count
+isolate_capture_writes
 issue_tracker_api_url
 issue_tracker_auto_create_severities
 issue_tracker_labels
@@ -127,6 +130,7 @@ notification_environments
 notification_minimum_severity
 notification_threshold_alerts
 occurrence_context_limit
+occurrence_retention_days
 only_show_app_code_source
 otel_service_name
 otel_spans
@@ -464,3 +468,6 @@ These can change in any release, without a deprecation:
 - i18n keys.
 - The dashboard's HTML, CSS and JavaScript.
 - Every dashboard URL not listed under [URLs](#urls).
+- The wording of RED's log lines. Two parts stay for all of 1.x: a capture that fails writes a line that
+  starts `[RailsErrorDashboard] Capture failure in`, so you can alert on that prefix, and a deprecation
+  warning starts `[RailsErrorDashboard] DEPRECATION:`.

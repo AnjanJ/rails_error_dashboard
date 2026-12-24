@@ -34,6 +34,16 @@ module RailsErrorDashboard
 
     protect_from_forgery with: :exception
 
+    # The dashboard's views carry hundreds of inline style attributes. Under a
+    # host policy, this request's copy of it allows them, and only them:
+    # style-src-attr covers attributes, not <style> elements or scripts, and
+    # pages outside the dashboard keep the host's policy as it is. With no host
+    # policy, nothing is added: Rails' block would otherwise start one from
+    # nothing (current_content_security_policy).
+    content_security_policy(if: -> { request.content_security_policy }) do |policy|
+      policy.style_src_attr :unsafe_inline
+    end
+
     # Render pagination in the dashboard's own locale, not the host app's.
     #
     # Pagy stores its locale in Thread.current[:pagy_locale] and never resets it
@@ -51,11 +61,11 @@ module RailsErrorDashboard
     rescue_from StandardError do |exception|
       # Log the error for debugging
       Rails.logger.error("[RailsErrorDashboard] Dashboard controller error: #{exception.class} - #{exception.message}")
-      Rails.logger.error("Request: #{request.path} (#{request.method})")
+      Rails.logger.error("[RailsErrorDashboard] Request: #{request.path} (#{request.method})")
       # filtered_parameters, not params.inspect: the host app's filter_parameters
       # must apply to the dashboard's log lines too.
-      Rails.logger.error("Params: #{request.filtered_parameters.inspect}")
-      Rails.logger.error(exception.backtrace&.first(10)&.join("\n")) if exception.backtrace
+      Rails.logger.error("[RailsErrorDashboard] Params: #{request.filtered_parameters.inspect}")
+      Rails.logger.error("[RailsErrorDashboard] Backtrace: #{exception.backtrace.first(10).join("\n")}") if exception.backtrace
 
       render_dashboard_error(
         icon: "bi-exclamation-triangle",

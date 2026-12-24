@@ -26,17 +26,17 @@ RSpec.describe RailsErrorDashboard::Commands::SnoozeError do
       expect(comment.body).to include('known issue')
     end
 
-    it 'sets comment author to assigned user or System' do
-      described_class.call(error_log.id, hours: 1, reason: 'test')
-      comment = error_log.comments.last
-      expect(comment.author_name).to eq('System')
-    end
-
-    it 'uses assigned user as comment author when assigned' do
+    # hardening-1-0-rc2/REQ-72: the assignee need not be who snoozed it.
+    it 'writes the comment as System, not the assignee, when no actor is given' do
       error_log.update!(assigned_to: 'gandalf')
       described_class.call(error_log.id, hours: 1, reason: 'test')
-      comment = error_log.comments.last
-      expect(comment.author_name).to eq('gandalf')
+      expect(error_log.comments.last.author_name).to eq('System')
+    end
+
+    it "writes the comment in the actor's name when one is given (hardening-1-0-rc2/REQ-72)" do
+      error_log.update!(assigned_to: 'gandalf')
+      described_class.call(error_log.id, hours: 1, reason: 'test', actor_name: 'a@x')
+      expect(error_log.comments.last.author_name).to eq('a@x')
     end
 
     it 'does not create a comment when no reason is provided' do

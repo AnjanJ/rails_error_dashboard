@@ -12,14 +12,18 @@ module RailsErrorDashboard
       # into the past and a huge one overflowed the timestamp.
       MAX_SNOOZE_HOURS = 720
 
-      def self.call(error_id, hours:, reason: nil)
-        new(error_id, hours, reason).call
+      # actor_name is config.dashboard_actor's name for who snoozed it, or nil:
+      # the snooze form asks for none. The comment carries it, else "System",
+      # never the assignee (hardening-1-0-rc2/REQ-72).
+      def self.call(error_id, hours:, reason: nil, actor_name: nil)
+        new(error_id, hours, reason, actor_name).call
       end
 
-      def initialize(error_id, hours, reason)
+      def initialize(error_id, hours, reason, actor_name = nil)
         @error_id = error_id
         @hours = hours
         @reason = reason
+        @actor_name = actor_name
       end
 
       def call
@@ -33,7 +37,7 @@ module RailsErrorDashboard
         error.transaction do
           if @reason.present?
             error.comments.create!(
-              author_name: error.assigned_to || "System",
+              author_name: @actor_name || "System",
               body: "Snoozed for #{hours} hours: #{@reason}"
             )
           end

@@ -6,20 +6,23 @@ module RailsErrorDashboard
     class BatchMuteErrors
       include RailsErrorDashboard::Translation
 
-      def self.call(error_ids, muted_by: nil, reason: nil)
-        new(error_ids, muted_by, reason).call
+      def self.call(error_ids, muted_by: nil, reason: nil, muted_by_verified: false)
+        new(error_ids, muted_by, reason, muted_by_verified).call
       end
 
-      def initialize(error_ids, muted_by = nil, reason = nil)
+      def initialize(error_ids, muted_by = nil, reason = nil, muted_by_verified = false)
         @error_ids = Array(error_ids).compact
         @muted_by = muted_by
         @reason = reason
+        @muted_by_verified = muted_by_verified == true
       end
 
       def call
         return { success: false, count: 0, errors: [ red_t("red.commands.no_error_ids") ] } if @error_ids.empty?
 
         errors = ErrorLog.where(id: @error_ids)
+        # Skipped on an app that updated the gem but hasn't migrated.
+        mark = ErrorLog.column_names.include?("muted_by_verified") ? { muted_by_verified: @muted_by_verified } : {}
 
         muted_count = 0
         failed_ids = []
@@ -32,7 +35,8 @@ module RailsErrorDashboard
               muted: true,
               muted_at: Time.current,
               muted_by: @muted_by,
-              muted_reason: @reason
+              muted_reason: @reason,
+              **mark
             )
             # The comment a single mute writes, so the reason shows in the thread
             if @reason.present?

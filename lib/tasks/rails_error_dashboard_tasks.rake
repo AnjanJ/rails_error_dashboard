@@ -3,8 +3,11 @@
 namespace :rails_error_dashboard do
   desc "Fill in environment on error logs captured before the column existed (from environment_info.rails_env)"
   task backfill_environments: :environment do
-    updated = RailsErrorDashboard::Commands::BackfillEnvironments.call
-    puts "rails_error_dashboard: backfilled environment on #{updated} error log(s)."
+    result = RailsErrorDashboard::Commands::BackfillEnvironments.call
+    puts "rails_error_dashboard: backfilled environment on #{result[:updated]} error log(s)."
+    if result[:left].positive?
+      puts "rails_error_dashboard: left #{result[:left]} error log(s) as they are: an open error with the same group already has that environment."
+    end
   end
 
   namespace :db do

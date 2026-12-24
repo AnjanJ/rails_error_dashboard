@@ -47,6 +47,7 @@ Reference for the configuration options, with their defaults.
 | `dashboard_username` | String | `"gandalf"` | Username for HTTP Basic Auth (ENV: `ERROR_DASHBOARD_USER`) |
 | `dashboard_password` | String | `"youshallnotpass"` | Password for HTTP Basic Auth (ENV: `ERROR_DASHBOARD_PASSWORD`) |
 | `authenticate_with` | Lambda/Proc/Callable | `nil` | Custom auth lambda executed in controller context. When set, replaces HTTP Basic Auth. Return truthy to allow, falsy to deny (403). |
+| `dashboard_actor` | Lambda/Proc/Callable | `nil` | Who resolves or mutes an error, from your app's own login: a lambda run in controller context, as `authenticate_with` is, returning a name or `nil`, for example `-> { current_user&.email }`. The name it returns is recorded, and the resolve and mute forms say so instead of asking for a name. When it is `nil`, returns `nil` or blank, or raises (logged as "dashboard_actor raised"), the name typed in the form is recorded, and the error page marks it unverified. Assigning isn't affected: the assignee is who should investigate, not who acted |
 | `user_model` | String | `nil` (auto-detected) | Model name for user associations. The generated initializer sets `"User"` |
 
 ### Multi-App Support
@@ -171,7 +172,8 @@ On by default. See [Storm Protection](#storm-protection) below.
 | `enable_middleware` | Boolean | `true` | Enable error catching middleware |
 | `enable_error_subscriber` | Boolean | `true` | Enable Rails.error subscriber |
 | `enable_live_updates` | Boolean | `false` | New errors appear on an open error list without a reload (Turbo Streams). Broadcasting runs when an error is captured, so it is opt-in. Needs `turbo-rails` and Action Cable, with a cross-process adapter (Solid Cable, Redis) in production. See [Real-Time Updates](/rails_error_dashboard/docs/guides/real-time-updates/) |
-| `retention_days` | Integer | `90` | Delete an error once it has **not been seen** for this many days (by `last_seen_at`, not by when it first occurred, so an error that is still happening is never deleted). Diagnostic dumps and swallowed-exception records older than this are pruned too. Deletes only when `RailsErrorDashboard::RetentionCleanupJob` runs, and nothing in the gem schedules it: see [Schedule the periodic jobs](/rails_error_dashboard/docs/production/#2-schedule-the-periodic-jobs) |
+| `retention_days` | Integer | `90` | Delete an error once it has **not been seen** for this many days (by `last_seen_at`, not by when it first occurred, so an error that is still happening is never deleted). Diagnostic dumps and swallowed-exception records older than this are pruned too. Deletes only when `RailsErrorDashboard::RetentionCleanupJob` runs, and nothing in the gem schedules it: see [Schedule the periodic jobs](/rails_error_dashboard/docs/production/#2-schedule-the-periodic-jobs). While an error more than two days past it is still stored, every dashboard page shows a banner naming the job |
+| `occurrence_retention_days` | Integer | `nil` | Delete the occurrences of an error that is still live once they are this many days old, with their stored context. `nil` keeps them as long as the error. The error's own counts, its first and last seen, and every count and chart on the dashboard stay as they were; what goes is each occurrence's detail: who was affected, the request, the release and the context. Deleted by `RailsErrorDashboard::RetentionCleanupJob`, with or without `retention_days`, 1,000 at a time. Baselines count the deleted occurrences' events too, kept in the event counts, so any value works with `enable_baseline_alerts` |
 | `occurrence_context_limit` | Integer | `25` | How many of an error's newest occurrences keep their own breadcrumbs, system health and variables, which the error page's History tab lists. `0` stops storing them. Must be an Integer of 0 or more |
 
 ### Error Classification
@@ -189,7 +191,7 @@ On by default. See [Storm Protection](#storm-protection) below.
 | `filter_sensitive_data` | Boolean | `true` | Replace sensitive values with `[FILTERED]` before storage |
 | `sensitive_data_patterns` | Array | `[]` | Extra patterns to filter, on top of Rails' `filter_parameters`. Regexps or strings |
 
-The Sensitive Data Filtering section of the features guide says what the filter covers, including what its best-effort redaction of free text such as the error message catches, and that it fails closed.
+The features guide's [Sensitive Data Filtering](/rails_error_dashboard/docs/features/#sensitive-data-filtering) section says what the filter covers, including what its best-effort redaction of free text such as the error message catches, and that it fails closed.
 
 ### Performance Optimization
 
@@ -198,6 +200,13 @@ The Sensitive Data Filtering section of the features guide says what the filter 
 | `async_logging` | Boolean | `false` | Save errors in a background job. The generated initializer sets `true`. Needs a worker: see [Run a worker](/rails_error_dashboard/docs/production/#1-run-a-worker-for-reds-jobs) |
 | `sampling_rate` | Float | `1.0` | Fraction of non-critical errors to log, from 0.0 to 1.0. Critical errors are always logged. Outside that range, boot fails |
 | `max_backtrace_lines` | Integer | `100` | Maximum backtrace lines to store |
+
+### Host Transactions and Connections
+
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `isolate_capture_writes` | Boolean | `true` | Keep a capture's write apart from the database state of the code that reported it: it waits for an open transaction to end, and is written in the writing role with writes allowed. `false` writes as 1.0.0-rc.1 did. See [Captures Inside Your Transactions](#captures-inside-your-transactions) |
+| `capture_connection_timeout` | Float | `0.1` | Seconds a capture waits for a database connection before it gives up. While `isolate_capture_writes` is on it must be a positive number, or boot fails |
 
 ### Rate Limiting
 
@@ -391,8 +400,8 @@ config.issue_tracker_token = ENV["RED_BOT_TOKEN"]
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `enable_internal_logging` | Boolean | `false` | Turns on RED's debug, info and warn messages, at or above `log_level` |
-| `log_level` | Symbol | `:silent` | `:debug`, `:info`, `:warn`, `:error`, `:fatal` or `:silent`. RED's error messages are logged at `:error` and below, with or without `enable_internal_logging`. The default, `:silent`, silences RED's internal logger. Some messages, such as job failures and boot warnings, go straight to the Rails log whatever this says |
+| `enable_internal_logging` | Boolean | `false` | Turns on RED's debug, info and warn messages, at or above `log_level`. RED's error lines don't need it |
+| `log_level` | Symbol | `:error` | `:debug`, `:info`, `:warn`, `:error`, `:fatal` or `:silent`. RED's error lines need only this setting. At `:error` and below, a capture that fails writes one line a minute for each place and kind of failure: it names the classes involved, never the message, params, URL or backtrace. `enable_internal_logging` gates only the more verbose levels: with it on at `:debug`, the detail of every failure follows, its context filtered as RED stores it. `:silent` writes nothing. If your initializer sets `:silent`, as the installer wrote it before 1.0.0-rc.2, it still writes nothing: see [Upgrading](/rails_error_dashboard/docs/upgrading/#what-behaves-differently). Boot warnings, and a notification or an issue that fails to send, go straight to the Rails log whatever this says |
 
 ### Read-Only Attributes
 
@@ -661,7 +670,6 @@ end
 
 On an existing install, change the type of `user_id` on `rails_error_dashboard_error_logs` and `rails_error_dashboard_error_occurrences` with a migration of your own. Until then, a user ID that is not an integer is stored as `nil` rather than as a wrong number, and so is an integer too large for the column (see [Widen `user_id` to bigint](/rails_error_dashboard/docs/upgrading/#widen-user_id-to-bigint)).
 
-
 ---
 
 ## Notification Features
@@ -798,6 +806,40 @@ end
 
 Boot fails if `config.database` is missing. Every environment the app boots in also needs that
 entry in `config/database.yml`. See the [Database Options Guide](/rails_error_dashboard/docs/guides/database-options/) for setup instructions.
+
+### Captures Inside Your Transactions
+
+With `isolate_capture_writes` on, the default, a capture is kept apart from what your code was doing
+with the database when it reported the error:
+
+- **An open transaction.** A capture reported inside a transaction waits for it, and for every
+  transaction around it, to end, and is then written, whether it committed or rolled back. A
+  rollback no longer takes the capture with it. The capture keeps the time it was reported, and the
+  breadcrumbs and system health of that moment. It is written late if the transaction runs long, and
+  lost if the process dies before the transaction ends, as it was before. At most 100 captures wait
+  on one transaction; further ones are dropped. A capture that never runs, because one of your
+  `after_commit` or `after_rollback` callbacks raised before RED's, stops counting once that
+  transaction ends: from the first capture that waits, RED prepends a hook to Rails' transaction
+  manager that checks, as each of your transactions ends, whether any is still open.
+- **Prevented writes and reading roles.** A capture inside `while_preventing_writes`, or in a
+  reading role with `prevent_writes` (as Rails' automatic role switching sets), is written through
+  the writing role. With a read replica that means the primary database: if your writing database
+  is far away, as in a multi-region setup, sync capture pays that round trip on the request. Async
+  capture under a server with `rack.response_finished`, such as Puma, enqueues after the response.
+- **A pool run dry.** Each wait for a database connection, RED's own or a queue's for async
+  capture, lasts at most `capture_connection_timeout` seconds, once; then the capture is dropped. A
+  queue that needs no database connection, such as Sidekiq's, waits for none. RED's own capture
+  job, in your worker, keeps the pool's `checkout_timeout` and retries.
+
+```ruby
+RailsErrorDashboard.configure do |config|
+  config.isolate_capture_writes = true       # the default
+  config.capture_connection_timeout = 0.1    # seconds, the default
+end
+```
+
+`config.isolate_capture_writes = false` turns all of this off: captures are written as in
+1.0.0-rc.1, inside your transaction and role, waiting up to the pool's `checkout_timeout`.
 
 ---
 
@@ -1609,7 +1651,7 @@ end
 
 ### Error Handling
 
-Callbacks are fail-safe - if one callback raises an error, it won't break error logging or prevent other callbacks from running. The failure is logged at error level, which you only see when `config.log_level` isn't `:silent` (the default):
+Callbacks are fail-safe - if one callback raises an error, it won't break error logging or prevent other callbacks from running. The failure writes one line at error level, at most once a minute, naming the class of what the callback raised. You see it at the default `log_level`, `:error`, and not at `:silent`:
 
 ```ruby
 RailsErrorDashboard.on_error_logged do |error_log|

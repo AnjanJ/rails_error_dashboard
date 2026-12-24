@@ -70,6 +70,8 @@ require "rails_error_dashboard/services/environment_snapshot"
 require "rails_error_dashboard/services/system_health_snapshot"
 require "rails_error_dashboard/services/encoding_sanitizer"
 require "rails_error_dashboard/services/capture_limits"
+require "rails_error_dashboard/services/capture_write_guard"
+require "rails_error_dashboard/services/capture_failure_log"
 require "rails_error_dashboard/services/sensitive_data_filter"
 require "rails_error_dashboard/services/url_safety"
 require "rails_error_dashboard/services/notification_throttler"
@@ -165,6 +167,7 @@ require "rails_error_dashboard/queries/analytics_stats"
 require "rails_error_dashboard/queries/filter_options"
 require "rails_error_dashboard/queries/similar_errors"
 require "rails_error_dashboard/queries/recurring_issues"
+require "rails_error_dashboard/queries/unresolved_twin"
 require "rails_error_dashboard/queries/mttr_stats"
 require "rails_error_dashboard/queries/critical_alerts"
 require "rails_error_dashboard/queries/deprecation_warnings"
@@ -224,7 +227,7 @@ module RailsErrorDashboard
     @detected_git_sha = begin
       Services::GitHeadReader.call(defined?(Rails) && Rails.respond_to?(:root) ? Rails.root : nil)
     rescue => e
-      RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] Could not detect git SHA: #{e.class}: #{e.message}")
+      RailsErrorDashboard::Logger.debug("Could not detect git SHA: #{e.class}: #{e.message}")
       nil
     end
   end

@@ -96,7 +96,7 @@ module RailsErrorDashboard
         self.for(provider, token: token, repo: repo, api_url: config.effective_issue_tracker_api_url)
       rescue => e
         RailsErrorDashboard::Logger.debug(
-          "[RailsErrorDashboard] IssueTrackerClient.for_error failed: #{e.class} - #{e.message}"
+          "IssueTrackerClient.for_error failed: #{e.class} - #{e.message}"
         )
         nil
       end

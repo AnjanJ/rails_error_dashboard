@@ -114,7 +114,7 @@ module RailsErrorDashboard
           helper.prepend(ViewHelperHook) unless helper.ancestors.include?(ViewHelperHook)
         rescue => e
           RailsErrorDashboard::Logger.debug(
-            "[RailsErrorDashboard] MissingTranslationHandler view hook not installed: #{e.class} - #{e.message}"
+            "MissingTranslationHandler view hook not installed: #{e.class} - #{e.message}"
           )
           nil
         end

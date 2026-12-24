@@ -78,7 +78,7 @@ links to its full notes in the [CHANGELOG](../CHANGELOG.md).
 | [0.16.2](../CHANGELOG.md#0162-2026-10-22) | No action. |
 | [0.17.0](../CHANGELOG.md#0170-2026-10-29) | No migrations. Live updates stay off until you set `enable_live_updates = true`; a custom index view that subscribed to the old streams must render `red_live_updates_tags` instead, as in [Real-time updates](guides/REAL_TIME_UPDATES.md#upgrading-to-0170). API-only apps: RED no longer adds app-wide sessions or cookies, and the dashboard's cookie is `_rails_error_dashboard_session`. With `async_logging` and `custom_fingerprint` both on, custom-fingerprinted groups restart once. Messages over 10,000 characters and params over about 64 KB are cut, with a marker. |
 | [0.18.0](../CHANGELOG.md#0180-2026-10-31) | No migrations. If you use `webhook_urls`, three event names change and every post gains fields: see [Webhook changes in 0.18.0](#webhook-changes-in-0180). Several things are deprecated, none of which stops your app booting: see [Deprecations in 0.18.0](#deprecations-in-0180). |
-| 1.0.0 | Needs Rails 7.2 and Ruby 3.3. See [0.x to 1.0](#0x-to-10). Optional: a fresh install's `user_id` columns are `bigint` from 1.0.0-rc.2, and an existing install keeps its own; to store user IDs over 2,147,483,647 on PostgreSQL or MySQL, [widen `user_id` to bigint](#widen-user_id-to-bigint). |
+| 1.0.0 | Needs Rails 7.2 and Ruby 3.3. See [0.x to 1.0](#0x-to-10). Run the installer and `db:migrate`, as in [The upgrade](#the-upgrade): three new migrations from 1.0.0-rc.2, listed in [The steps](#the-steps). On MySQL and MariaDB, code of yours that copies an error log's attributes into `insert_all` must leave out the new `group_identity` column, which MySQL refuses to write. Optional: a fresh install's `user_id` columns are `bigint` from 1.0.0-rc.2, and an existing install keeps its own; to store user IDs over 2,147,483,647 on PostgreSQL or MySQL, [widen `user_id` to bigint](#widen-user_id-to-bigint). |
 
 ## 0.x to 1.0
 
@@ -114,14 +114,61 @@ Nothing in [docs/PUBLIC_API.md](PUBLIC_API.md) is removed.
   `config.enable_middleware = false`, the job is enqueued at once, as before. Sync capture is unchanged.
 - **RED's own jobs retry on Rails' `:polynomially_longer` schedule.** The delays are the same as before;
   the random spread now follows your app's `retry_jitter` setting.
+- **Notifications retry a delivery that failed for a passing reason** (from 1.0.0-rc.2). A Slack, Discord,
+  Telegram, PagerDuty, email or webhook delivery that times out, can't connect, or gets a 429, a 5xx or an
+  SMTP 4xx answer is tried again, three attempts in all. So a receiver can get the same alert more than
+  once; a webhook receiver can drop the duplicates by their `X-Error-Dashboard-Delivery` header, as in
+  [Delivery: at least once](WEBHOOKS.md#delivery-at-least-once).
+  Each URL in `webhook_urls` now gets a job of its own, so a retry goes only to the URL that failed.
+  Notification jobs 1.0.0-rc.1 had already queued still run after the upgrade, as rc.1 ran them: one job
+  posts to every URL, and it carries no claim time, so if all its attempts fail the error waits out the
+  notification cooldown instead of notifying again on its next occurrence.
+- **A capture that fails says so in the log** (from 1.0.0-rc.2). `log_level` defaults to `:error`, and a
+  capture that fails writes one line a minute for each place and kind of failure. The line names the
+  classes involved and nothing from the request: no message, params, URL or backtrace. The lines RED
+  wrote whatever the settings said, when its capture or storm-flush job failed or one of its jobs ran
+  out of retries, now follow `log_level` too. If your initializer sets `config.log_level = :silent`, as
+  the installer wrote it before 1.0.0-rc.2, RED still writes nothing; change it to
+  `config.log_level = :error` to see these lines. They don't need `enable_internal_logging`, which gates
+  only RED's warn, info and debug lines. With it on at `:debug`, the detail of each failure follows, its
+  context filtered as RED stores it.
+- **Captures inside your transactions wait for them to end** (from 1.0.0-rc.2). A capture reported
+  inside a transaction is written, or its job enqueued, once that transaction and every one around it
+  have ended, so a rollback no longer takes it along. It keeps the time it was reported. Inside
+  `while_preventing_writes` or a reading role it is written through the writing role. Each wait for a
+  database connection lasts at most `capture_connection_timeout` (0.1 s), once; then the capture is
+  dropped. `config.isolate_capture_writes = false` writes as 1.0.0-rc.1 did. See
+  [Captures Inside Your Transactions](guides/CONFIGURATION.md#captures-inside-your-transactions).
+- **The dashboard says when old errors aren't being deleted** (from 1.0.0-rc.2). While an error not seen
+  for more than `retention_days` plus two days is still stored, every dashboard page shows a banner
+  naming `RailsErrorDashboard::RetentionCleanupJob`. `retention_days` defaults to 90 and nothing in the
+  gem schedules the job, so an install that never scheduled it sees the banner once an error has gone
+  92 days unseen. Schedule the job daily, as in
+  [Schedule the periodic jobs](PRODUCTION.md#2-schedule-the-periodic-jobs), or set
+  `config.retention_days = nil` to keep every error. The check is cached for an hour, and clears as soon
+  as the job has deleted something.
+- **The error page marks a typed name as unverified** (from 1.0.0-rc.2). The name recorded when an error is
+  resolved or muted came from a text box, so anyone could type anyone's. With `config.dashboard_actor`
+  set to a lambda that returns the signed-in user, for example `-> { current_user&.email }`, RED records
+  that name instead. Without it, the typed name is kept and marked unverified. Names recorded before the
+  upgrade were typed, so they show as unverified too. The assignee isn't marked: it is who should
+  investigate, not who acted. The upgrade adds two columns; see
+  [`dashboard_actor`](guides/CONFIGURATION.md#authentication--access).
+- **RED's log lines start with `[RailsErrorDashboard]` once** (from 1.0.0-rc.2). Lines that carried it
+  twice, carried none, or spelled it `[Rails Error Dashboard]` now start with `[RailsErrorDashboard]`, once,
+  and a deprecation warning starts `[RailsErrorDashboard] DEPRECATION:`. If a log filter or alert of yours
+  matches the old spelling, change it.
 
 ### The steps
 
 1. On RED 0.18.x, move the app to Rails 7.2+ and Ruby 3.3+, and deploy.
 2. Clear the 0.18 deprecation warnings, as above.
-3. Point the Gemfile at 1.0 and run [the upgrade](#the-upgrade). 1.0 adds no migrations, so the installer
-   copies none, but run it anyway: it's what every upgrade runs. To try a release candidate, name its
-   version exactly as RubyGems lists it, because Bundler takes a prerelease only when the Gemfile names one.
+3. Point the Gemfile at 1.0 and run [the upgrade](#the-upgrade). From 1.0.0-rc.2 the installer copies three
+   migrations: one adds the two columns behind the unverified mark above; on PostgreSQL, one rebuilds the
+   group-identity index if a failed build left it invalid or missing; on MySQL and MariaDB, one adds a
+   `group_identity` column with a unique index. The last two merge duplicate error groups before they build
+   the index, and do nothing on other databases. To try a release candidate, name its version exactly as
+   RubyGems lists it, because Bundler takes a prerelease only when the Gemfile names one.
 4. Run `bin/rails rails_error_dashboard:verify`, then deploy.
 
 Before 1.0.0.rc1 and again before 1.0.0, a fresh app is upgraded from the latest patch of every 0.x
@@ -190,7 +237,8 @@ Discord, Telegram, PagerDuty and email messages don't change.
 ## Deprecations in 0.18.0
 
 Nothing here stops your app booting. Each one logs a warning once, starting
-`[Rails Error Dashboard] DEPRECATION:`, and keeps working until the release shown.
+`[RailsErrorDashboard] DEPRECATION:` (`[Rails Error Dashboard] DEPRECATION:` before 1.0.0-rc.2), and keeps
+working until the release shown.
 
 | If you use | Do this | Goes in |
 |---|---|---|

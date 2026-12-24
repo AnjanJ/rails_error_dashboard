@@ -100,6 +100,14 @@
 
   <%= render "occurrence_banner", error: @error, occurrence_context: @occurrence_context %>
 
+  <%# REQ-79: a refused reopen leaves the open error's id for a link. %>
+  <% if (open_duplicate_id = flash[:open_duplicate_id].to_i).positive? %>
+    <div id="red-open-duplicate" class="alert alert-warning" role="status">
+      <i class="bi bi-exclamation-triangle" style="margin-right: 6px;"></i><%= red_t("red.errors.show.open_duplicate.body") %>
+      <%= link_to red_t("red.errors.show.open_duplicate.link", id: open_duplicate_id), error_path(open_duplicate_id) %>
+    </div>
+  <% end %>
+
   <!-- Main content: tabs + sidebar -->
   <div class="red-detail-grid">
     <!-- Left: tabbed content -->

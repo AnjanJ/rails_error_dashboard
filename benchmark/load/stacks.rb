@@ -3,7 +3,7 @@
 module RedBenchmark
   module Load
     # The stacks the load test's app and the rows run on
-    # (.shipkit/specs/deploy-shape-benchmark/, REQ-16), beside the shape they're
+    # (.shipkit/specs/_shipped/deploy-shape-benchmark/, REQ-16), beside the shape they're
     # held to. The default is what a new Rails app gets and most apps run:
     # PostgreSQL, with Solid Queue inside Puma. The others swap one part, as
     # the apps that picked Sidekiq, MySQL or SQLite did. Ruby is 3.4 unless 4.0

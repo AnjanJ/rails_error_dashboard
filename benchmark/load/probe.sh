@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tries, on the machine it runs on, what the deploy shapes rely on. Each of these
 # came from documentation, so this is where they meet a real runner
-# (.shipkit/specs/deploy-shape-benchmark/design.md).
+# (.shipkit/specs/_shipped/deploy-shape-benchmark/design.md).
 #
 #   benchmark/load/probe.sh [FILE]    also append the table to FILE
 #

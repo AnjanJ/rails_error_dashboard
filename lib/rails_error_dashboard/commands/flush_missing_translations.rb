@@ -40,7 +40,7 @@ module RailsErrorDashboard
         end
       rescue => e
         RailsErrorDashboard::Logger.debug(
-          "[RailsErrorDashboard] FlushMissingTranslations failed: #{e.class} - #{e.message}"
+          "FlushMissingTranslations failed: #{e.class} - #{e.message}"
         )
       end
 
@@ -75,7 +75,7 @@ module RailsErrorDashboard
         end
       rescue => e
         RailsErrorDashboard::Logger.debug(
-          "[RailsErrorDashboard] FlushMissingTranslations.upsert failed for #{locale}.#{translation_key}: #{e.class} - #{e.message}"
+          "FlushMissingTranslations.upsert failed for #{locale}.#{translation_key}: #{e.class} - #{e.message}"
         )
       end
 

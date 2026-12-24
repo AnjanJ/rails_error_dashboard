@@ -39,7 +39,7 @@ module RailsErrorDashboard
           database_adapter: detect_database_adapter
         }
       rescue => e
-        RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] EnvironmentSnapshot.capture failed: #{e.message}")
+        RailsErrorDashboard::Logger.debug("EnvironmentSnapshot.capture failed: #{e.message}")
         { ruby_version: RUBY_VERSION, ruby_engine: RUBY_ENGINE }
       end
 

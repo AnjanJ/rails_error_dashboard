@@ -69,7 +69,7 @@ module RailsErrorDashboard
             duration_ms = (monotonic_ms - started_at).round(2)
             emit_breadcrumb(provider, model, request_body, response, upstream_error, duration_ms)
           rescue StandardError => e
-            RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] LlmMiddleware.emit failed: #{e.message}")
+            RailsErrorDashboard::Logger.debug("LlmMiddleware.emit failed: #{e.message}")
           end
         end
 
@@ -111,7 +111,7 @@ module RailsErrorDashboard
         # stream, which would defeat the SDK's streaming behavior. Skip for
         # v0.7.0; a future release can add an SSE parser if demand warrants.
         if streaming_response?(response)
-          RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] LlmMiddleware skipping streaming response (#{provider})")
+          RailsErrorDashboard::Logger.debug("LlmMiddleware skipping streaming response (#{provider})")
           return
         end
 

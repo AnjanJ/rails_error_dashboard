@@ -118,7 +118,7 @@ module RailsErrorDashboard
           nil
         rescue => e
           RailsErrorDashboard::Logger.debug(
-            "[RailsErrorDashboard] MissingTranslationTracker.record failed: #{e.class} - #{e.message}"
+            "MissingTranslationTracker.record failed: #{e.class} - #{e.message}"
           )
           nil
         end
@@ -130,7 +130,7 @@ module RailsErrorDashboard
           nil
         rescue => e
           RailsErrorDashboard::Logger.debug(
-            "[RailsErrorDashboard] MissingTranslationTracker.flush! failed: #{e.class} - #{e.message}"
+            "MissingTranslationTracker.flush! failed: #{e.class} - #{e.message}"
           )
           nil
         end
@@ -148,7 +148,7 @@ module RailsErrorDashboard
           flush!
         rescue => e
           RailsErrorDashboard::Logger.debug(
-            "[RailsErrorDashboard] MissingTranslationTracker.flush_if_due! failed: #{e.class} - #{e.message}"
+            "MissingTranslationTracker.flush_if_due! failed: #{e.class} - #{e.message}"
           )
           nil
         end
@@ -166,14 +166,14 @@ module RailsErrorDashboard
               drain(thread)
             rescue => e
               RailsErrorDashboard::Logger.debug(
-                "[RailsErrorDashboard] MissingTranslationTracker.flush_all_threads! skipped a thread: #{e.class} - #{e.message}"
+                "MissingTranslationTracker.flush_all_threads! skipped a thread: #{e.class} - #{e.message}"
               )
             end
           end
           nil
         rescue => e
           RailsErrorDashboard::Logger.debug(
-            "[RailsErrorDashboard] MissingTranslationTracker.flush_all_threads! failed: #{e.class} - #{e.message}"
+            "MissingTranslationTracker.flush_all_threads! failed: #{e.class} - #{e.message}"
           )
           nil
         end

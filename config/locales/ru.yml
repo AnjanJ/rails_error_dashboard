@@ -84,6 +84,8 @@ ru:
       language: Язык
       choose_language: Выберите язык панели
       all_apps: Все приложения (%{count})
+    workflow:
+      unverified: "не подтверждено"
     banners:
       credentials:
         label: 'Предупреждение безопасности:'
@@ -95,6 +97,10 @@ ru:
         label: "Solid Queue не будет выполнять задания RED."
         body_html: "Ошибки, записанные в фоне, и уведомления ждут в очереди, пока не исправлен <code>config/queue.yml</code>. Запустите <code>bin/rails rails_error_dashboard:verify</code>, чтобы увидеть исправление, затем перезапустите приложение."
         guide: "Что RED нужно от Solid Queue"
+      retention_overdue:
+        label: "Старые ошибки не удаляются."
+        body_html: "Всё ещё хранятся ошибки, которых не было дольше <code>retention_days</code> (%{days}) плюс два дня, значит <code>RailsErrorDashboard::RetentionCleanupJob</code> не запускается. Гем не планирует его сам: запускайте его ежедневно из планировщика или установите <code>retention_days</code> в <code>nil</code>, чтобы хранить все ошибки."
+        guide: "Планирование периодических заданий"
       storm:
         active_title: Идёт шторм ошибок
         recent_title: Недавно сработала защита от шторма
@@ -223,6 +229,9 @@ ru:
       show:
         page_title: 'Ошибка #%{id}'
         breadcrumb_errors: Ошибки
+        open_duplicate:
+          body: "Эта группа уже открыта как другая ошибка."
+          link: "Перейти к ошибке #%{id}"
         hero:
           reopened: Переоткрыта
           occurrences_html:
@@ -561,6 +570,7 @@ ru:
       modals:
         cancel: Отмена
         name_placeholder: например, Иван Иванов
+        actor_recorded: "Записывается вошедший пользователь."
         resolve:
           title: Отметить ошибку как решённую
           name_label: Ваше имя
@@ -1361,6 +1371,9 @@ ru:
         invalid: "Такого уровня приоритета не существует"
       assign:
         blank: "Введите имя того, кому назначить эту ошибку"
+      open_duplicate:
+        named: "Ничего не изменено: ошибка #%{id} уже открыта для той же группы. Работайте с ней."
+        unknown: "Ничего не изменено: для той же группы уже открыта другая ошибка."
       not_enabled: "%{feature} не включено. Включите в %{file}"
       not_enabled_plural: "%{feature} не включены. Включите их в %{file}"
       not_enabled_options: "%{feature} не включено. Включите %{options} в %{file}"
@@ -2230,20 +2243,6 @@ ru:
         streaming: Потоковая передача...
         streaming_unsupported: Этот браузер не поддерживает потоковую передачу.
         request_failed: Запрос не выполнен.
-      sections:
-        error: Ошибка
-        request: Запрос
-        deprecations: Устаревшее
-        n_plus_one: N+1
-        cache: Кэш
-        breadcrumbs: Breadcrumbs
-        similar: Похожие
-        co_occurring: Сопутствующие
-        timeline: Хронология
-        issue: Задача
-        discussion: Обсуждение
-        cascades: Каскады
-        patterns: Паттерны
       charts:
         axis_date: Дата
         axis_hour: Час

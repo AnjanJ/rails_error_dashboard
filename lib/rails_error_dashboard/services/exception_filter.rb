@@ -93,7 +93,7 @@ module RailsErrorDashboard
           !seen_before
         end
       rescue => e
-        RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] ExceptionFilter.first_sighting? failed: #{e.class}: #{e.message}")
+        RailsErrorDashboard::Logger.debug("ExceptionFilter.first_sighting? failed: #{e.class}: #{e.message}")
         true
       end
 

@@ -163,7 +163,7 @@ RSpec.describe "Dashboard error handling status codes", type: :request do
       end
 
       # Only the dashboard's own line: Rails' "Started GET ..." is the host's to filter.
-      logged = lines.grep(/\AParams: /).join("\n")
+      logged = lines.grep(/\A\[RailsErrorDashboard\] Params: /).join("\n")
       expect(logged).not_to include("hunter2")
       expect(logged).to include("[FILTERED]")
       expect(logged).to include("visible-term")

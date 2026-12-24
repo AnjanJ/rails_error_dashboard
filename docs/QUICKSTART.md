@@ -12,10 +12,10 @@ Get Rails Error Dashboard up and running in 5 minutes!
 
 - Rails 7.2 or later (supports 7.2, 8.0, 8.1)
 - Ruby 3.3 or later (supports 3.3, 3.4, 4.0)
-- SQLite, PostgreSQL, or MySQL database
+- SQLite, PostgreSQL, MySQL 8.0 or later, or MariaDB 10.11 or later
 - `pagy ~> 43` and `groupdate ~> 6`. If your app pins an older Pagy or groupdate, upgrade it first, or `bundle install` fails.
 - **Rails before 8.1.4 or 7.2.4** (every 8.0 release): add `gem "json", "< 3"` to your Gemfile. json 3 breaks those Rails versions, and the dashboard returns 500. See [the json pin](UPGRADING.md#rails-before-814-or-724-pin-json-below-3).
-- **MySQL**: load the time-zone tables, or the charts fail: `mysql_tzinfo_to_sql /usr/share/zoneinfo | mysql -u root mysql`.
+- **MySQL and MariaDB**: load the time-zone tables, or the charts fail: `mysql_tzinfo_to_sql /usr/share/zoneinfo | mysql -u root mysql`, or on MariaDB `mariadb-tzinfo-to-sql /usr/share/zoneinfo | mariadb -u root mysql`.
 
 ## Installation
 

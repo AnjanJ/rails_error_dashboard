@@ -268,7 +268,7 @@ the first day.
 **Outcome (2026-11-20).** The spike ran and finished on its first day, so the condition above is moot. Option 2
 passed every case; the next record holds the decision. This record stays as the plan the spike followed.
 
-## Decision: Captures wait for the host's transaction, on the shared connection (from spike S1)   (→ REQ-17 to REQ-20, REQ-22, REQ-51 to REQ-53)
+## Decision: Captures wait for the host's transaction, on the shared connection (from spike S1)   (→ REQ-17 to REQ-20, REQ-22, REQ-51 to REQ-53), REQ-63
 
 **Context.** Spike S1 (`.shipkit/research/host-conditions-spike.md`) ran each option on SQLite, PostgreSQL 16,
 MySQL 8.4 and MySQL 26.10, under Rails 7.2.4, 8.0.5.2 and 8.1.4.1, in sync mode, async mode with Solid Queue on the
@@ -346,6 +346,125 @@ or if, after 1.0.0, two or more issues report a capture stored late or lost beca
 transaction.
 **Fired-if.** manual
 
+**Amendment (2026-11-25, T30, with the maintainer's yes).** Building T30 changed how the wait is bounded, and settled
+four details the record left open.
+- **Only what a step uses is bounded.** The record leased the host's pool around the async enqueue, and both RED's pool
+  and the host's around the sync write. The spike ran Solid Queue on the host's database only. A probe in a scratch
+  folder (Rails 8.1, SQLite, the host's pool held by other threads with a `checkout_timeout` of 1 s, the reported error
+  that pool's own `ConnectionTimeoutError`) showed that lease losing two captures rc.1 keeps:
+
+  | Case | rc.1's path | Lease the host's pool (the record) | Bound what the step uses (now) |
+  |---|---|---|---|
+  | async, a queue that needs no database (the test adapter, as Sidekiq) | enqueued, 10.5 ms | lost after 102.9 ms | enqueued, 8.4 ms, no checkout |
+  | async, a queue in the host's database | lost after 2,015 ms | lost after 107.5 ms, 1 checkout | lost after 105.0 ms, 1 checkout |
+  | sync, a separate error database | stored, 109 ms | lost after 105.9 ms | stored, 104.8 ms, 1 checkout of RED's pool |
+  | sync, a shared database | lost after 1,009 ms | lost after 105.9 ms, 1 checkout | lost after 105.9 ms, 1 checkout |
+
+  Read, not run: Solid Queue's installer writes `config.solid_queue.connects_to = { database: { writing: :queue } }`
+  (solid_queue 1.7.2, `install_generator.rb:20`), so in Rails 8's production setup the queue writes through a pool of
+  its own, which leasing the host's pool never bounded.
+
+  So `lease(owner)` now sets a bound for the thread that `CaptureWriteGuard::CheckoutBudget`, a `prepend` on
+  `ConnectionPool#checkout`, applies to every checkout made while the step runs. With an owner it also holds one
+  connection of that pool through the public `with_connection`. The prepend is installed the first time a lease runs,
+  so with `isolate_capture_writes = false` it never is; outside a lease it reads one value. No private method is used,
+  so the `connection_lease` fallback is gone, and the case against's "relies on a private pool method" becomes "RED's
+  code sits in every connection checkout of the host process". A checkout that runs out of time during the enqueue no
+  longer falls back to a sync write, which would be a second wait (REQ-20). spec.md's "pools a capture writes
+  through" term follows.
+- **RED's own capture job isn't guarded** (maintainer, 2026-11-24). The worker (`worker: true`) re-raises a connection
+  timeout for `retry_on`. Under the guard it would give up after the capture's timeout and finish without storing
+  anything. It keeps rc.1's wait and retry.
+- **A capture that waits is snapshotted when it is reported** (maintainer, 2026-11-24): `_captured_at`, and
+  `_serialized_breadcrumbs` and `_serialized_system_health` when those features are on. Harvesting breadcrumbs empties
+  the thread's buffer, so a capture written at the commit would get the transaction's later queries, and a second one
+  in the same transaction an empty trail. A capture that doesn't wait does no extra work.
+- **The limit counts waiting captures in a per-thread weak map** (`ObjectSpace::WeakMap`, Ruby 3.3+). When a host
+  `after_commit` callback raises before RED's, Rails never runs the rest. A counter would then stay full and drop every
+  later capture on that thread; a weak map lets the lost ones be collected.
+  Amended 2026-12-07 (T43, REQ-76, with the maintainer's yes): collection waited on the garbage collector, so
+  `CaptureWriteGuard::TransactionEnd` is prepended to Rails' `TransactionManager` the first time a capture waits.
+  After each commit or rollback, if no transaction RED can wait on is open on the thread, the thread's waiting
+  captures are forgotten: each has run or is lost. "Forget those whose own transaction closed" was the first plan
+  and is wrong: a savepoint that commits hands its callbacks to the transaction around it, so it closes while
+  they still wait (probed). Rails 7.2 and 8.0 keep no link from a savepoint to its parent, and the
+  `transaction.active_record` event never fires for a transaction that ran no SQL. The weak keys stay, for a
+  Rails without the two methods. Fired-if: a host issue traced to the hook.
+- **Three kinds of test pass on rc.1, by design.** REQ-53's request-thread check passes on rc.1, which never took a
+  connection on the request thread; it fails when the bound is put around `call_async`. The no-database queue, the
+  separate database with only the host's pool dry, and RED's own job pass on rc.1 too; they fail against the lease
+  this amendment replaced, and against a guard on the worker.
+
+**Amendment (2026-11-26, T30, with the maintainer's yes).** A queue adapter that runs the capture job on the
+reporting thread broke REQ-19 and REQ-20, on rc.1 too. Under `:inline` the job runs inside `perform_later`. When its
+write fails on a store error (the pool run dry, the table missing) it raises for `retry_on`, and `retry_on` schedules
+a retry through the adapter's `enqueue_at`, which `:inline` (like Resque without a scheduler, Sneakers and
+queue_classic) answers with `NotImplementedError`. That is a `ScriptError`, so it passed every `rescue => e` on the
+way out, and Rails' own `ErrorReporter` rescues only `StandardError` from a subscriber (activesupport 7.2.4, 8.0.5.2
+and 8.1.4.1). A probe (Rails 8.1, SQLite, async, `:inline`, pool held with a `checkout_timeout` of 1 s) had it reach
+the caller of `LogError.call`, and of `Rails.error.report(e, handled: true)`, on rc.1 and on this branch:
+
+| Store | rc.1 | T30 before this amendment | T30 now |
+|---|---|---|---|
+| the pool run dry | raised after 4.15 s | raised after 0.32 s | dropped, one bounded wait (0.11 to 0.12 s once warm) |
+| the table missing | raised after 0.12 s | raised after 0.13 s | dropped |
+
+- `AsyncErrorLoggingJob#retry_job` rescues `NotImplementedError`: a retry that can't be scheduled makes the attempt
+  the last one, and the capture is dropped with one log line, as `Concerns::TransientDelivery` does for the
+  notification jobs (PR 5). With a scheduler-less adapter in a worker process the job now finishes instead of
+  failing there.
+- The two outer layers, `LogError.call` and `ErrorReporter#report`, rescue `StandardError, ScriptError`, as
+  `CaptureWriteGuard.resume` already did.
+- Not changed: seven other jobs enqueued from capture code (the issue-tracker jobs, `NotificationBurstSummaryJob`,
+  `BaselineAlertJob`, `StormFlushJob`, `StormNotificationJob`, `SwallowedExceptionFlushJob`,
+  `RackAttackFlushJob`) share `ApplicationJob`'s `retry_on` without the guard. Not probed; left to PR 11 (T33).
+
+**Amendment (2026-11-27, T36, with the maintainer's yes): every RED job, not only the capture job.**
+- **Context.** Read on `8ccdc73b`, before T36's tests reproduce it. Ten other jobs are enqueued from capture code.
+  Six of them can raise into `ApplicationJob`'s `retry_on`, which then schedules a retry through `enqueue_at`:
+  - the four issue-tracker jobs, which re-raise any failure; `CreateIssueJob` also raises on a failed result;
+  - `StormFlushJob`, on a store error or a flush that wrote nothing;
+  - `BaselineAlertJob`, only when `ErrorLog.find_by` raises.
+
+  The other four can't: `NotificationBurstSummaryJob` and `StormNotificationJob` rescue every failure in
+  `perform`, and so do the commands behind `SwallowedExceptionFlushJob` and `RackAttackFlushJob`. Under
+  `:inline` a retry that can't be scheduled raises `NotImplementedError` out of `perform_later`. T30's outer
+  layers stop it on most paths, but by then the rest of that capture is skipped, and the line names
+  `NotImplementedError`. One path had no such layer: `LogError.enqueue_after_response` rescued only
+  `StandardError`, and under `:inline` the capture job runs inside the server's `rack.response_finished`
+  callback.
+- **Alternatives.**
+  1. A `retry_job` override on each of the six jobs, as `AsyncErrorLoggingJob` and `TransientDelivery` have.
+  2. One `retry_job` on `ApplicationJob` that rescues `NotImplementedError` and calls a hook,
+     `retry_unschedulable(error)`, that ends the attempt with one line. `TransientDelivery` overrides the hook
+     instead of `retry_job`.
+  3. Leave it to rc.3.
+- **Case for 2.**
+  - One place covers every RED job, including one added after 1.0.
+  - The two existing overrides go: `TransientDelivery`'s becomes a hook override, and `AsyncErrorLoggingJob`'s
+    isn't needed, because the default line says what it said. No job can forget the guard.
+  - Rescuing on `ApplicationJob` while `TransientDelivery` kept its own `retry_job` would break PR 5: its
+    override calls `super` and relies on `NotImplementedError` reaching it to release the notification claim. With
+    the hook, the release runs from `TransientDelivery#retry_unschedulable`.
+- **Case against 2.**
+  - It moves PR 5's and T30's tested paths onto a new hook, so their tests must still pass unchanged in what they
+    assert.
+  - A job that needs another answer must know the hook exists. A subclass `retry_job` that rescues
+    `NotImplementedError` after `super` would never see it.
+- **Why not 1 or 3.** Option 1 is six copies of the same rescue, and the seventh job forgets it. Option 3 leaves
+  hosts on `:inline` with a raise RED can stop, and host safety outranks the deadline.
+- **Decision.** Option 2. `LogError.enqueue_after_response` also rescues `StandardError, ScriptError`, as T30's
+  other last layers do.
+- **Reproduced (2026-11-27, T36's test on the code before the fix,** with the adapter's `enqueue_at` stubbed to raise
+  `NotImplementedError` and each job run through `perform_enqueued_jobs`): each of the six jobs raised it out of
+  `perform_later`. So did `retry_job` on 14 of the 21 job classes in `app/jobs`; the 7 that didn't were
+  `AsyncErrorLoggingJob` and the six `TransientDelivery` jobs. A sync capture whose `CreateIssueJob` failed that
+  way returned `nil` from `LogError.call` and skipped its instrumentation events, and
+  `enqueue_after_response` let the error out. After the fix: none of these, and the notification jobs still
+  hand back their claim.
+- **I would reverse this if** a host reports, after rc.2, an exception from a RED job's retry reaching its code:
+  that would mean one hook doesn't cover every path, and the per-job overrides of option 1 are needed after all.
+
 ## Decision: Notifications retry transient failures and release the claim   (→ REQ-29 to REQ-33)
 
 **Context.**
@@ -387,6 +506,14 @@ transaction.
 - `X-Error-Dashboard-Delivery` is added to the contract's headers. Decision 0005 allows new headers in
   1.x.
 - `docs/WEBHOOKS.md` says delivery is at-least-once.
+- **Amended 2026-11-23, in T15, with the maintainer's yes:** the webhook job is given
+  `WebhookDelivery.url_digest(url)`, not the URL, and finds the URL in `webhook_urls` when it runs. A URL
+  can carry a token, and Active Job logs a job's arguments on enqueue and keeps them in the queue store. A
+  URL removed from `webhook_urls` before the job runs is not posted.
+- **Amended 2026-11-23, in T14:** when the queue adapter can't schedule a retry (`:inline`, and Resque
+  without a scheduler, Sneakers, queue_classic raise `NotImplementedError` from `enqueue_at`), the attempt
+  counts as the last: log, release the claim, finish. `NotImplementedError` isn't a `StandardError`, so it
+  passed every rescue on the capture path and reached the host. The pre-commit chaos run caught it.
 
 **Falsifiability.** We would reverse the claim release if, after 1.0.0, two or more issues report
 duplicate alerts on channels that had succeeded.
@@ -411,6 +538,13 @@ duplicate alerts on channels that had succeeded.
 works.
 
 **Decision.** Option 1.
+- **Amended 2026-11-23, in T16, with the maintainer's yes:** two more codes. `:created` on success, and
+  `:not_found` when the error was deleted. `CreateIssue` rescues `RecordNotFound` itself, so the job's
+  `discard_on RecordNotFound` never saw it, and a deleted error was retried three times. `:not_found` is not
+  retried, like `:already_linked` and `:not_configured`. Every failed result still counts one failure.
+- **Found in T16:** the command's messages follow `dashboard_locale` (`Translation#red_t` reads
+  `Current.locale_or_default`), not `I18n.locale`. Under `I18n.with_locale(:de)` alone they stay English and
+  the old text check passes, so the test also sets `dashboard_locale = "de"` and checks the message is German.
 **Falsifiability.** No clear reversal condition identified: option 2 is wrong in any non-English locale.
 **Fired-if.** manual
 
@@ -459,6 +593,41 @@ works.
 fourth action's actor.
 **Fired-if.** manual
 
+**Amendment (2026-11-28, before T20, with the maintainer's yes): resolving and muting only.** (→ REQ-36 to
+REQ-39, REQ-67 to REQ-69)
+- **Context.** Read on `4af038d2`.
+  - `assigned_to` names the assignee. The form says "Assign To" and "Who should investigate this error?"
+    (`_modals.html.erb:53-55`, `en.yml` `red.errors.modals.assign`), the sidebar says "Assigned To", and
+    snooze and status comments are written in the assignee's name. Recording the signed-in user in it would
+    let users assign errors only to themselves.
+  - The resolve form's name is required (`_modals.html.erb:15`) and the mute form's optional (`:167`). With
+    the setting on, the typed name is ignored. The batch toolbar has Resolve and Delete, with no name field
+    (`index.html.erb:267-279`); batch mute has no button.
+  - The name goes further than the row: `MuteError` and `BatchMuteErrors` write a comment in its name, and
+    `ResolveError` and `BatchResolveErrors` pass it to `Services::ResolutionCallbacks`. `CloseLinkedIssueJob`
+    and `AuditLogPlugin` read `resolved_by_name` from the row. `UnmuteError` and `BatchUnmuteErrors` clear
+    `muted_by`.
+- **Alternatives for assigning.**
+  1. Leave it out: the assignee stays as typed and carries no mark.
+  2. Keep the assignee as typed and add `assigned_by` and `assigned_by_verified` for who assigned.
+- **Case for 1.** The user story names resolving and muting. A record of who assigned is a new feature,
+  which decision 0002 keeps until after 1.0.
+- **Case against 1.** Who assigned an error stays unrecorded.
+- **Decision.** Option 1.
+  - Two columns: `resolved_by_verified` and `muted_by_verified`. The sidebar marks `:242-243` and
+    `:263-266`, not the assignee at `:167-174`.
+  - The controller runs the setting once per action, in a private method, with `instance_exec`, as
+    `authenticate_with` runs. A blank answer counts as nil. A raise writes one line, as `authenticate_with`'s
+    does, and the typed name is kept, unverified. The name is cut to 255 characters, MySQL's limit for the
+    column.
+  - With the setting on, the resolve and mute modals show "Recorded as the signed-in user" instead of the
+    name field (REQ-67). The view checks only that the setting is set; it never runs the host's lambda.
+  - The mute comment's author and the callbacks' `resolved_by` are the recorded name (REQ-68). Unmuting
+    clears `muted_by_verified` with `muted_by` (REQ-69).
+- **Falsifiability (amended).** We would replace the columns with an audit table if a 1.x feature needs to
+  record a third action's actor.
+  **Fired-if.** manual
+
 ## Decision: The dashboard's own content security policy   (→ REQ-42, REQ-43)
 
 **Context.**
@@ -486,6 +655,222 @@ block the attributes. Option 3 fixes that but is out of scope (intake).
 checks both the header and the `<style>` nonce.
 **Falsifiability.** We would do option 3 if an issue reports the dashboard unstyled under a host policy in
 a browser that supports `style-src-attr`.
+**Fired-if.** manual
+
+**Amendment (2026-11-29, before T23, with the maintainer's yes).** A probe in headless Chrome
+(`tasks/scratch/pr8/csp_probe_spec.rb`, log `csp_probe_before.log`) loaded the error page with its source
+viewer under a host policy whose `script-src` and `style-src` carry a nonce, the pair Rails' generated
+initializer suggests. It logged 79 violations: 2 refused `<style>` elements and 77 refused style
+attributes, and the body font fell back to Times. Three things the decision above didn't cover:
+- `errors/overview.html.erb:293` has a `<style>` of its own. REQ-42 now names every `<style>` on a dashboard
+  page, and a scan of the views checks that each carries the nonce, as the `<script>` scan does.
+- The highlightjs-line-numbers plugin adds a `<style>` from script, which no nonce reaches, and its rule
+  draws the numbers (`.hljs-ln-n::before { content: attr(data-line-number) }`): the probe found
+  `content: none` on every number cell. Alternatives: copy the rule into RED's `<style>` (the numbers come
+  back, but the refused element logs a violation on every page and reaches the host's `report-uri`); allow it
+  by hash in the dashboard's policy (a hash switches off the host's `'unsafe-inline'`, so RED would have to
+  work out per request whether that is in force, through `default-src` and `style-src-elem`); or number the
+  lines in RED's own inline script and drop the plugin. Decision: drop it. Its job is a short function: split
+  highlight.js's output at line breaks, closing and reopening the spans a break falls inside, one row per
+  line. One CDN dependency fewer.
+- Rails' `content_security_policy` block falls back to `ActionDispatch::ContentSecurityPolicy.new` when the
+  request has no policy (actionpack 7.2.4, 8.0.5.2 and 8.1.4.1, `metal/content_security_policy.rb:82-84`),
+  which would add a header. The dashboard's block runs only `if:` the request has a policy.
+The request spec stays. A system spec loads the error list, the overview and the error page under that
+policy and expects no violation, with the source viewer showing the file's own line numbers.
+**Falsifiability.** We would bring a line-numbering library back if RED's split mis-numbers a line, or loses
+a token's color across a line break that highlight.js colors correctly, shown by a fixture.
+**Fired-if.** manual
+
+## Decision: Ruby's and gems' frames are known by where they are   (→ REQ-82)
+
+> Decided 2026-11-29, with the maintainer's yes, under the No Known Gaps rule. Probe:
+> `tasks/scratch/pr8/ruby_path_probe.log`.
+
+**Context.** Three readers call a frame Ruby's own when its path contains `/ruby/`:
+`BacktraceParser#ruby_code?` (the error page's categories, View Source and the markdown copy's app frames),
+`IssueBodyFormatter#backtrace_section` (the issue body's lines) and `ErrorNormalizer#ruby_stdlib_code?`
+(`ErrorHashGenerator.from_attributes`' three significant frames, for crash capture and the model callback).
+An app under `~/code/ruby/shop` gets no app frame from any of them. REQ-46 (T26) fixes the same rule in
+local-variable capture, which runs in this process and can use `Rails.root`. These three read frames
+captured on other machines, Rubies and release directories, so neither `Rails.root` nor this Ruby's
+`rubylibdir` is enough.
+
+**Alternatives.**
+1. One predicate on `BacktraceParser`, used by all three: a frame is Ruby's when it starts with `<internal:`
+   or this Ruby's `rubylibdir`, or has a Ruby library segment from any install (`/ruby/<x.y.z>/`,
+   `/ruby/site_ruby/`, `/ruby/vendor_ruby/`, `/ruby/stdlib/`); gems' stay as today (`/gems/`, `vendor/bundle`).
+2. Keep the substring and exempt frames under `Rails.root`.
+3. Fix the two display readers and leave `from_attributes` as it is.
+
+**Case for 1.** It reads only the path, so it holds for frames from any machine, Ruby or release, and it is
+one rule in one place.
+
+**Case against 1.** A frame from a Ruby library layout the segments don't name would count as the app's. And
+`from_attributes` hashes change for an app whose frames contain `/ruby/`: those errors start new groups, once.
+
+**Decision.** Option 1. Option 2 misses frames from another release directory or machine; option 3 leaves a
+known gap in grouping. A spec runs typical installs' paths (rbenv, rvm, asdf, mise, Homebrew, Docker's
+`/usr/local`, Debian's `/usr/lib/ruby` and `vendor_ruby`) through rc.1's `ErrorNormalizer` and the new one and
+requires the same significant frames.
+**Falsifiability.** We would add a segment if an issue shows a Ruby or gem frame counted as the app's.
+**Fired-if.** manual
+
+> **Amended 2026-11-30, in T50, with the maintainer's yes (twice).** Probes in `tasks/scratch/pr8/`:
+> `t26/gems_probe.log`, and `probe_readers_head.log`, `probe_lines.log`, `internal_frames.log` and
+> `bench_foreign.log` in `t50/`.
+
+**Context.** Option 1 kept the gem check as it was, `/gems/` or `gems/` anywhere, so an app under
+`/home/me/gems/shop` got no app frame from any reader. Two readers on the capture path use the same check.
+`BacktraceProcessor.shorten_gem_path` decides what is stored (since #115): that app's frames were stored as
+`gems/shop/app/...`. `ErrorHashGenerator.foreign_frame?` picks the v2 identity's app frame and the storm gate's
+key: it found none. Most frames reach the display readers as stored (`gems/rack-3.1.8/...`, `ruby/3.4.0/...`,
+root-relative app frames); full paths come from crash captures and rows stored before #115.
+
+**Alternatives.**
+1. In the display readers, gems by a gem directory's shape: `gems/<name>-<version>/` with the version starting
+   with a digit, Bundler's git checkout `gems/<name>-<12 hex>/`, a gem home's `gems/<ruby version>/`, plus
+   `vendor/bundle/`. On the capture path, `/gems/` and `/lib/ruby/` looked for only
+   below `Rails.root` when a frame is under it, and HEAD's rule otherwise.
+2. The shape rule on the capture path too.
+3. On the capture path, gems by `Gem.path`, as REQ-46 does.
+4. Keep the gem check.
+
+**Case for 1.** The display readers read frames from any machine, so only the path's shape can tell. The capture
+path reads this process's own frames, so the root tells exactly, and with no regex: an app whose root path has
+no `/gems/` or `/lib/ruby/` keeps byte-identical v2 hashes and stored frames.
+
+**Case against 1.** Two rules for one question. An app in a folder shaped like a gem (`~/gems/shop-2`) still
+reads as a gem on the display side. The error page's short path for a gem frame changes: it names the gem
+(`rails-html-sanitizer/lib/...`), where since #115 a stored gem frame showed `lib/...`.
+
+**Decision.** Option 1. Option 2 costs 107 ns more per gem frame than the substring (203 against 96 ns) in the
+storm gate, which walks the gem frames above the first app frame against a 15 µs budget. Option 3 changes v2
+hashes for a path gem or a `$LOAD_PATH` entry under a `gems/` folder, which HEAD calls gems. Option 4 leaves
+the gap. `ErrorHashGenerator.call` (v1) keeps `/gems/` anywhere: it must reproduce rc.1's hash for the lookup
+fallback. Also decided, with the same yes:
+- Ruby's library is `<internal:`, Fedora's `/usr/share/ruby/`, a `ruby/` segment followed by a version with
+  any suffix (`3.4.0`, a development build's `3.5.0+1`), `site_ruby`, `vendor_ruby`, `stdlib` or `bin`
+  (Homebrew's `opt/ruby/bin/bundle`), or a source tree's `ruby-3.4.5/lib/` (rc.1's own extra rule).
+  Amended 2026-11-30, in T50: this Ruby's `rubylibprefix`, `/bundler/gems/` and `.gem/ruby` were dropped,
+  because a broader rule already matches every frame they would, so no deliberate break of them failed a
+  test. A Ruby run from its source tree is Ruby's only in full: stored, it is `lib/set.rb`, the app's.
+- `from_attributes` skips `<internal:` frames. The alternative, keeping rc.1's slot for them as a special case,
+  keeps a frame that adds nothing to the hash.
+- Rails' frames are known by their gem directory's name (railties, actionpack, ..., rails), before the gem
+  check, so `rails-html-sanitizer` stays a gem.
+
+**Falsifiability.** We would add a segment or a gem directory shape if an issue shows a Ruby or gem frame
+counted as the app's, or an app's frame counted as a gem's.
+**Fired-if.** manual
+
+## Decision: `from_attributes`' frames carry the method on every Ruby   (→ REQ-84)
+
+> Decided 2026-11-30, in T50, with the maintainer's yes, under the No Known Gaps rule. Probe:
+> `tasks/scratch/pr8/t50/probe_readers_head.log`.
+
+**Context.** `ErrorNormalizer.extract_file_and_method` matches ``in `method'``, Ruby 3.3's quoting. Ruby 3.4
+writes `in 'Order#total'`, so on 3.4 and later its frames lose the method and `from_attributes` groups crashes
+by file.
+
+**Alternatives.**
+1. Read either quote, and drop 3.4's owner (`Order#`, `Order.`), so a 3.4 line gives 3.3's text: `block in total`.
+2. Read either quote and keep 3.4's label as it is.
+3. Use the base label (`total`), as v2 does.
+
+**Case for 1.** Ruby 3.3's hashes don't change, and a host that upgrades from 3.3 keeps them.
+
+**Case against 1.** An owner is information: `Order#total` and `Invoice#total` in one file give one frame. And
+3.4's hashes change, once.
+
+**Decision.** Option 1. Option 2 changes the hash again at every host's upgrade from 3.3; option 3 changes 3.3's
+hashes too.
+**Falsifiability.** We would keep the owner if an issue shows two classes' crashes in one file merged by it.
+**Fired-if.** manual
+
+> **Amended 2026-11-30, in PR 8, with the maintainer's yes.** Probe: `tasks/scratch/pr8/t50/probe_non_rb.log`.
+
+**Context.** A frame whose file doesn't end in `.rb` (a template, `bin/rails`, `-e`) took one of the three
+places and added nothing, so a view error lost its template.
+
+**Alternatives.** 1. Count a frame by its file whatever the extension, with a compiled template's method left
+out (REQ-85). 2. Drop such lines before picking three. 3. Keep rc.1's behaviour.
+
+**Decision.** Option 1: the template is the frame that tells view errors apart, which option 2 loses, and option
+3 keeps the gap. Against it: the hash changes once on Ruby 3.3 too, for a trace whose first frames include one;
+T52 changes these hashes once in rc.2 anyway. A line that isn't a frame (`... (7 more lines truncated)`) still
+takes its place, as in rc.1.
+**Falsifiability.** We would drop such frames instead if an issue shows a non-`.rb` frame splitting one error's
+group.
+**Fired-if.** manual
+
+> **Amended 2026-11-30, in T52, with the maintainer's yes.** Probe: `tasks/scratch/pr8/t52/probe_binstubs.log`.
+
+Option 1 narrowed: a compiled template's frame only (T53's check), by its file. Counted by its file, a
+binstub's frame (rbenv's `~/.rbenv/versions/3.4.5/bin/bundle`, Docker's `/usr/local/bin/bundle`) put a
+machine's path in the hash, so one boot crash hashed differently per machine. Other non-`.rb` lines keep
+rc.1's handling: they take a place and add nothing. They sit at a trace's bottom, so the place they take
+almost never costs a frame; dropping them first would change more hashes for that. The falsifiability
+above stands.
+
+## Decision: A crash's backtrace is stored relative to the crashing app's root   (→ REQ-86)
+
+> Decided 2026-11-30, in PR 8's T52, with the maintainer's yes, under the No Known Gaps rule; done in PR 13
+> (T54). Probe: `tasks/scratch/pr8/t52/probe_release_dirs.log`.
+
+**Context.** `CrashCapture` writes `exception.backtrace` to a file at exit, and the next boot imports it as
+written (`crash_capture.rb:224`), full paths and all, where every other capture stores frames shortened by
+`BacktraceProcessor` since #115. `from_attributes` strips a frame's path up to `app/` only, so a boot crash's
+`config/` and `lib/` frames keep `/srv/shop/releases/<timestamp>/`, and each Capistrano deploy opens a new
+group for one crash.
+
+**Alternatives.**
+1. The crash file records the crashing process's `Rails.root`; the import shortens the backtrace with it
+   (`BacktraceProcessor.shorten_gem_path(line, root)`) before storing and hashing it. A file without a root
+   (written before) is imported as before.
+2. The import strips the importing process's `Rails.root`.
+3. Strip Capistrano's `releases/<timestamp>/`.
+
+**Case for 1.** The root is the crashing app's, so it holds across deploys and machines, and crash rows are
+stored like every other row.
+
+**Case against 1.** The at-exit hook does one more thing (reading `Rails.root`, guarded). Crash rows'
+stored backtraces change shape, and their `from_attributes` hashes change once, in rc.2, with T52's.
+
+**Decision.** Option 1. Option 2 misses a crash imported after a deploy, when the root has changed; option 3
+serves one deploy tool.
+**Falsifiability.** We would revisit if a crash file's recorded root differs from the frames' (an app that
+changes directory before it crashes) in an issue.
+**Fired-if.** manual
+
+## Decision: A compiled template's frame is its file   (→ REQ-85)
+
+> Decided 2026-11-30, in PR 8, with the maintainer's yes, under the No Known Gaps rule. Probes:
+> `tasks/scratch/pr8/t52/template_probe.log`, `template_probe2.log`.
+
+**Context.** REQ-3 puts the first app frame's method in the v2 identity. For an error raised in a template, that
+is the method ActionView compiles it into, `_<template path>__<String#hash>_<object id>` (`template.rb`,
+`method_name`, in actionview 7.1 to 8.1). `String#hash` is random per process and the id changes when the
+template is compiled again, so one view error got a new v2 in every process. The storm gate's key (path and
+line) and the similarity signature (`.rb` frames only) don't read the label.
+
+**Alternatives.**
+1. When the frame's file doesn't end in `.rb` and its label has ActionView's ending (`_<digits>_<digits>`),
+   the frame is its file alone: `app/views/orders/show.html.erb`.
+2. Strip the two numbers and keep the rest of the label.
+3. Keep the label.
+
+**Case for 1.** The file names the template, so nothing is lost, and it doesn't depend on how ActionView
+spells the rest of the name.
+
+**Case against 1.** It relies on ActionView's naming: a version that names templates otherwise needs the
+pattern changed. Two errors in one template's different blocks share a frame.
+
+**Decision.** Option 1. Option 2 keeps a label that only repeats the template's path; option 3 keeps the gap.
+It is checked only for the frame chosen, once per identity. `from_attributes` leaves the method out the same
+way (REQ-84, amended).
+**Falsifiability.** We would change the pattern if a supported ActionView's `Template#method_name` stops
+ending in `_<hash>_<id>`.
 **Fired-if.** manual
 
 ## Decision: Occurrence retention and the overdue banner   (→ REQ-23 to REQ-26)
@@ -517,6 +902,56 @@ bounds each statement, though.
 **Falsifiability.** We would split out a separate job if one run deletes occurrences for longer than 10
 minutes in the chaos fixture.
 **Fired-if.** manual
+
+**Amendment (2026-11-28, before T17, with the maintainer's yes): deleted occurrences keep their place in
+the counts.** (→ REQ-64 to REQ-66)
+- **Context.** Read on `d21e3748`, and probed (`tasks/scratch/t17/window_probe_spec.rb`, git-ignored).
+  - An occurrence row is the timestamp `Queries::EventVolume` counts an ordinary event by. A group's events
+    with no row and no `EventCount` bucket count only as its "untracked remainder", at the group's
+    `occurred_at` (`event_volume.rb:157-197`).
+  - The probe deleted occurrences older than 7 days. A group first seen 60 days ago went from 3 events to 1
+    in the 30-day window. A group first seen 20 days ago kept its 3, but the event from 10 days ago moved
+    onto the first-seen day.
+  - The Overview counts 30 days and Analytics up to 365 (`errors_controller.rb:886`).
+  - `EventCount` is read only by `EventVolume`. `EventCount.accumulate` adds to a group's 15-minute bucket,
+    handling the insert race, and the storm flush already uses it.
+  - `BaselineCalculator` counts occurrence rows over 4 weeks (hourly) and 12 weeks (daily)
+    (`baseline_calculator.rb:21-22, 96-101`). It reads no buckets, so it already skips storm-shed events.
+- **Alternatives.**
+  1. Delete only, as decided, and document the undercount.
+  2. Delete, and record an `EventTimingGap` up to the cutoff, so the existing "incomplete" warning shows on
+     every window that reaches past it.
+  3. Before each batch is deleted, add its events to their groups' `EventCount` buckets, in the same
+     transaction.
+- **Case for 3.**
+  - Every window count and day chart stays exact, whatever the setting.
+  - Only per-event detail goes (user, request, release, context). Analytics already says so: its "affected
+    users incomplete" flag compares events with recorded occurrences.
+  - It reuses the storm flush's bucket write, so the race and a missing table are handled the same way.
+- **Case against 3.**
+  - Per 1,000-row batch it adds one two-column pluck, and one UPDATE (or INSERT) for each group and
+    15 minutes.
+  - `EventCount` stops meaning "storm-shed events" only; its comments and `EventVolume`'s change with it.
+  - Baselines still count only occurrence rows. That's REQ-66's warning, not a fix.
+- **Decision.** Option 3.
+  - The occurrence pass runs after group expiry, so it touches only live groups. It runs whether or not
+    `retention_days` is set, with its own rescue, so a failure in either pass doesn't stop the other.
+  - A batch whose buckets can't be written (`accumulate` answers `:unavailable`) is not deleted: deleting it
+    would lose the events from every window. A transient store error aborts the run, as it does for groups.
+  - The rake task previews the occurrences it will delete, and runs when only `occurrence_retention_days` is
+    set.
+  - `occurrence_retention_days` must be nil or a whole number of 1 or more (REQ-65). Under 84 with
+    `enable_baseline_alerts` on, boot warns (REQ-66). Superseded 2026-11-30, in T40: baselines count the
+    buckets too (REQ-73), so the warning went (REQ-66, amended).
+- **Falsifiability.** We would drop the buckets for option 1 if, on a local PostgreSQL, one batch of 1,000
+  occurrences, each in a group and 15 minutes of its own, takes longer than 2 seconds. That is the worst
+  case: one bucket write per row. T17 measures it.
+  **Fired-if.** manual
+  Measured 2026-11-28, during T17, on PostgreSQL 16 on an idle M3 Max, inside a test transaction
+  (`tasks/scratch/t17/cost_probe_spec.rb`, git-ignored): 1,040 occurrences in 1,040 groups and buckets, two
+  batches, took 0.990, 0.989 and 0.990 s in three runs. A delete-only pass of 960 such rows took 0.005 s.
+  Not fired. The precision this costs is in REQ-64's note: a window that starts between two 15-minute
+  boundaries can gain or lose the events of the 15 minutes at its start.
 
 ## Decision: MTTR in SQL   (→ REQ-44)
 
@@ -615,15 +1050,188 @@ reaches them.
 
 **Decision.** Option 1. The duplicate-merge code is copied into the new migration, because a migration
 can't rely on another migration's class.
+- **Amended 2026-11-29, in T28, with the maintainer's yes:** the copied merge is extended, and it runs
+  before the drop. A probe on PostgreSQL 16 ran `20260915000001`'s merge on today's schema. A losing
+  duplicate with a comment or a cascade pattern fails it on a foreign key, after the survivor's count is
+  already summed, so each retry sums it again. Event-count buckets and occurrence contexts are left on the
+  deleted ids. An invalid index stops nothing, so on a host where it sat for months the duplicates have
+  such rows. The repair moves occurrences, comments and occurrence contexts to the survivor, adds the
+  losers' event-count buckets into the survivor's, and deletes their cascade patterns, which the detection
+  job builds again from occurrences. Each group merges in its own transaction with its rows locked, so a
+  capture's increment during a deploy is kept. The order is merge, drop, build: after any failure the
+  index is still there and still invalid, and the next `db:migrate` repairs it. `down` does nothing,
+  because the index is `20260915000001`'s, so `db:rollback` still stops at `20260915000001`. Not changed:
+  `20260915000001` has the same merge bug for a host that hasn't run it yet.
+- **Amended again 2026-11-29, in T28, with the maintainer's yes:** the repair also builds a missing index.
+  A probe on PostgreSQL 16: a concurrent build that fails on a lock timeout leaves no index, while one that
+  fails on a duplicate leaves an invalid one. The repair's own build can fail that way after its drop, and
+  a re-run that acted only on an invalid index wrote nothing and would have been recorded as done. It now
+  acts unless the index exists and is valid, and drops one only if there is one. After a failure at any
+  step the index is invalid or missing, and the next `db:migrate` repairs it. A PostgreSQL host that
+  dropped the index on purpose gets it back, with its duplicate groups merged.
+- **Amended 2026-11-29, under the maintainer's No Known Gaps rule (CLAUDE.md):** `20260915000001`'s merge
+  is fixed too (REQ-70, T37). This reverses the first amendment's "Not changed" and the maintainer's
+  earlier yes to leave it alone. Its merge becomes the repair's, but one event-count bucket at a time, the
+  same on SQLite and PostgreSQL, where the repair uses PostgreSQL's `ON CONFLICT`. Hosts keep their own
+  copies of RED's migrations and the installer copies only a missing one, so the fix reaches a host that
+  copies it after rc.2: one upgrading from 0.11.x or earlier. A host already stuck on the old copy's
+  foreign-key failure replaces its copy; TROUBLESHOOTING says how, and that each failed run of the old
+  copy had added the duplicates' counts to the survivor once more.
 
 REQ-49 is a spec. For migrations with a timestamp after the last one in rc.1, it scans `db/migrate/` and
 requires `algorithm: :concurrently` and `disable_ddl_transaction!` when a migration calls `add_index` on
 a table it doesn't create.
+- **Amended 2026-11-29, in T29, with the maintainer's yes:** the scan also reads raw SQL, and it accepts
+  an `algorithm:` whose value has `:concurrently` in it. Raw `CREATE INDEX` builds indexes in 6 migration
+  files, 5 of them without `CONCURRENTLY`. `algorithm: :concurrently` raises `ArgumentError` on SQLite and
+  MySQL (Rails 8.1.4.1, `schema_statements.rb:1537-1541`), so a migration for all three databases writes
+  `algorithm: (:concurrently if postgresql?)`. A plain `add_index` in the other branch of an `if`, the
+  shape of `20260915000001`, fails the scan on purpose. `add_reference` isn't read: no migration adds one
+  to an existing table. Run over every migration, the scan flags 17 from before rc.1.
 
 **Falsifiability.** No clear reversal condition identified: option 2 cannot reach the hosts that need it.
 **Fired-if.** manual
 
+## Decision: Group identity on MySQL with a generated column   (→ REQ-71)
+
+> Decided 2026-11-29, with the maintainer's yes, together with its `down` (below), REQ-79 and REQ-49's
+> amendment. Probes: `tasks/scratch/t38/` (git-ignored), run on MySQL 8.4.13 and MariaDB 11.4.14, Rails
+> 7.2.4, 8.0.5.2 and 8.1.4.1. The probes ran MariaDB with raw SQL only, so T38's tests also run RED through
+> Rails on MariaDB 11.4.
+
+**Context.** `20260915000001` skips the group-identity index on MySQL, which has no partial indexes, so two
+captures racing on a new error can open two groups there, and `FindOrIncrementError`'s `RecordNotUnique`
+retries never fire. MySQL hosts have never had the index, so they may hold duplicates already.
+
+**Alternatives.**
+1. A VIRTUAL generated column, `group_identity`, holding the identity of an open group with a hash and NULL
+   otherwise, with a unique index. Length-prefixed so no field can run into the next:
+   `CASE WHEN resolved = 0 AND error_hash IS NOT NULL THEN CONCAT_WS(':', application_id,
+   CHAR_LENGTH(error_hash), error_hash, CHAR_LENGTH(COALESCE(environment, '')), COALESCE(environment, ''),
+   COALESCE(group_window, '')) END`.
+2. A functional unique index over the same expression (MySQL 8.0.13+).
+3. A named lock (`GET_LOCK`) per identity around the capture's find-or-create on MySQL.
+
+**Case for 1.** On both MySQL 8.4 and MariaDB 11.4, the column and its index are added with
+`ALGORITHM=INPLACE, LOCK=NONE`, so writes go on during the build. A second open row for one identity is refused
+(1062), resolved rows and NULL-hash rows are not (NULL is never a duplicate), and a NULL environment or window
+equals an empty one, as in PostgreSQL's index. `('h1', 'a:b')` and `('h1:a', 'b')` stay distinct. On all three
+Rails versions the column reads as virtual and Rails never writes it: captures create, update and resolve as
+before, and a duplicate raises `RecordNotUnique`, which the existing retries handle.
+
+**Case against 1.** A column that exists only on MySQL, so `ErrorLog.column_names` differs by database
+(schema.rb is SQLite's and doesn't change). The identity follows the table's collation, which is
+case-insensitive on both servers: "Production" and "production" are one identity on MySQL and two on
+PostgreSQL. That matches how RED's own lookups already compare on MySQL. Every write to the table updates one
+more index.
+
+**Case against 2 and 3.** MySQL 8.4 refuses `ALGORITHM=INPLACE` for a functional index ("INPLACE ADD or DROP
+of virtual columns cannot be combined with other ALTER TABLE actions"), so it would copy the table and block
+writes; MariaDB 11.4 has no functional indexes at all (a syntax error), and RED's docs cover MariaDB
+(`DATABASE_OPTIONS.md:300`). A named lock adds a round trip to every capture on MySQL, against the 5 ms
+capture budget, and protects nothing that writes without it.
+
+**Decision.** Option 1, in a MySQL-only migration that does nothing on SQLite and PostgreSQL:
+- it merges the duplicates first, with `20260915000001`'s merge (one transaction per group, rows locked,
+  buckets one at a time);
+- it adds the column, then the index, each with `ALGORITHM=INPLACE, LOCK=NONE` in raw SQL, so MySQL refuses
+  rather than copies the table if it can't do it online;
+- its `down` drops the index and the column; merged groups stay merged, as after `20260915000001`. It is not
+  an `IrreversibleMigration`, so `db:rollback` still stops at `20260915000001` and the rollback docs don't
+  change.
+
+**Falsifiability.** I would reverse this if a supported MySQL or MariaDB version refuses the online
+`ALTER TABLE` for the column or its index, or if a capture on MySQL fails because Rails writes the column.
+**Fired-if.** manual
+
+**Amendment (2026-11-29, before T38's code, with the maintainer's yes): merge by the generated column.** The
+column is added first, the duplicates are found with `GROUP BY group_identity` and merged, and then the index
+is added. Merging by the columns, as `20260915000001` does, compares each column in its own collation, while
+the generated column takes the table's default one; where they differ, the merge found nothing and the index
+build then failed on 1062, on every run (`tasks/scratch/t38/probe3.log`: case-sensitive columns under a
+case-insensitive table default, on MySQL 8.4 and MariaDB 11.4). Merging by the column compares the way the index
+will. The same probe showed that identity columns in different collations don't stop the column being added.
+
+**Amendment (2026-11-29, before T38's code, with the maintainer's yes): the index keeps the name
+`index_error_logs_on_group_identity`.** The `down` guards in `20251224081522`, `20260106094233` and
+`20260826000001` look it up by name, so on MySQL they refuse too, before they change anything. Without them,
+dropping a column the generated column reads fails with the database's own error (MySQL 3108, MariaDB 1054;
+`probe4.log`), and MySQL keeps whatever that `down` did before it. So the troubleshooting page's rollback
+section and its spec change after all: refusing is now every database's behaviour, not PostgreSQL's and
+SQLite's.
+
+## Decision: Reopening a resolved group whose identity an open group holds   (→ REQ-79)
+
+> Decided 2026-11-29, with the maintainer's yes. Reproduced on PostgreSQL: `tasks/scratch/t38/reopen_probe_pg.log`.
+
+**Context.** A host can hold a resolved group and an open group with one identity: duplicates from before 0.12,
+one of them resolved before `20260915000001` merged the open ones. Assigning the resolved one
+(`Commands::AssignError` reopens it as in progress) or moving it to "new" (`Commands::UpdateErrorStatus`, the
+only move out of resolved) would give that identity two open groups, which the unique index refuses: both raise
+`ActiveRecord::RecordNotUnique`, and the dashboard's catch-all
+(`app/controllers/rails_error_dashboard/application_controller.rb:51`) answers HTTP 500, "Something went
+wrong", with the database's message. The row stays resolved. After T38, MySQL behaves the same. A capture
+doesn't hit this: `FindOrIncrementError#reopen_existing` already counts the occurrence on the open group.
+
+**Alternatives.**
+1. Refuse: change neither group, and say which open group holds the identity, with a link to it.
+2. Merge the resolved group into the open one (occurrences, comments, buckets), then apply the action to the
+   survivor.
+3. Resolve the open group, then reopen the one the user picked.
+
+**Case for 1.** It changes nothing, so a wrong click costs nothing, and the user lands on the group that is
+collecting the new occurrences. It is the same on SQLite, PostgreSQL and MySQL. It reacts to the index's own
+refusal, so a group opened by a concurrent capture is caught too, which a check before the write would miss.
+
+**Case against 1.** The resolved duplicate stays, its history apart from the open group's, and the user acts
+twice: open the linked group, then assign it.
+
+**Case against 2 and 3.** Option 2 makes one click an irreversible merge, run inside a dashboard request with
+rows locked. Option 3 silently resolves a group someone may be working on.
+
+**Decision.** Option 1. The two commands return `success: false` with their own reason and the open group,
+and change nothing; the error page shows the message and the link.
+
+**Falsifiability.** I would reverse this if a host reports that the refusal blocks real work, resolved
+duplicates they need back rather than a rare leftover; then a separate, confirmed merge action (option 2)
+is added beside it.
+**Fired-if.** manual
+
+**Amendment (2026-11-29, before T46, with the maintainer's yes): the issue-tracker webhook too.**
+`WebhooksController#reopen_error` reopens a resolved error when its issue is reopened on the forge, and hits
+the same index. `receive` already rescues everything and answers 200, so the row stays resolved and the host is
+safe, but the log line carries the database's message. It refuses the same way: the error stays resolved, one
+plain line names the open error, and the answer is still 200.
+
 ## Smaller changes (one obvious way each, so no decision record)
+- **REQ-72** (amended 2026-11-29, with the maintainer's yes): `ErrorsController#update_status` passes
+  `recorded_actor(nil)`'s name and mark to `UpdateErrorStatus`. A change to "resolved" writes them as
+  `ResolveError` does (no name, unverified, without `dashboard_actor`, so an earlier resolver's name goes),
+  and the resolution callbacks get that name. The status comment, and `SnoozeError`'s, take
+  `dashboard_actor`'s name when it gives one, else "System".
+- **REQ-73** (added 2026-11-29, with the maintainer's yes): `BaselineCalculator#bucket_counts` adds the
+  event-count buckets' `count` per period to the occurrence rows'. A bucket is 15 minutes wide and starts on
+  a local midnight in every offset in use (`event_count.rb`), so none straddles an hour, a day or a week. The
+  anomaly check's current counts (`BaselineStats#current_counts` and `.current_counts_by_pair`) add them
+  too, or a baseline would be compared with a count in other units. `current_counts` becomes one
+  conditional-sum query per table, two in all where it was three; it runs on the capture path when baseline
+  alerts are on. `current_counts_by_pair` takes both sources in one UNION ALL, so its 500-pair bound ranks a
+  pair on its whole count (amended 2026-11-30, in T40: two lists limited apart could miss a busy pair).
+  REQ-66's boot warning goes.
+- **REQ-87** (added 2026-12-07 under the No Known Gaps rule): on MariaDB, which the adapter's `mariadb?`
+  tells apart, the count runs as `SET STATEMENT max_statement_time=<seconds> FOR SELECT COUNT(*) ...`: the
+  limit holds for that one statement, and a count past it raises, which `query_user_count` already turns into
+  nil. MySQL keeps its `MAX_EXECUTION_TIME` hint.
+- **REQ-83** (added 2026-11-29, with the maintainer's yes): the maintainer picks the versions in T51, the
+  docs name them, and `spec/migrations` and `spec/db/migrations` run on the oldest MySQL and MariaDB in
+  Docker. A MariaDB job in CI needs its own yes.
+- **REQ-80** (added 2026-11-29, with the maintainer's yes): when `FindOrIncrementError` gives a group the
+  capture's environment and an open group already holds that identity, the occurrence is counted on the open
+  group (`claim_conflicting_row`), in a savepoint, as `reopen_existing` already does. Counting it on the
+  NULL-environment group without the environment would leave the capture's own group short.
+- **REQ-81** (added 2026-11-29, with the maintainer's yes): `BackfillEnvironments` leaves an error whose
+  environment an open error with its identity already holds as it is, in a savepoint per row, and reports how
+  many it left. A rake task doesn't merge groups.
 - **REQ-62** (added 2026-11-21): `FindOrIncrementError` puts the capture's v1 hash on a row it creates, as a
   non-persisted `ErrorLog#error_hash_v1`, the way `just_reopened` already reaches the subscribers.
   `IssueTrackerSubscriber#should_auto_create?` (`issue_tracker_subscriber.rb:71-76`) matches
@@ -634,21 +1242,32 @@ a table it doesn't create.
 - **REQ-21:** described in the host-conditions decision above.
 - **REQ-27, REQ-28:** `BatchDeleteErrors` calls `RetentionCleanupJob.delete_with_dependents(ErrorLog.where(id: ids))`,
   then `AnalyticsCacheManager.clear`, then dispatches `on_errors_batch_deleted` with the ids it plucked.
-- **REQ-40, REQ-41:** the keydown handler (`layout:2297-2316`) returns early on `e.ctrlKey || e.metaKey || e.altKey`
-  and on `SELECT`.
+- **REQ-40, REQ-41** (amended 2026-11-29, before T22, with the maintainer's yes): one check in the layout,
+  `window.redShortcutIgnored(e)`, used by its two shortcut handlers, the main one and the sidebar's `S`. It
+  ignores a key typed into an input, a textarea, a `<select>` or editable content; a key pressed with Cmd; a
+  letter pressed with Ctrl or Alt; and a symbol pressed with Ctrl but not Alt, because some layouts type a
+  symbol with AltGr (Ctrl+Alt on Windows) or Option (Alt on macOS), as ABNT2 types `/` and `?`. It was one
+  handler returning early on any of Ctrl, Cmd and Alt. The error page's `[` and `]` handler, which this entry
+  first named as a third, had been dead since v0.6.0 (`9f0e9a94` removed the section bar it served): T22
+  deletes it, with the bar's CSS and its 13 `red.ui_js.sections` labels in every locale.
 - **REQ-45:** `FilterOptions` follows `dashboard_stats.rb:27`:
   - `Rails.cache.fetch(["filter_options", app_id || "all", AnalyticsCacheManager.generation].join("/"), expires_in: 5.minutes)`;
   - the dashboard's write commands already bump the generation;
   - capture does not (`error_log.rb:106-108`), so a new error type appears in the filter within 5 minutes;
-  - a cache error falls back to the query.
+  - a cache error falls back to the query;
+  - `UnassignError` clears it too (amended 2026-11-29, in T25): it didn't, so the assignee filter would have
+    kept an unassigned name for up to 5 minutes.
 - **REQ-46:** `skip_path?` (`local_variable_capturer.rb:151-158`):
-  - skips a `tp.path` that doesn't start with `Rails.root` (computed once);
-  - skips one under `Rails.root/vendor/`;
-  - skips one under RED's own `Engine.root`;
-  - skips `<` and `(` paths, as today.
+  - skips a `tp.path` that doesn't start with `Rails.root` or its real path (computed once per root);
+  - skips one under `Rails.root/vendor/` or a gem directory (`Gem.path`);
+  - skips one under RED's own `app/`, `lib/` and `config/`;
+  - `<` and `(` paths aren't under the root, so they are skipped with the rest.
+  Amended 2026-11-30, in T26: RED's own code by its three directories, not all of `Engine.root`, because
+  RED's repository holds the dummy app the specs run; gem directories and the root's real path (a symlinked
+  `current`) added; the `<` and `(` check dropped as redundant.
   It runs inside a `:raise` TracePoint, so it stays prefix checks only. The same `/ruby/` heuristic in
-  `error_normalizer.rb:120`, `issue_body_formatter.rb:55` and `backtrace_parser.rb:111,147` is out of
-  scope; it affects display, not capture.
+  `error_normalizer.rb:120`, `issue_body_formatter.rb:55` and `backtrace_parser.rb:111,147` was left out of
+  scope as display only; since 2026-11-29 it is REQ-82, decided below.
 - **REQ-47:** the three `description`s start with "Example:". `docs/PLUGIN_SYSTEM.md:312-347` stops showing the
   Jira plugin registered in production.
 - **REQ-13:** wording in `README.md:128`, `:646`, `:668`, plus sync's figures from
@@ -758,6 +1377,124 @@ arguments at `info`, so each async capture writes about 12 KB of payload, health
 - or if, after 1.0.0, a host reports more than 10 RED lines a minute per process from a single broken store.
 **Fired-if.** manual
 
+**Amendment (2026-11-27, T33): how it is built.** Three choices the decision left open, none with a real
+alternative worth a record:
+- **The call:** `report(site, failure, reported = nil, job_id: nil) { detail }`. The detail is a block, so at
+  `:error` RED builds and filters nothing for it. `failure` can be a string naming a condition that has no
+  exception, which is how `CaptureWriteGuard.hold` reports its 100 waiting captures. `job_id` is there for
+  REQ-60: the exhaustion line of `ApplicationJob`'s `retry_on` names the job by class and id. `Logger.enabled?`
+  is new, public and internal: it answers whether a level would be written, with the same gates as the writers.
+- **The detail's context, as RED stores it:** `LogError#capture`'s detail builds the fields `ErrorContext` keeps
+  and filters them as the async payload is filtered (`LogError.loggable_context`). It never prints the hash as
+  given, because a direct `LogError.call` can pass the request itself, and its `inspect` carries the URL. With
+  `filter_sensitive_data` off the row keeps the raw params and URL, but the detail withholds them: REQ-59 says
+  "at any `log_level`". The reported exception's message is filtered as it is stored. `ErrorReporter`'s detail
+  has no Context line, because its failure comes before RED has built the context it stores.
+- **Sites:** each rescue is one site, named by class and method, with a qualifier where one method has two
+  rescues (`Commands::LogError.enqueue_job (no connection in time)`). A plugin's site includes its name and
+  hook, and a job's exhaustion site includes its class, so their keys stay distinct.
+
+## Decision: The checkout-bound specs check the bound handed to Rails   (→ REQ-89)
+
+**Context.** Ten examples in `host_conditions_spec.rb` and `capture_write_guard_spec.rb` proved REQ-20 by
+timing a wait on a drained pool: no less than the bound less 5 ms, and no more than the bound plus 50 ms.
+Main's run on `2503faf0` (Rails 7.2) took 0.2296 s where 0.15 s was the most allowed; locally, in CI's order,
+it took 0.108 s; on the efficiency cores all ten took 0.165 to 0.30 s, with no GC inside the timed block. The
+bound is handed to Rails as an argument: `CheckoutBudget#checkout` calls `super` with it, and Rails passes it
+to `acquire_connection(checkout_timeout)`, private but the same in 7.2.4, 8.0.5.2 and 8.1.4.1.
+
+**Alternatives.**
+1. Widen the window (bound plus 200 ms, say).
+2. Check the argument `acquire_connection` received, keep the lower limit, and set the upper limit halfway
+   between the bound and the longer wait each example rules out (the pool's `checkout_timeout`, 0.5 or 1 s).
+3. Stub the wait away and check only the argument.
+
+**Case for 2.** The argument is exact on any machine. The lower limit still proves the wait happened, and
+the halfway limit still fails a capture that waits the pool's own timeout, the defect REQ-20 is about.
+
+**Case against 2.** It spies on a private Rails method, which a Rails release could rename; the spies would
+then fail loudly, not pass. The halfway limit could still fail on a machine more than 0.35 s late to wake a
+thread.
+
+**Why not 1 or 3.** A wider window only moves the flake, and still can't tell a bound of 0.1 s from one of
+0.2 s. Without a real wait, nothing proves the pool honours the bound.
+
+**Decision.** Option 2, in both files, through one helper each.
+
+**Falsifiability.** I would reverse this if `acquire_connection` changes its name or arguments in a supported
+Rails, or any of the ten examples fails CI again on time alone.
+**Fired-if.** manual
+
+## Decision: Committed RED rows fail the transactional example that sees them   (→ REQ-90)
+
+**Context.** `8ccdc73b`'s mysql row failed three `flush_missing_translations_spec` examples because an example
+in another file had renamed a table inside the cleaner's transaction. MySQL committed the rename and the rows
+before it, and the rows outlived the example; only an unrelated spec, later and in some orders, noticed.
+
+**Alternatives.**
+1. Check before and after every example run in the cleaner's transaction, and fail it, naming the tables,
+   when any RED table holds a committed row; delete the rows so the next example starts clean.
+2. Truncate every table after every example.
+3. Leave it to review: DDL in a spec makes its file `:non_transactional`.
+
+**Case for 1.** It fails the example that leaked, or the one right after a late write, instead of a stranger
+much later. One query each time, an `EXISTS` per table joined by `UNION ALL`.
+
+**Case against 1.** Two queries per transactional example on every database; a write that lands late from an
+earlier example fails the next one, which the message says.
+
+**Why not 2 or 3.** Truncating hides leaks and costs one statement per table per example. Review missed the
+rename in #381.
+
+**Decision.** Option 1, in `spec/support/committed_rows_guard.rb`, called by `database_cleaner.rb`.
+
+**Falsifiability.** I would reverse this if the guard adds more than 30 s to a CI row's suite, or fails an
+example whose rows were committed on purpose and can't be made `:non_transactional`.
+**Fired-if.** manual
+
+## Decision: The publish job's bundle stays out of Ruby's gem directory   (→ REQ-91, REQ-92)
+
+**Context.** rc.2's publish job pushed the gem, then failed: release-gem v1.4.1 waits with `rubygems-await`,
+which crashed under Bundler 4.1.1. v1.4.2 dropped it; v1.5.0 (dependabot's #380, with setup-ruby) waits with a
+script of its own. Both candidates also went out without an attestation. release-gem v1.5.0 still signs with
+`gem exec sigstore-cli:0.2.3`, run with `Bundler.unbundled_env`: the signer is meant to stay out of the
+bundle, but `bundle install` had put the bundle's json 3.2.0 into Ruby's own gem directory, which `gem exec`
+reads, and sigstore 0.2.3 (through protobug 0.1.0) can't parse its trusted root on json 3. Upstream has no
+fix yet: protobug #333 and #334 are open, and sigstore-ruby #309 was closed as their duplicate.
+
+**Alternatives.**
+1. Install the publish job's bundle into `vendor/bundle` (`BUNDLE_PATH`), so the signer sees only Ruby's
+   default json (2.9.1 on 3.4.12).
+2. Wait for protobug, then sigstore, then release-gem's pin to move. No date; 1.0.0 is due by 2026-12-31.
+3. Pin `json < 3` for the publish job only, through the Gemfile.
+4. Uninstall json 3 before release-gem runs.
+5. Turn attestations off.
+6. Reverse ci-least-privilege's bundle decision to its option 3, whose reversal condition (no attestation)
+   this fired: no Bundler in the publish job; `gem build`, a `sigstore-cli` signature and a hand-written tag
+   push.
+
+**Case for 1.** One line, and it restores the separation release-gem means to have. The bundle resolves to
+the same gems as before; only where they are installed changes. Reproduced on Ruby 3.4.12 with rc.2's
+runtime bundle, through the same call the patch makes: in Ruby's gem directory the signer loads json 3.2.0
+and fails as rc.2 did; in `vendor/bundle` it loads 2.9.1 and gets past the trusted root (to the dummy
+token's error). Every Ruby the workflow could move to ships json 2.x as its default (3.3: 2.7.2, 4.0: 2.18.3).
+
+**Case against 1.** Only the next real release proves the attestation: the local probe stops before Fulcio
+and Rekor. It leans on release-gem keeping the signer unbundled, and on a default json staying at 2.x.
+`vendor/bundle` is inside the checkout: it stays out of git (`.gitignore`) and out of the gem (the gemspec
+packages only `app`, `config`, `db`, `lib` and three files; 0 of 399 files with the folder present).
+
+**Why not 2 to 6.** 2 has no date and would ship 1.0.0 unsigned. 3 makes the published bundle differ from the
+one the test job ran, and adds a Gemfile branch only CI takes. 4 breaks `bundle exec rake release`, which
+loads json 3.2.0 from that same directory. 5 gives up REQ-92. 6 rewrites release-gem's tag push and signing
+by hand, and its first proof would also be a real release; the cause it removes is the one option 1 removes.
+
+**Decision.** Option 1, with release-gem at v1.5.0 (the line #380 also changes).
+
+**Falsifiability.** I would reverse this if the next release's publish log says "Failed to push with
+attestation" again, or if `rake release` can't find the bundle in `vendor/bundle`.
+**Fired-if.** manual
+
 ## Data / interface changes
 - **Config, new and frozen at 1.0:**
   - `occurrence_retention_days` (nil) → REQ-23, REQ-24
@@ -766,21 +1503,32 @@ arguments at `info`, so each async capture writes about 12 KB of payload, health
 - **Config, kept by S1 (2026-11-20):** `isolate_capture_writes` (true) and `capture_connection_timeout` (0.1)
   → REQ-17 to REQ-20, REQ-22, REQ-51 to REQ-53. These are fixes to the capture path rather than features, but
   they are still public names, so decision 0002's note covers them too.
-- **New service:** `Services::CaptureWriteGuard` (internal; not in `docs/PUBLIC_API.md`).
+- **New service:** `Services::CaptureWriteGuard` (internal; not in `docs/PUBLIC_API.md`), with a `prepend` on
+  `ActiveRecord::ConnectionAdapters::ConnectionPool#checkout` (`CaptureWriteGuard::CheckoutBudget`), installed the
+  first time a capture's write is guarded (T30's amendment, 2026-11-25).
 - **Config default, changed by S2 (2026-11-20):** `log_level` goes from `:silent` to `:error`, in the library and the
   installer's template → REQ-58. The name already exists, so no new name is frozen. Intake decision 8 made this
   default subject to the spike; the maintainer accepted it after reading the evidence.
 - **New service:** `Services::CaptureFailureLog` (internal; not in `docs/PUBLIC_API.md`) → REQ-54 to REQ-57.
+- **Jobs:** `ApplicationJob#retry_job` rescues `NotImplementedError` and calls `retry_unschedulable(error)`, which
+  `TransientDelivery` overrides (internal) → REQ-63.
 - **Jobs:** `log_arguments = false` on `AsyncErrorLoggingJob` and `StormFlushJob` → REQ-60.
-- **Migration:** three nullable booleans on `rails_error_dashboard_error_logs`: `resolved_by_verified`,
-  `assigned_to_verified`, `muted_by_verified` → REQ-37.
+- **Migration:** two nullable booleans on `rails_error_dashboard_error_logs`: `resolved_by_verified` and
+  `muted_by_verified` → REQ-37 (three until 2026-11-28; the audit actor amendment took out
+  `assigned_to_verified`).
 - **Migration:** the PostgreSQL-only repair of `index_error_logs_on_group_identity` → REQ-48.
 - **Complete-schema migration:** `user_id` defaults to `:bigint` for fresh installs → REQ-16.
   `spec/dummy/db/schema.rb` follows, checked by `bin/check-schema-parity`.
 - **Async job context:** `_identity_v1` and `_identity_version: 2` → REQ-5, REQ-6.
 - **Storm buffer entries:** `opaque_identity_v1` → REQ-5.
+- **Event count buckets:** `rails_error_dashboard_event_counts` also holds the events of occurrences deleted
+  by age (no schema change) → REQ-64.
 - **Notification jobs:** an optional `claimed_at` argument → REQ-31. Webhook dispatch: one job per URL
   → REQ-32.
 - **Webhook header:** `X-Error-Dashboard-Delivery` → REQ-32.
 - **`CreateIssue` result:** gains `code:` → REQ-35.
 - **Gemspec metadata:** `rubygems_mfa_required` → REQ-14.
+- **Dashboard responses:** under a host policy, the dashboard's copy gains `style-src-attr 'unsafe-inline'`
+  → REQ-43.
+- **CDN:** the highlightjs-line-numbers plugin is no longer loaded; RED numbers the source viewer's lines
+  itself → REQ-42.

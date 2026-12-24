@@ -84,6 +84,8 @@ fr:
       language: Langue
       choose_language: Choisir la langue du tableau de bord
       all_apps: Toutes les applications (%{count})
+    workflow:
+      unverified: "non vérifié"
     banners:
       credentials:
         label: 'Avertissement de sécurité :'
@@ -96,6 +98,10 @@ fr:
         label: "Solid Queue n'exécutera pas les tâches de RED."
         body_html: "Les erreurs capturées en arrière-plan et les notifications restent en file d'attente tant que <code>config/queue.yml</code> n'est pas corrigé. Lancez <code>bin/rails rails_error_dashboard:verify</code> pour voir la correction, puis redémarrez."
         guide: "Ce dont RED a besoin de Solid Queue"
+      retention_overdue:
+        label: "Les anciennes erreurs ne sont pas supprimées."
+        body_html: "Des erreurs qui ne sont pas réapparues depuis plus de <code>retention_days</code> (%{days}) plus deux jours sont toujours enregistrées : <code>RailsErrorDashboard::RetentionCleanupJob</code> ne s'exécute donc pas. La gem ne le planifie pas : lancez-le chaque jour depuis votre planificateur, ou réglez <code>retention_days</code> sur <code>nil</code> pour conserver toutes les erreurs."
+        guide: "Planifier les tâches périodiques"
       storm:
         active_title: Tempête d'erreurs en cours
         recent_title: La protection anti-tempête s'est déclenchée récemment
@@ -225,6 +231,9 @@ fr:
       show:
         page_title: Erreur n°%{id}
         breadcrumb_errors: Erreurs
+        open_duplicate:
+          body: "Ce groupe est déjà ouvert sous une autre erreur."
+          link: "Aller à l'erreur #%{id}"
         hero:
           reopened: Rouverte
           occurrences_html:
@@ -556,6 +565,7 @@ fr:
       modals:
         cancel: Annuler
         name_placeholder: ex. Jean Dupont
+        actor_recorded: "L'utilisateur connecté est enregistré."
         resolve:
           title: Marquer l'erreur comme résolue
           name_label: Votre nom
@@ -1340,6 +1350,9 @@ fr:
         invalid: "Ce niveau de priorité n'existe pas"
       assign:
         blank: "Saisissez un nom auquel assigner cette erreur"
+      open_duplicate:
+        named: "Rien n'a changé : l'erreur #%{id} est déjà ouverte pour le même groupe. Travaillez sur celle-ci."
+        unknown: "Rien n'a changé : une autre erreur est déjà ouverte pour le même groupe."
       not_enabled: "%{feature} n'est pas activé. Activez-le dans %{file}"
       not_enabled_plural: "%{feature} ne sont pas activés. Activez-les dans %{file}"
       not_enabled_options: "%{feature} n'est pas activé. Activez %{options} dans %{file}"
@@ -2204,20 +2217,6 @@ fr:
         streaming: Diffusion en cours…
         streaming_unsupported: La diffusion n'est pas prise en charge par ce navigateur.
         request_failed: Échec de la requête.
-      sections:
-        error: Erreur
-        request: Requête
-        deprecations: Dépréciations
-        n_plus_one: N+1
-        cache: Cache
-        breadcrumbs: Breadcrumbs
-        similar: Similaires
-        co_occurring: Concomitantes
-        timeline: Chronologie
-        issue: Issue
-        discussion: Discussion
-        cascades: Cascades
-        patterns: Motifs
       charts:
         axis_date: Date
         axis_hour: Heure

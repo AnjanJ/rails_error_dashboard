@@ -73,7 +73,7 @@ module RailsErrorDashboard
         size = RailsErrorDashboard.configuration.breadcrumb_buffer_size || 40
         Thread.current[THREAD_KEY] = RingBuffer.new(size)
       rescue => e
-        RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] BreadcrumbCollector.init_buffer failed: #{e.message}")
+        RailsErrorDashboard::Logger.debug("BreadcrumbCollector.init_buffer failed: #{e.message}")
         nil
       end
 
@@ -91,7 +91,7 @@ module RailsErrorDashboard
         init_buffer
         true
       rescue => e
-        RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] BreadcrumbCollector.init_buffer_unless_present failed: #{e.message}")
+        RailsErrorDashboard::Logger.debug("BreadcrumbCollector.init_buffer_unless_present failed: #{e.message}")
         false
       end
 
@@ -104,7 +104,7 @@ module RailsErrorDashboard
       def self.clear_buffer
         Thread.current[THREAD_KEY] = nil
       rescue => e
-        RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] BreadcrumbCollector.clear_buffer failed: #{e.message}")
+        RailsErrorDashboard::Logger.debug("BreadcrumbCollector.clear_buffer failed: #{e.message}")
         nil
       end
 
@@ -136,7 +136,7 @@ module RailsErrorDashboard
 
         buffer.add(entry)
       rescue => e
-        RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] BreadcrumbCollector.add failed: #{e.message}")
+        RailsErrorDashboard::Logger.debug("BreadcrumbCollector.add failed: #{e.message}")
         nil
       end
 
@@ -171,7 +171,7 @@ module RailsErrorDashboard
           result
         end
       rescue => e
-        RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] BreadcrumbCollector.harvest failed: #{e.message}")
+        RailsErrorDashboard::Logger.debug("BreadcrumbCollector.harvest failed: #{e.message}")
         []
       end
 
@@ -183,7 +183,7 @@ module RailsErrorDashboard
         return [] unless buffer
         buffer.to_a
       rescue => e
-        RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] BreadcrumbCollector.current_breadcrumbs failed: #{e.message}")
+        RailsErrorDashboard::Logger.debug("BreadcrumbCollector.current_breadcrumbs failed: #{e.message}")
         []
       end
 
@@ -192,7 +192,7 @@ module RailsErrorDashboard
       def self.current_buffer
         Thread.current[THREAD_KEY]
       rescue => e
-        RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] BreadcrumbCollector.current_buffer failed: #{e.message}")
+        RailsErrorDashboard::Logger.debug("BreadcrumbCollector.current_buffer failed: #{e.message}")
         nil
       end
 
@@ -225,7 +225,7 @@ module RailsErrorDashboard
           filtered
         end
       rescue => e
-        RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] BreadcrumbCollector.filter_sensitive failed: #{e.message}")
+        RailsErrorDashboard::Logger.debug("BreadcrumbCollector.filter_sensitive failed: #{e.message}")
         []
       end
 

@@ -92,12 +92,21 @@ Comprehensive troubleshooting guide for Rails Error Dashboard. Solutions to comm
    `duplicate column name: instance_variables`, see
    [Stuck at db:migrate](UPGRADING.md#stuck-at-dbmigrate-after-installing-040-to-081).
 
-3. **Drop and recreate (DEVELOPMENT ONLY)**:
+3. **`add_group_identity_unique_index_to_error_logs` fails on a foreign key** (an upgrade from 0.11.x or
+   earlier): your app's copy of that migration is from before 1.0.0-rc.2, and it can't merge duplicate
+   error groups that have comments or cascade patterns. The installer skips a migration you already have,
+   so delete your copy (`ls db/migrate | grep add_group_identity_unique_index`, or
+   `db/error_dashboard_migrate` with a separate database), run
+   `bin/rails generate rails_error_dashboard:install --no-interactive` to copy the current one, and run
+   `bin/rails db:migrate` again. Each failed run of the old copy had already added the duplicates' counts
+   to the group that keeps them, so that group's occurrence count can read high.
+
+4. **Drop and recreate (DEVELOPMENT ONLY)**:
    ```bash
    rails db:drop db:create db:migrate
    ```
 
-4. **Check database permissions**:
+5. **Check database permissions**:
    ```sql
    -- PostgreSQL
    GRANT ALL PRIVILEGES ON DATABASE your_db TO your_user;
@@ -133,9 +142,10 @@ is then newer than `schema_migrations` says. Copies from 0.18.0 onward remove wh
 PostgreSQL and MySQL while other tables have foreign keys to them. The migration stays recorded. Roll back the tables that depend on them first.
 
 **A later unique index refuses too.** Going down from a fully migrated database, `add_better_tracking_to_error_logs`,
-`add_application_to_error_logs` and `add_environment_to_error_logs` refuse on PostgreSQL and SQLite. Each
-would remove a column of `index_error_logs_on_group_identity`, the unique index that stops duplicate
-error groups, and nothing would put it back. Nothing changes and the migration stays recorded.
+`add_application_to_error_logs` and `add_environment_to_error_logs` refuse on every database: PostgreSQL and
+SQLite, and MySQL once `add_group_identity_index_on_mysql` has run. Each would remove a column of
+`index_error_logs_on_group_identity`, the unique index that stops duplicate error groups, and nothing would
+put it back. Nothing changes and the migration stays recorded.
 
 **SQLite can refuse for other indexes.** `add_workflow_fields_to_error_logs` can fail with `no such column`.
 SQLite rebuilds the table to remove a column, and a later migration's index still names it. Nothing
@@ -1296,7 +1306,12 @@ RailsErrorDashboard.configure do |config|
 end
 ```
 
-Both lines are needed: `log_level` defaults to `:silent`, which logs nothing.
+Both lines are needed for that much. RED's error lines need only `log_level`, which defaults to `:error`
+from 1.0.0-rc.2: a capture that fails writes one line a minute for each place and kind of failure,
+starting `[RailsErrorDashboard] Capture failure in`. It names the classes involved and nothing from the
+request. `enable_internal_logging` gates only the warn, info and debug lines; at `:debug`, the detail of
+each failure follows. If your initializer sets `config.log_level = :silent`, as the installer wrote it
+before 1.0.0-rc.2, RED writes nothing.
 
 Restart server, then check logs:
 ```bash
@@ -1398,4 +1413,4 @@ If you've tried the solutions above and still have issues:
 
 ---
 
-**Pro Tip**: When debugging, set both `enable_internal_logging = true` and `log_level = :debug`. With the default `log_level` (`:silent`), internal logging shows nothing.
+**Pro Tip**: When debugging, set both `enable_internal_logging = true` and `log_level = :debug`. At the default `log_level`, `:error`, you see one line a minute for each kind of failure, without its detail.

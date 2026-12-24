@@ -66,6 +66,13 @@ RailsErrorDashboard.configure do |config|
   # When nil (default), HTTP Basic Auth above is used instead.
   # config.authenticate_with = nil
 
+  # === Who resolved or muted an error (optional) ===
+  # A lambda run like authenticate_with, returning the signed-in user's name.
+  # RED records it when someone resolves or mutes an error, instead of the name
+  # typed in the form, which the error page otherwise marks unverified.
+  #   config.dashboard_actor = -> { current_user&.email }
+  # config.dashboard_actor = nil
+
   # ============================================================================
   # CORE FEATURES (Always Enabled)
   # ============================================================================
@@ -83,6 +90,13 @@ RailsErrorDashboard.configure do |config|
   # Run cleanup manually: rails rails_error_dashboard:retention_cleanup
   # Or schedule the job: RailsErrorDashboard::RetentionCleanupJob.perform_later
   config.retention_days = 90
+
+  # Occurrence retention: the same job deletes the occurrences of an error that
+  # is still live once they are this many days old. The error's counts and the
+  # dashboard's counts stay; who was affected, the request and the context of
+  # each deleted occurrence go. nil (the default) keeps them as long as the error.
+  # Baselines and baseline alerts still count the deleted occurrences' events.
+  # config.occurrence_retention_days = 90
 
   # ============================================================================
   # NOTIFICATION SETTINGS
@@ -196,11 +210,22 @@ RailsErrorDashboard.configure do |config|
 
 <% else -%>
   # Async Error Logging - DISABLED
-  # Errors are logged synchronously (adds ~1-5ms to requests that trigger errors)
+  # Errors are saved before the response is sent. In RED's deploy-shape benchmark
+  # that took 3.2 to 6.8 ms with the database on the same host, and 11.8 to
+  # 16.4 ms with it 1 ms away (medians).
   # To enable: Set config.async_logging = true
   config.async_logging = false
 
 <% end -%>
+  # Captures inside your transactions (on by default)
+  # A capture reported inside a transaction waits for it to end, so a rollback
+  # doesn't lose it. One inside while_preventing_writes or a reading role is
+  # written through the writing role. A wait for a database connection lasts at
+  # most capture_connection_timeout seconds, then the capture is dropped.
+  # false writes as 1.0.0-rc.1 did.
+  # config.isolate_capture_writes = true
+  # config.capture_connection_timeout = 0.1
+
   # Backtrace size limiting (100 lines is industry standard: Rollbar, Airbrake, Bugsnag)
   config.max_backtrace_lines = 100
 
@@ -478,26 +503,24 @@ RailsErrorDashboard.configure do |config|
   # config.git_branch_strategy = :commit_sha  # :commit_sha (default), :current_branch, or :main
 
   # ============================================================================
-  # INTERNAL LOGGING (Silent by Default)
+  # INTERNAL LOGGING
   # ============================================================================
-  # Rails Error Dashboard logging is SILENT by default to keep your logs clean.
-  # Enable only for debugging gem issues or troubleshooting setup.
+  # A capture that fails writes one line a minute for each place and kind of
+  # failure, at error level. It names the classes involved: no message,
+  # params, URL or backtrace. log_level alone controls that line;
+  # enable_internal_logging turns on RED's warn, info and debug lines.
 
-  # Enable internal logging (default: false - silent)
+  # Enable internal logging (default: false)
   config.enable_internal_logging = false
 
-  # Log level (default: :silent)
+  # Log level (default: :error; :silent writes nothing)
   # Options: :debug, :info, :warn, :error, :fatal, :silent
   # (RED has no fatal-level messages, so :fatal logs nothing, like :silent)
-  config.log_level = :silent
+  config.log_level = :error
 
-  # Example: Enable verbose logging for debugging
+  # Example: verbose logging, with the detail of each failed capture
   # config.enable_internal_logging = true
   # config.log_level = :debug
-
-  # Example: Log only errors (troubleshooting)
-  # config.enable_internal_logging = true
-  # config.log_level = :error
 
   # ============================================================================
   # ADDITIONAL CONFIGURATION

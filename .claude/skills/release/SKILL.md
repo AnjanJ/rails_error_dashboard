@@ -29,11 +29,14 @@ another (watch them with `gh run view <run-id>`):
 
 ```
 merge release PR
-  -> release:    release-please creates the GitHub Release (marked Latest)
-                 and the rails_error_dashboard/vX.Y.Z tag
+  -> release:    release-please creates the GitHub Release (marked Latest, or
+                 Pre-release for a version like 1.0.0-rc.2) and the
+                 rails_error_dashboard/vX.Y.Z tag
   -> test:       bundle exec rspec, bundle exec rubocop (read-only token)
-  -> publish:    `rubygems` environment (main only); rake release tags vX.Y.Z,
-                 then pushes the gem to RubyGems via OIDC trusted publishing
+  -> publish:    `rubygems` environment (main only, held until its reviewer, the
+                 maintainer, approves); rake release tags vX.Y.Z in RubyGems'
+                 spelling (v1.0.0.pre.rc.2 for a prerelease), then pushes the
+                 gem to RubyGems via OIDC trusted publishing
   -> smoke-test: checks the live demo against the released gem
 ```
 
@@ -43,7 +46,8 @@ via OIDC, and only the `publish` job can request that token.
 
 The version number is derived from commit types, not chosen by hand:
 `fix:` -> patch, `feat:` -> minor, `!`/`BREAKING CHANGE` -> major.
-To change what version ships, change the commits, not the PR.
+To change what version ships, change the commits, not the PR: a commit whose body
+has a line `Release-As: X.Y.Z` sets the version outright, as #367's set 1.0.0-rc.1.
 
 ## Steps
 
@@ -80,8 +84,9 @@ To change what version ships, change the commits, not the PR.
    ```bash
    gh pr checks <PR>
    ```
-   There are 30 rows. The 29 required checks must pass (the upgrade path runs on a
-   release PR), and `Overhead benchmark`, which isn't required, shows as skipped.
+   Every row must pass, the upgrade path included (it runs on a release PR), except
+   `Overhead benchmark`, which isn't required and shows as skipped. The ruleset
+   requires only some of the rows, so read them all.
    `gh pr checks` shows nothing while runs are held, so read them by head SHA with
    `gh run list --commit <head sha>`. If the PR shows `BLOCKED` with checks stuck at
    `action_required`, GitHub is holding workflow runs because the PR was opened
@@ -96,6 +101,8 @@ To change what version ships, change the commits, not the PR.
    ```bash
    curl -s https://rubygems.org/api/v1/gems/rails_error_dashboard.json | jq -r .version
    ```
+   That is the latest stable version. A prerelease is listed only among the versions:
+   `curl -s https://rubygems.org/api/v1/versions/rails_error_dashboard.json | jq -r '.[0].number'`.
 
 6. **Draft the release notes locally. Don't push them yet.** Write them on a local
    branch cut from the release head, then run `bundle exec rspec spec/docs`. Doc specs
@@ -124,6 +131,10 @@ publish action. There is no separate, later `gem push` step to gate on.
    - in the PR body, with a `<!-- demo-summary: A short description -->` comment for
      the demo's hero pill.
 
+   release-please writes `closes #N` after each entry whose commit body names an issue,
+   `Refs #N` included. Take those out of both: a closing keyword in the PR body can close
+   the issue when the PR merges.
+
    Then wait for CI on the new head. A human push needs no approval. A PATCH to a PR
    right after a push can return the old head, so re-read it before trusting it.
 
@@ -140,6 +151,12 @@ publish action. There is no separate, later `gem push` step to gate on.
    `behind_by` must be 0 and the file list must be what you expect. The body file must
    hold no closing keywords.
 
+   The `publish` job then waits for the `rubygems` environment's reviewer, the
+   maintainer. Approving it is part of the yes to publish. The wait shows in
+   `gh api repos/AnjanJ/rails_error_dashboard/actions/runs/<release run id>/pending_deployments`;
+   approve it on the run's page, or by POSTing to that endpoint with the environment's id
+   and `state=approved`.
+
 9. **Verify all four artifacts**, not just the workflow's exit status:
    ```bash
    curl -s https://rubygems.org/api/v1/gems/rails_error_dashboard.json | jq -r .version
@@ -149,8 +166,12 @@ publish action. There is no separate, later `gem push` step to gate on.
    gh run list --commit <merge sha>
    ```
    Note: releases are tagged **twice** — `vX.Y.Z` and
-   `rails_error_dashboard/vX.Y.Z`. `gh release view vX.Y.Z` fails; the release is
+   `rails_error_dashboard/vX.Y.Z`; a prerelease's are `v1.0.0.pre.rc.1` and
+   `rails_error_dashboard/v1.0.0-rc.1`. `gh release view vX.Y.Z` fails; the release is
    named with the component prefix. Use `gh release list` instead.
+
+   Then re-read every issue the release's notes name, and reopen any that closed, as
+   `release-rules` says.
 
    Read every workflow on the merge commit, not only Release. `Overhead benchmark`
    runs on main alongside the publish, so it can go red after the gem is out. That

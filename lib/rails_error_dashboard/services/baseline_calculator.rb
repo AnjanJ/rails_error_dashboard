@@ -92,6 +92,26 @@ module RailsErrorDashboard
         end
       end
 
+      # The event-count buckets of this error type on this platform: events
+      # with no occurrence row, shed by storm protection or left by
+      # occurrence_retention_days when it deleted their rows (EventCount). A
+      # baseline counts them with the occurrence rows (hardening-1-0-rc2/REQ-73),
+      # and so does the anomaly check. nil before the table exists.
+      def self.bucket_relation(error_type, platform, application_id: nil)
+        return nil unless defined?(EventCount) && EventCount.table_exists?
+
+        conditions = { error_type: error_type, platform: platform }
+        conditions[:application_id] = application_id if application_id.present?
+        EventCount.joins(:error_log).where(ErrorLog.table_name => conditions)
+      end
+
+      # The timestamp column of #bucket_relation, qualified for the join. A
+      # bucket is 15 minutes wide and starts on a local midnight in every
+      # offset in use, so none straddles an hour, a day or a week.
+      def self.bucket_column
+        "#{EventCount.table_name}.bucket_at"
+      end
+
       # The timestamp column of #counting_relation, qualified for the join.
       def self.time_column
         if defined?(ErrorOccurrence) && ErrorOccurrence.table_exists?
@@ -157,10 +177,15 @@ module RailsErrorDashboard
         options = { range: period_start...period_end, time_zone: Time.zone }
         options[:week_start] = Date.beginning_of_week if period == :week # groupdate rejects it for other periods
 
-        self.class.counting_relation(error_type, platform)
-            .group_by_period(period, self.class.time_column, **options)
-            .count
-            .values
+        counts = self.class.counting_relation(error_type, platform)
+                     .group_by_period(period, self.class.time_column, **options)
+                     .count
+        buckets = self.class.bucket_relation(error_type, platform)
+        if buckets
+          shed = buckets.group_by_period(period, self.class.bucket_column, **options).sum(:count)
+          counts = counts.merge(shed) { |_period, rows, bucketed| rows + bucketed.to_i }
+        end
+        counts.values
       end
 
       # === Pure algorithm methods (no database access) ===

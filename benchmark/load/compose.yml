@@ -1,4 +1,4 @@
-# The load test's stack (.shipkit/specs/deploy-shape-benchmark/, REQ-8): the app
+# The load test's stack (.shipkit/specs/_shipped/deploy-shape-benchmark/, REQ-8): the app
 # from ./Dockerfile, on Puma behind Thruster in production mode, and k6. The
 # app's settings are the generator's; its environment holds only what a deploy
 # has to supply, and RED's switch. A stack's database and queue are laid over

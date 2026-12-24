@@ -74,6 +74,29 @@ RSpec.describe RailsErrorDashboard::WebhooksController, type: :controller do
         expect(error_log.resolved).to be false
       end
 
+      # hardening-1-0-rc2/REQ-79: pre-0.12 duplicates can leave this resolved
+      # error sharing its group identity with an open one.
+      it "leaves the error resolved, and logs one line naming the open error, when its group is already open (hardening-1-0-rc2/REQ-79)" do
+        error_log.update!(resolved: true, resolved_at: Time.current, status: "resolved")
+        open = create(:error_log, application: error_log.application, error_hash: error_log.error_hash,
+                                  environment: error_log.environment, occurred_at: error_log.occurred_at,
+                                  resolved: false, status: "new")
+        payload = { action: "reopened", issue: { number: 42 }, sender: { login: "dev1" } }.to_json
+        request.headers["X-Hub-Signature-256"] = github_signature(payload)
+        request.headers["Content-Type"] = "application/json"
+        lines = []
+        allow(Rails.logger).to receive(:warn) { |line| lines << line }
+        allow(Rails.logger).to receive(:error) { |line| lines << line }
+
+        post :receive, params: { provider: "github" }, body: payload
+
+        expect(response).to have_http_status(:ok)
+        expect(error_log.reload).to have_attributes(resolved: true, status: "resolved")
+        expect(lines.size).to eq(1)
+        expect(lines.first).to include("[RailsErrorDashboard]", "##{error_log.id}", "##{open.id}")
+        expect(lines.first).not_to match(/RecordNotUnique|duplicate key|UNIQUE constraint|Duplicate entry/i)
+      end
+
       it "returns 401 with invalid signature" do
         payload = { action: "closed", issue: { number: 42 } }.to_json
         request.headers["X-Hub-Signature-256"] = "sha256=invalid"

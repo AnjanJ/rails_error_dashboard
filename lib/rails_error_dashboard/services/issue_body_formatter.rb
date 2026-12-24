@@ -52,7 +52,9 @@ module RailsErrorDashboard
         return nil if raw.blank?
 
         lines = raw.split("\n")
-        app_lines = lines.reject { |l| l.include?("/gems/") || l.include?("/ruby/") || l.include?("/vendor/") }
+        # Ruby's and gems' frames by where each file is, in full or as stored,
+        # not "/gems/", "/ruby/" or "/vendor/" anywhere (hardening-1-0-rc2/REQ-82)
+        app_lines = lines.reject { |l| BacktraceParser.gem_code?(l) || BacktraceParser.ruby_code?(l) }
         app_lines = lines.first(MAX_BACKTRACE_LINES) if app_lines.empty?
         app_lines = app_lines.first(MAX_BACKTRACE_LINES)
 

@@ -84,6 +84,8 @@ es:
       language: Idioma
       choose_language: Elegir el idioma del panel
       all_apps: Todas las aplicaciones (%{count})
+    workflow:
+      unverified: "sin verificar"
     banners:
       credentials:
         label: 'Advertencia de seguridad:'
@@ -95,6 +97,10 @@ es:
         label: "Solid Queue no ejecutará los trabajos de RED."
         body_html: "Los errores capturados en segundo plano y las notificaciones esperan en la cola hasta que se corrija <code>config/queue.yml</code>. Ejecute <code>bin/rails rails_error_dashboard:verify</code> para ver la corrección y luego reinicie."
         guide: "Lo que RED necesita de Solid Queue"
+      retention_overdue:
+        label: "Los errores antiguos no se están eliminando."
+        body_html: "Siguen guardados errores que no se han visto en más de <code>retention_days</code> (%{days}) más dos días, así que <code>RailsErrorDashboard::RetentionCleanupJob</code> no se está ejecutando. La gema no lo programa: ejecútelo a diario desde su programador de tareas, o establezca <code>retention_days</code> en <code>nil</code> para conservar todos los errores."
+        guide: "Programar los trabajos periódicos"
       storm:
         active_title: Tormenta de errores en curso
         recent_title: La protección ante tormentas se activó recientemente
@@ -223,6 +229,9 @@ es:
       show:
         page_title: Error n.º %{id}
         breadcrumb_errors: Errores
+        open_duplicate:
+          body: "Este grupo ya está abierto como otro error."
+          link: "Ir al error #%{id}"
         hero:
           reopened: Reabierto
           occurrences_html:
@@ -556,6 +565,7 @@ es:
       modals:
         cancel: Cancelar
         name_placeholder: p. ej., Ana García
+        actor_recorded: "Se registra el usuario que ha iniciado sesión."
         resolve:
           title: Marcar el error como resuelto
           name_label: Su nombre
@@ -1340,6 +1350,9 @@ es:
         invalid: "Ese nivel de prioridad no existe"
       assign:
         blank: "Introduce un nombre para asignar este error"
+      open_duplicate:
+        named: "No se cambió nada: el error #%{id} ya está abierto para el mismo grupo. Trabaje en ese."
+        unknown: "No se cambió nada: ya hay otro error abierto para el mismo grupo."
       not_enabled: "%{feature} no está activado. Actívelo en %{file}"
       not_enabled_plural: "%{feature} no están activados. Actívelos en %{file}"
       not_enabled_options: "%{feature} no está activado. Active %{options} en %{file}"
@@ -2200,20 +2213,6 @@ es:
         streaming: Transmitiendo…
         streaming_unsupported: Este navegador no admite la transmisión.
         request_failed: La solicitud falló.
-      sections:
-        error: Error
-        request: Solicitud
-        deprecations: Deprecations
-        n_plus_one: N+1
-        cache: Caché
-        breadcrumbs: Breadcrumbs
-        similar: Similares
-        co_occurring: Concurrentes
-        timeline: Cronología
-        issue: Issue
-        discussion: Debate
-        cascades: Cascadas
-        patterns: Patrones
       charts:
         axis_date: Fecha
         axis_hour: Hora

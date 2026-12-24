@@ -114,18 +114,18 @@ RSpec.describe "Grouping window" do
   end
 
   window_cases = {
-    "first seen 30 h ago and last seen 1 h ago" => { first: 30, last: 1, counted: true, req: "REQ-9" },
-    "first seen 30 h ago and last seen 25 h ago" => { first: 30, last: 25, counted: false, req: "REQ-10" },
-    "first seen 30 h ago and last seen exactly 24 h ago" => { first: 30, last: 24, counted: false, req: "REQ-10" },
-    "a NULL last_seen_at and first seen 1 h ago" => { first: 1, last: nil, counted: true, req: "REQ-9" },
-    "a NULL last_seen_at and first seen 25 h ago" => { first: 25, last: nil, counted: false, req: "REQ-10" }
+    "first seen 30 h ago and last seen 1 h ago" => { first: 30, last: 1, counted: true, req: "hardening-1-0-rc2/REQ-9" },
+    "first seen 30 h ago and last seen 25 h ago" => { first: 30, last: 25, counted: false, req: "hardening-1-0-rc2/REQ-10" },
+    "first seen 30 h ago and last seen exactly 24 h ago" => { first: 30, last: 24, counted: false, req: "hardening-1-0-rc2/REQ-10" },
+    "a NULL last_seen_at and first seen 1 h ago" => { first: 1, last: nil, counted: true, req: "hardening-1-0-rc2/REQ-9" },
+    "a NULL last_seen_at and first seen 25 h ago" => { first: 25, last: nil, counted: false, req: "hardening-1-0-rc2/REQ-10" }
   }
 
   { "v2" => :v2_hash, "v1" => :v1_hash }.each do |hash_label, hash_name|
     window_cases.each do |label, window|
       outcome = window[:counted] ? "counts on the group" : "starts a new group"
 
-      it "lookup: an open #{hash_label} group #{label} #{outcome} (hardening-1-0-rc2/#{window[:req]})" do
+      it "lookup: an open #{hash_label} group #{label} #{outcome} (#{window[:req]})" do
         group = seed_group(public_send(hash_name), first: window[:first], last: window[:last])
 
         result = capture_by_lookup
@@ -152,7 +152,7 @@ RSpec.describe "Grouping window" do
       # the INSERT collided on, and the retry re-raises it.
       retry_outcome = window[:counted] ? "counts on the group" : "is not counted on the group"
 
-      it "duplicate-create retry: an open #{hash_label} group #{label} #{retry_outcome} (hardening-1-0-rc2/#{window[:req]}, hardening-1-0-rc2/REQ-11)" do
+      it "duplicate-create retry: an open #{hash_label} group #{label} #{retry_outcome} (#{window[:req]}, hardening-1-0-rc2/REQ-11)" do
         group = seed_group(public_send(hash_name), first: window[:first], last: window[:last])
 
         if window[:counted]
@@ -170,7 +170,7 @@ RSpec.describe "Grouping window" do
         end
       end
 
-      it "storm flush: an open #{hash_label} group #{label} #{outcome} (hardening-1-0-rc2/#{window[:req]}, hardening-1-0-rc2/REQ-11)" do
+      it "storm flush: an open #{hash_label} group #{label} #{outcome} (#{window[:req]}, hardening-1-0-rc2/REQ-11)" do
         group = seed_group(public_send(hash_name), first: window[:first], last: window[:last])
 
         result = capture_by_flush

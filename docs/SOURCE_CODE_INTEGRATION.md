@@ -253,7 +253,7 @@ Keep secrets out of Ruby source either way; use Rails credentials or environment
 ## Syntax highlighting
 
 The dashboard highlights code in the browser with highlight.js 11.9.0 (its common build, which has
-36 languages), loaded from the jsDelivr CDN with a line-numbers plugin. The language comes from the
+36 languages), loaded from the jsDelivr CDN; RED numbers the lines itself. The language comes from the
 file's extension; files RED has no mapping for are shown as plain text. ERB templates have no
 grammar in that build, so a view's lines appear with line numbers but no colors.
 
@@ -264,8 +264,11 @@ mode.
 ### With a Content Security Policy
 
 The dashboard's pages load scripts and stylesheets from `cdn.jsdelivr.net` and fonts from Google
-Fonts, and use inline styles. RED adds your nonce to its inline scripts when you have a nonce
-generator. A policy that allows the dashboard:
+Fonts, and use inline styles. When you have a nonce generator, RED adds your nonce to its inline
+scripts and its `<style>` blocks. On the dashboard's own pages it adds
+`style-src-attr 'unsafe-inline'` to that request's copy of your policy, for its inline style
+attributes; your other pages keep your policy as it is, and with no policy RED adds none. A policy
+that allows the dashboard:
 
 ```ruby
 # config/initializers/content_security_policy.rb
@@ -273,14 +276,17 @@ Rails.application.configure do
   config.content_security_policy do |policy|
     policy.default_src :self
     policy.script_src  :self, "https://cdn.jsdelivr.net"
-    policy.style_src   :self, :unsafe_inline, "https://cdn.jsdelivr.net", "https://fonts.googleapis.com"
+    policy.style_src   :self, "https://cdn.jsdelivr.net", "https://fonts.googleapis.com"
     policy.font_src    :self, :data, "https://cdn.jsdelivr.net", "https://fonts.gstatic.com"
     policy.img_src     :self, :data, :https # issue trackers' avatars
   end
   config.content_security_policy_nonce_generator = ->(request) { SecureRandom.base64(16) }
-  config.content_security_policy_nonce_directives = %w[script-src]
+  config.content_security_policy_nonce_directives = %w[script-src style-src]
 end
 ```
+
+RED takes the nonce from Rails (`content_security_policy_nonce`). A header that another tool writes,
+a gem or a proxy, gets neither the nonce nor the `style-src-attr` addition.
 
 ---
 

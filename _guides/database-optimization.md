@@ -94,8 +94,9 @@ ErrorLog
   .first
 ```
 
-On PostgreSQL and SQLite, a unique index on the error group (`index_error_logs_on_group_identity`)
-also stops two processes from creating the same error twice.
+A unique index on the error group (`index_error_logs_on_group_identity`) also stops two processes from
+creating the same error twice. MySQL has no partial indexes, so there it indexes a generated column,
+`group_identity`, that holds an open group's identity and is NULL for resolved ones.
 
 **Performance gain:** 1000x faster - this is the hot path
 **Impact:** Without this index, error logging slows down linearly with DB size

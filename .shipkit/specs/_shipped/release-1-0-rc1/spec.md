@@ -1,7 +1,7 @@
 # Spec: 1.0.0.rc1
 
 > Spec accepted at commit `3e87854` on spec/release-1-0-rc1 (2026-11-06).
-> Status: open
+> Status: shipped in 1.0.0-rc.1 on 2026-11-08 (#359, #360, #362 to #366; release #361). Checked against main on 2026-12-07 (hardening-1-0-rc2, T45): every requirement holds but three. REQ-7's line is now CaptureFailureLog's one trimmed line (#383). REQ-21's roadmap header named 0.18.1 until PR 13 corrected it. REQ-17 to REQ-19 describe the demo repository and weren't checked from here. 1.0.0 follows rc.2 (hardening-1-0-rc2), not rc.1 as the purpose planned.
 > Paths: rails_error_dashboard.gemspec,Gemfile,lib/,app/,config/locales/,benchmark/,.github/workflows/,spec/,test/pre_release/,bin/pre-release-test,docs/,README.md,_getting_started/,.release-please-config.json,ROADMAP.md,.claude/skills/,.shipkit/product.md,.shipkit/research/
 
 ## Purpose

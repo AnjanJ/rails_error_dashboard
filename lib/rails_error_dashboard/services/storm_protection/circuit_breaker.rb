@@ -84,7 +84,7 @@ module RailsErrorDashboard
           roll!(now) if now - @bucket_start >= BUCKET_SECONDS
           nil
         rescue => e
-          RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] CircuitBreaker#tick! failed: #{e.class}: #{e.message}")
+          RailsErrorDashboard::Logger.debug("CircuitBreaker#tick! failed: #{e.class}: #{e.message}")
           nil
         end
 

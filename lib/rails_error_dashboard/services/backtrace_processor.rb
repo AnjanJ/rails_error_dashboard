@@ -16,15 +16,17 @@ module RailsErrorDashboard
       #
       # @param backtrace [Array<String>, nil] The backtrace lines
       # @param max_lines [Integer] Maximum lines to keep
+      # @param root [String, nil] "#{Rails.root}/" of the process that raised:
+      #   this one's unless the caller knows another (a crash file's)
       # @return [String, nil] Truncated backtrace as a single string
-      def self.truncate(backtrace, max_lines: nil)
+      def self.truncate(backtrace, max_lines: nil, root: rails_root_prefix)
         return nil if backtrace.nil?
 
         max_lines ||= RailsErrorDashboard.configuration.max_backtrace_lines
 
         # Scrubbed per line: a frame label can hold any bytes, and both the sub
         # below and the join (mixed encodings) raise on an invalid one.
-        limited_backtrace = backtrace.first(max_lines).map { |line| shorten_gem_path(EncodingSanitizer.scrub(line)) }
+        limited_backtrace = backtrace.first(max_lines).map { |line| shorten_gem_path(EncodingSanitizer.scrub(line), root) }
         result = limited_backtrace.join("\n")
 
         if backtrace.length > max_lines
@@ -49,19 +51,27 @@ module RailsErrorDashboard
       #   → app/controllers/users_controller.rb:10
       #
       # @param line [String] A single backtrace line
+      # @param root [String, nil] "#{Rails.root}/", passed by a caller that
+      #   shortens many lines
       # @return [String] The line with shortened path
-      def self.shorten_gem_path(line)
+      def self.shorten_gem_path(line, root = rails_root_prefix)
+        # A frame under Rails.root is the app's but for what is below the root
+        # (a gem in vendor/bundle, a Ruby in vendor/): an app in a folder named
+        # gems/ or lib/ruby/ keeps its frames, and its own lib/ruby/ is its own
+        # (hardening-1-0-rc2/REQ-82). Elsewhere, the markers anywhere, as before.
+        below = root && line.start_with?(root) ? root.length : 0
+
         # Strip everything before /gems/ (gem code)
-        if line.include?("/gems/")
+        if line.index("/gems/", below)
           line.sub(%r{^.*/gems/}, "gems/")
         # Strip everything before /lib/ruby/ (Ruby stdlib)
-        elsif line.include?("/lib/ruby/")
+        elsif line.index("/lib/ruby/", below)
           line.sub(%r{^.*/lib/ruby/}, "ruby/")
         # A frame under Rails.root is that path relative to it, whatever the
         # root is called. The /app/ heuristic below cannot tell a root named
         # /app from the app/ directory: /app/lib/foo.rb became app/lib/foo.rb,
         # which the source reader then looked for at /app/app/lib/foo.rb.
-        elsif (root = rails_root_prefix) && line.start_with?(root)
+        elsif below.positive?
           line.delete_prefix(root)
         # Strip everything before /app/ (application code)
         elsif line.include?("/app/")
@@ -140,7 +150,7 @@ module RailsErrorDashboard
         Digest::SHA256.hexdigest(file_paths.join("|"))[0..15]
       rescue => e
         RailsErrorDashboard::Logger.debug(
-          "[RailsErrorDashboard] signature_from_locations failed: #{e.message}"
+          "signature_from_locations failed: #{e.message}"
         )
         nil
       end

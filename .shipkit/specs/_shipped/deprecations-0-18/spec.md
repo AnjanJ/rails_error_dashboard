@@ -29,6 +29,7 @@ warning that's logged once. Nothing raises.
 - **REQ-1.** RED shall report each deprecation as one line starting with
   `[Rails Error Dashboard] DEPRECATION:`. The line names the deprecated thing, what to use instead
   (or that nothing is needed), and the version that removes it.
+  Changed in 1.0.0-rc.2 (`hardening-1-0-rc2`, REQ-74): the line starts `[RailsErrorDashboard] DEPRECATION:`.
 - **REQ-2.** RED shall report each distinct deprecation at most once per process, however often
   the deprecated thing is used.
 - **REQ-3.** A deprecation report shall never raise into the host app, even when:

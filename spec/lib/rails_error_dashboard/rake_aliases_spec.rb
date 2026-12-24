@@ -28,7 +28,7 @@ RSpec.describe "The old rake task names" do
 
       it "warns on standard error, naming the new task (deprecations-0-18/REQ-11)" do
         expect { old_task.invoke }
-          .to output(/\[Rails Error Dashboard\] DEPRECATION: .*error_dashboard:#{name} .*rails_error_dashboard:#{name}.*2\.0/).to_stderr
+          .to output(/\[RailsErrorDashboard\] DEPRECATION: .*error_dashboard:#{name} .*rails_error_dashboard:#{name}.*2\.0/).to_stderr
       end
 
       it "boots the app first, because Rails.logger is nil until then and the log would miss it (deprecations-0-18/REQ-11)" do

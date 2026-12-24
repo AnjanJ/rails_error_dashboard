@@ -49,7 +49,7 @@ module RailsErrorDashboard
         end
       rescue => e
         RailsErrorDashboard::Logger.debug(
-          "[RailsErrorDashboard] FlushRackAttackEvents failed: #{e.class} - #{e.message}"
+          "FlushRackAttackEvents failed: #{e.class} - #{e.message}"
         )
       end
 
@@ -78,7 +78,7 @@ module RailsErrorDashboard
         record.save!
       rescue => e
         RailsErrorDashboard::Logger.debug(
-          "[RailsErrorDashboard] FlushRackAttackEvents.upsert_event failed for #{rule}: #{e.message}"
+          "FlushRackAttackEvents.upsert_event failed for #{rule}: #{e.message}"
         )
       end
 

@@ -106,6 +106,12 @@ for a release shows any gem that is not in the runtime dependency tree of
 release's rubygems.org version page).
 **Fired-if.** manual
 
+**Fired 2026-12-09** (found then): 1.0.0-rc.1 and rc.2 went out without an attestation. The bundle this
+decision installs put json 3 into Ruby's gem directory, where release-gem's unbundled `sigstore-cli` loads
+it and fails. The fix keeps option 1 and installs the bundle into `vendor/bundle` instead of moving to
+option 3: hardening-1-0-rc2's design.md, "The publish job's bundle stays out of Ruby's gem directory". The
+maintainer confirms or reverses that.
+
 ## Decision: no Bundler cache anywhere in `release.yml`   (→ REQ-6, REQ-8)
 
 **Context.** `setup-ruby` with `bundler-cache: true` restores a cache that other workflows on

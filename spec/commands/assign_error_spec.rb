@@ -69,4 +69,36 @@ RSpec.describe RailsErrorDashboard::Commands::AssignError do
       }.to raise_error(ActiveRecord::RecordNotFound)
     end
   end
+
+  # Pre-0.12 duplicates: a group resolved before 20260915000001 merged the open
+  # ones shares its identity with the open survivor.
+  context "when an unresolved error already holds the resolved one's group identity" do
+    let(:at) { Time.utc(2026, 11, 20, 12) }
+    let!(:resolved) do
+      create(:error_log, error_hash: "twin-hash", environment: "production", occurred_at: at,
+                         resolved: true, status: "resolved", resolved_at: at + 1.hour)
+    end
+    let!(:open) do
+      create(:error_log, application: resolved.application, error_hash: "twin-hash", environment: "production",
+                         occurred_at: at, resolved: false, status: "new")
+    end
+
+    it "refuses, changes neither error, and names the open one (hardening-1-0-rc2/REQ-79)" do
+      result = nil
+      expect { result = described_class.call(resolved.id, assigned_to: "Ada") }.not_to raise_error
+
+      expect(result).to include(success: false, reason: :open_duplicate, open_error: open)
+      expect(resolved.reload).to have_attributes(resolved: true, status: "resolved", assigned_to: nil)
+      expect(open.reload).to have_attributes(resolved: false, status: "new", assigned_to: nil)
+    end
+
+    # A caller's transaction stays usable after the refusal: on PostgreSQL a
+    # unique violation outside a savepoint aborts it.
+    it "leaves a transaction around it usable (hardening-1-0-rc2/REQ-79)" do
+      RailsErrorDashboard::ErrorLog.transaction do
+        described_class.call(resolved.id, assigned_to: "Ada")
+        expect(RailsErrorDashboard::ErrorLog.where(error_hash: "twin-hash").count).to eq(2)
+      end
+    end
+  end
 end

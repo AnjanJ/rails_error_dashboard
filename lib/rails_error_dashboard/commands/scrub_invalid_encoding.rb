@@ -45,7 +45,7 @@ module RailsErrorDashboard
           model = RailsErrorDashboard.const_get(name)
           model if model.table_exists?
         rescue => e
-          RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] ScrubInvalidEncoding skipped #{name}: #{e.class}")
+          RailsErrorDashboard::Logger.debug("ScrubInvalidEncoding skipped #{name}: #{e.class}")
           nil
         end
       end
@@ -66,7 +66,7 @@ module RailsErrorDashboard
       def load_rows(model, ids)
         model.where(model.primary_key => ids).to_a
       rescue => e
-        RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] ScrubInvalidEncoding batch read failed: #{e.class}")
+        RailsErrorDashboard::Logger.debug("ScrubInvalidEncoding batch read failed: #{e.class}")
         ids.filter_map do |id|
           model.find(id)
         rescue => row_error

@@ -111,7 +111,7 @@ module RailsErrorDashboard
           nil
         rescue => e
           RailsErrorDashboard::Logger.debug(
-            "[RailsErrorDashboard] RackAttackTracker.record failed: #{e.class} - #{e.message}"
+            "RackAttackTracker.record failed: #{e.class} - #{e.message}"
           )
           nil
         end
@@ -135,7 +135,7 @@ module RailsErrorDashboard
           nil
         rescue => e
           RailsErrorDashboard::Logger.debug(
-            "[RailsErrorDashboard] RackAttackTracker.flush! failed: #{e.class} - #{e.message}"
+            "RackAttackTracker.flush! failed: #{e.class} - #{e.message}"
           )
           nil
         end
@@ -169,14 +169,14 @@ module RailsErrorDashboard
               dispatch_flush(snapshot, sync: true)
             rescue => e
               RailsErrorDashboard::Logger.debug(
-                "[RailsErrorDashboard] RackAttackTracker.flush_all_threads! skipped a thread: #{e.class} - #{e.message}"
+                "RackAttackTracker.flush_all_threads! skipped a thread: #{e.class} - #{e.message}"
               )
             end
           end
           nil
         rescue => e
           RailsErrorDashboard::Logger.debug(
-            "[RailsErrorDashboard] RackAttackTracker.flush_all_threads! failed: #{e.class} - #{e.message}"
+            "RackAttackTracker.flush_all_threads! failed: #{e.class} - #{e.message}"
           )
           nil
         end
@@ -216,7 +216,7 @@ module RailsErrorDashboard
           nil
         rescue => e
           RailsErrorDashboard::Logger.debug(
-            "[RailsErrorDashboard] RackAttackTracker.flush_if_due! failed: #{e.class} - #{e.message}"
+            "RackAttackTracker.flush_if_due! failed: #{e.class} - #{e.message}"
           )
           nil
         end
@@ -325,14 +325,14 @@ module RailsErrorDashboard
           end
         rescue => e
           RailsErrorDashboard::Logger.debug(
-            "[RailsErrorDashboard] RackAttackTracker.dispatch_flush enqueue failed, " \
+            "RackAttackTracker.dispatch_flush enqueue failed, " \
             "falling back to sync: #{e.class} - #{e.message}"
           )
           begin
             Commands::FlushRackAttackEvents.call(counts: snapshot)
           rescue => inner
             RailsErrorDashboard::Logger.debug(
-              "[RailsErrorDashboard] RackAttackTracker sync fallback failed: #{inner.class} - #{inner.message}"
+              "RackAttackTracker sync fallback failed: #{inner.class} - #{inner.message}"
             )
           end
         end

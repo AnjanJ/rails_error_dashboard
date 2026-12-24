@@ -84,6 +84,8 @@ uk:
       language: Мова
       choose_language: Оберіть мову панелі
       all_apps: Усі застосунки (%{count})
+    workflow:
+      unverified: "не підтверджено"
     banners:
       credentials:
         label: 'Попередження безпеки:'
@@ -95,6 +97,10 @@ uk:
         label: "Solid Queue не виконуватиме завдання RED."
         body_html: "Помилки, записані у фоні, і сповіщення чекають у черзі, доки не виправлено <code>config/queue.yml</code>. Запустіть <code>bin/rails rails_error_dashboard:verify</code>, щоб побачити виправлення, потім перезапустіть застосунок."
         guide: "Що RED потрібно від Solid Queue"
+      retention_overdue:
+        label: "Старі помилки не видаляються."
+        body_html: "Досі зберігаються помилки, яких не було довше за <code>retention_days</code> (%{days}) плюс два дні, отже <code>RailsErrorDashboard::RetentionCleanupJob</code> не запускається. Гем не планує його сам: запускайте його щодня з планувальника або встановіть <code>retention_days</code> у <code>nil</code>, щоб зберігати всі помилки."
+        guide: "Планування періодичних завдань"
       storm:
         active_title: Триває шторм помилок
         recent_title: Нещодавно спрацював захист від штормів
@@ -223,6 +229,9 @@ uk:
       show:
         page_title: 'Помилка #%{id}'
         breadcrumb_errors: Помилки
+        open_duplicate:
+          body: "Ця група вже відкрита як інша помилка."
+          link: "Перейти до помилки #%{id}"
         hero:
           reopened: Відкрито знову
           occurrences_html:
@@ -558,6 +567,7 @@ uk:
       modals:
         cancel: Скасувати
         name_placeholder: напр., Іван Ковальчук
+        actor_recorded: "Записується користувач, який увійшов."
         resolve:
           title: Позначити помилку як вирішену
           name_label: Ваше імʼя
@@ -1360,6 +1370,9 @@ uk:
         invalid: "Такого рівня пріоритету не існує"
       assign:
         blank: "Введіть ім'я того, кому призначити цю помилку"
+      open_duplicate:
+        named: "Нічого не змінено: помилка #%{id} уже відкрита для тієї самої групи. Працюйте з нею."
+        unknown: "Нічого не змінено: для тієї самої групи вже відкрита інша помилка."
       not_enabled: "%{feature} не увімкнено. Увімкніть у %{file}"
       not_enabled_plural: "%{feature} не увімкнено. Увімкніть їх у %{file}"
       not_enabled_options: "%{feature} не увімкнено. Увімкніть %{options} у %{file}"
@@ -2228,20 +2241,6 @@ uk:
         streaming: Потокова передача...
         streaming_unsupported: Цей браузер не підтримує потокову передачу.
         request_failed: Запит не виконано.
-      sections:
-        error: Помилка
-        request: Запит
-        deprecations: Deprecations
-        n_plus_one: N+1
-        cache: Cache
-        breadcrumbs: Breadcrumbs
-        similar: Схожі
-        co_occurring: Супутні
-        timeline: Хронологія
-        issue: Задача
-        discussion: Обговорення
-        cascades: Каскади
-        patterns: Шаблони
       charts:
         axis_date: Дата
         axis_hour: Година

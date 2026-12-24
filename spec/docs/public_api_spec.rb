@@ -184,8 +184,15 @@ RSpec.describe "The public API page" do
 
     expect(private_part).to include(
       "Database tables, columns and models", "Job classes and their arguments", "Classes and modules not named on this page",
-      "i18n keys", "HTML, CSS and JavaScript", "Every dashboard URL not listed"
+      "i18n keys", "HTML, CSS and JavaScript", "Every dashboard URL not listed",
+      "The wording of RED's log lines", "starts `[RailsErrorDashboard] Capture failure in`"
     )
+  end
+
+  it "keeps a deprecation warning's prefix for 1.x, spelled as RED writes it (hardening-1-0-rc2/REQ-74)" do
+    private_part = page[/^## What's private.*\z/m].to_s
+
+    expect(private_part.squish).to include("a deprecation warning starts `#{RailsErrorDashboard::Deprecation::PREFIX}`")
   end
 
   it "links the pages with the details (public-api-and-policies/REQ-1)" do

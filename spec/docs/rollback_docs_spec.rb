@@ -41,7 +41,7 @@ RSpec.describe "The rollback docs" do
 
         it "names the rollbacks that protect the unique group index (migration-rollback/REQ-1)" do
           expect(text).to include("add_better_tracking_to_error_logs", "add_application_to_error_logs", "add_environment_to_error_logs")
-          expect(text).to match(/refuse on PostgreSQL and SQLite.{0,120}index_error_logs_on_group_identity/m)
+          expect(text).to match(/refuse on every database.{0,160}index_error_logs_on_group_identity/m)
         end
 
         it "says plain indexes go without a word (migration-rollback/REQ-1)" do

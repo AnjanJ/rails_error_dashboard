@@ -40,7 +40,7 @@ module RailsErrorDashboard
         s = s.scrub(REPLACEMENT) unless s.valid_encoding?
         s.delete(NUL)
       rescue => e
-        RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] EncodingSanitizer.scrub failed: #{e.class}")
+        RailsErrorDashboard::Logger.debug("EncodingSanitizer.scrub failed: #{e.class}")
         UNREADABLE
       end
 
@@ -72,7 +72,7 @@ module RailsErrorDashboard
           obj
         end
       rescue => e
-        RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] EncodingSanitizer.scrub_deep failed: #{e.class}")
+        RailsErrorDashboard::Logger.debug("EncodingSanitizer.scrub_deep failed: #{e.class}")
         String === obj ? UNREADABLE : obj
       end
     end

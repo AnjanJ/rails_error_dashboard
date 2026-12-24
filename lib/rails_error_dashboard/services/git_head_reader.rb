@@ -48,7 +48,7 @@ module RailsErrorDashboard
         }.first
         sha && sha[0, SHORT]
       rescue => e
-        RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] GitHeadReader failed: #{e.class}: #{e.message}")
+        RailsErrorDashboard::Logger.debug("GitHeadReader failed: #{e.class}: #{e.message}")
         nil
       end
 

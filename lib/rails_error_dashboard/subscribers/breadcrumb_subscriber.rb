@@ -123,7 +123,7 @@ module RailsErrorDashboard
           true
         rescue StandardError => e
           RailsErrorDashboard::Logger.debug(
-            "[RailsErrorDashboard] install_job_buffer! failed: #{e.class} - #{e.message}"
+            "install_job_buffer! failed: #{e.class} - #{e.message}"
           )
           false
         end

@@ -41,9 +41,9 @@ module RailsErrorDashboard
         )
         trim(limit)
       rescue => e
-        RailsErrorDashboard::Logger.error(
-          "[RailsErrorDashboard] Failed to record occurrence context: #{e.class}: #{e.message}"
-        )
+        RailsErrorDashboard::Services::CaptureFailureLog.report("Commands::RecordOccurrenceContext#call", e) do
+          "Failed to record occurrence context: #{e.class}: #{e.message}"
+        end
         nil
       end
 

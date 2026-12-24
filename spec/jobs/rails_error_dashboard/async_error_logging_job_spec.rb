@@ -247,12 +247,13 @@ RSpec.describe RailsErrorDashboard::AsyncErrorLoggingJob, type: :job do
         # Mock the instance method, not the class method
         allow_any_instance_of(RailsErrorDashboard::Commands::LogError).to receive(:call).and_raise("Job error")
 
-        expect(Rails.logger).to receive(:error).with(/AsyncErrorLoggingJob failed/)
-        expect(Rails.logger).to receive(:error).with(/Backtrace:/)
+        allow(Rails.logger).to receive(:error)
 
         expect {
           described_class.new.perform(exception_data, context)
         }.not_to raise_error
+        expect(Rails.logger).to have_received(:error)
+          .with(/Capture failure in AsyncErrorLoggingJob#perform \(payload\): RuntimeError/)
       end
     end
 
@@ -291,13 +292,38 @@ RSpec.describe RailsErrorDashboard::AsyncErrorLoggingJob, type: :job do
       end
 
       it "says why it is failing rather than dropping the capture silently" do
-        expect(Rails.logger).to receive(:error).with(/error storage unavailable/).at_least(:once)
         allow(Rails.logger).to receive(:error)
 
         begin
           described_class.new.perform(exception_data, context)
         rescue ActiveRecord::ConnectionNotEstablished
           nil
+        end
+
+        expect(Rails.logger).to have_received(:error).with(
+          /Capture failure in AsyncErrorLoggingJob#perform \(store unavailable\): ActiveRecord::ConnectionNotEstablished/
+        )
+      end
+
+      # :inline, and adapters with no scheduler, raise NotImplementedError
+      # from enqueue_at. It is a ScriptError, so no `rescue => e` stops it, and
+      # under :inline this job runs inside perform_later, on the thread that
+      # reported the error (hardening-1-0-rc2, REQ-19, REQ-20). Stubbed on the
+      # adapter, not swapped: swapping adapters leaks between specs.
+      context "on a queue adapter that cannot schedule a retry" do
+        before do
+          allow(described_class.queue_adapter).to receive(:enqueue_at)
+            .and_raise(NotImplementedError, "Use a queueing backend to enqueue jobs in the future.")
+          allow(Rails.logger).to receive(:error)
+        end
+
+        it "makes the failed attempt the last one, dropping the capture without raising, and says so (hardening-1-0-rc2/REQ-19, REQ-20)" do
+          expect { described_class.perform_now(exception_data, context) }.not_to raise_error
+
+          expect(described_class.queue_adapter).to have_received(:enqueue_at).once
+          expect(Rails.logger).to have_received(:error)
+            .with(/Capture failure in AsyncErrorLoggingJob#retry_job: NotImplementedError/).once
+          expect(RailsErrorDashboard::ErrorLog.count).to eq(0)
         end
       end
     end

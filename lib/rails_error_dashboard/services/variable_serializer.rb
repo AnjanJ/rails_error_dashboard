@@ -44,7 +44,7 @@ module RailsErrorDashboard
 
         filter_serialized(result, additional_filter_patterns: additional_filter_patterns)
       rescue => e
-        RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] VariableSerializer.call failed: #{e.message}")
+        RailsErrorDashboard::Logger.debug("VariableSerializer.call failed: #{e.message}")
         {}
       ensure
         Thread.current[THREAD_KEY] = nil
@@ -209,7 +209,7 @@ module RailsErrorDashboard
         budget = config.local_variable_inspect_budget_ms || 5
         if elapsed_ms > budget
           RailsErrorDashboard::Logger.debug(
-            "[RailsErrorDashboard] #{value.class}#inspect took #{elapsed_ms.round(1)}ms " \
+            "#{value.class}#inspect took #{elapsed_ms.round(1)}ms " \
             "(budget #{budget}ms) — storing a summary instead"
           )
           return { value: safe_summary(value), truncated: true }
@@ -345,7 +345,7 @@ module RailsErrorDashboard
 
         result
       rescue => e
-        RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] VariableSerializer.filter_serialized failed: #{e.message}")
+        RailsErrorDashboard::Logger.debug("VariableSerializer.filter_serialized failed: #{e.message}")
         withhold_values(result)
       end
       private_class_method :filter_serialized
@@ -390,7 +390,7 @@ module RailsErrorDashboard
 
         ActiveSupport::ParameterFilter.new(patterns)
       rescue => e
-        RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] VariableSerializer.effective_filter failed: #{e.message}")
+        RailsErrorDashboard::Logger.debug("VariableSerializer.effective_filter failed: #{e.message}")
         SensitiveDataFilter.parameter_filter
       end
       private_class_method :effective_filter
@@ -427,7 +427,7 @@ module RailsErrorDashboard
 
         filtered
       rescue => e
-        RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] filter_hash_recursive failed: #{e.message}")
+        RailsErrorDashboard::Logger.debug("filter_hash_recursive failed: #{e.message}")
         SensitiveDataFilter::FILTERED_REPLACEMENT
       end
       private_class_method :filter_hash_recursive
@@ -450,7 +450,7 @@ module RailsErrorDashboard
           end
         end
       rescue => e
-        RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] filter_array_recursive failed: #{e.message}")
+        RailsErrorDashboard::Logger.debug("filter_array_recursive failed: #{e.message}")
         SensitiveDataFilter::FILTERED_REPLACEMENT
       end
       private_class_method :filter_array_recursive

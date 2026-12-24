@@ -14,14 +14,17 @@ it can't: seeds and feature cards.
 
 - `/demo-update` — update to the latest version on RubyGems
 
-The workflow always targets the latest published version. It can't pick an older one.
+The schedule installs only the latest stable version on RubyGems. A prerelease gets in only
+through a dispatch that names it with the `version` input. Neither moves the demo below the
+version it runs.
 
 ## How the automation works
 
 `.github/workflows/update-demo-release.yml` in the demo repo runs at :17 and :47
 past each hour, and on demand. When RubyGems has a version the demo doesn't run, it:
 
-1. Reads that version's GitHub Release, and stops if it's a draft or a prerelease.
+1. Reads that version's GitHub Release, and stops if it's a draft, or a prerelease the
+   dispatch didn't name.
 2. Picks the hero pill's text: the `summary` input, else the notes'
    `<!-- demo-summary: ... -->` comment, else the first `###` heading that isn't
    generic, else the first bullet. It cuts anything over 95 characters, and fails if
@@ -47,13 +50,16 @@ because doing that by hand broke the demo.
    ```bash
    curl -s https://rubygems.org/api/v1/gems/rails_error_dashboard.json | jq -r .version
    ```
+   That is the latest stable version. A prerelease is listed only among the versions:
+   `curl -s https://rubygems.org/api/v1/versions/rails_error_dashboard.json | jq -r '.[0].number'`.
 
 2. **Start the workflow**, or let the schedule pick the release up:
    ```bash
    gh workflow run update-demo-release.yml -R AnjanJ/rails_error_dashboard_demo_app
    ```
    Add `-f summary="Short description"` to set the pill's text. On a version the demo
-   already runs, that changes only the pill.
+   already runs, that changes only the pill. For a prerelease, add `-f version=1.0.0-rc.2`
+   (RubyGems' spelling, `1.0.0.pre.rc.2`, works too); the run raises the Gemfile's floor to it.
 
 3. **Read the result:**
    ```bash
@@ -120,11 +126,9 @@ Storm protection stays `v0.8.2` forever.
 
 ## Crossing into 1.x
 
-The demo's Gemfile pins `~> 0.9`, and in RubyGems that means `>= 0.9, < 1.0`. It allows
-every 0.x minor and nothing from 1.0 on, so the run will fail with `Resolved X, expected
-1.0.0` until that line changes. Change it before the 1.0.0 release.
-
-The workflow only accepts a stable `X.Y.Z`, so it won't deploy `1.0.0.rc1`.
+The run writes the demo's Gemfile line itself, as `">= floor", "< 2"`. A dispatch that installs
+a prerelease sets the floor to it, because Bundler takes a prerelease only when the Gemfile names
+one; a stable release sets it back to `0.9`. Nothing from 2.0 on resolves until `< 2` changes.
 
 ## Demo App Details
 
@@ -133,7 +137,8 @@ The workflow only accepts a stable `X.Y.Z`, so it won't deploy `1.0.0.rc1`.
 - **Live URL**: https://rails-error-dashboard.anjan.dev
 - **Credentials**: gandalf / youshallnotpass
 - **Toolchain**: Ruby 3.4.5, Bundler 4.0.3
-- **Gemfile constraint**: `gem "rails_error_dashboard", "~> 0.9"` (allows every 0.x minor)
+- **Gemfile constraint**: `gem "rails_error_dashboard", ">= 1.0.0.pre.rc.1", "< 2"` since 1.0.0-rc.1;
+  the run rewrites it (see Crossing into 1.x)
 - **Platform**: Free Render instance
 - **Uptime**: UptimeRobot pings every 5 minutes
 - **Features**: ALL analytics enabled, source code + git blame, multi-app, separate DB

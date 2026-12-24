@@ -101,7 +101,7 @@ module RailsErrorDashboard
           end
         rescue => e
           RailsErrorDashboard::Logger.debug(
-            "[RailsErrorDashboard] CrashCapture.import! failed: #{e.class} - #{e.message}"
+            "CrashCapture.import! failed: #{e.class} - #{e.message}"
           )
         end
 
@@ -128,6 +128,14 @@ module RailsErrorDashboard
 
           # Rails version (may not be available during crash)
           data[:rails_version] = Rails.version if defined?(Rails) && Rails.respond_to?(:version)
+
+          # The import shortens the backtrace against the crashing app's root,
+          # as every other capture stores its frames, so a deploy to a new
+          # release directory keeps the crash in its group (hardening-1-0-rc2,
+          # REQ-86). Left out when Rails.root can't be read: such a file is
+          # imported as a file from before this was recorded.
+          root = rails_root_prefix
+          data[:root] = root if root
 
           # Boot or runtime: a process that died before initialize! finished
           # never served a request, which is a different kind of outage.
@@ -219,9 +227,18 @@ module RailsErrorDashboard
           raw = File.read(file)
           data = JSON.parse(raw)
 
-          # Build attributes for ErrorLog
+          # Build attributes for ErrorLog. A file written before it recorded
+          # the root (REQ-86) is imported as written.
           backtrace = data["backtrace"]
-          backtrace_text = backtrace.is_a?(Array) ? backtrace.join("\n") : backtrace.to_s
+          root = data["root"]
+          backtrace_text =
+            if backtrace.is_a?(Array) && root.is_a?(String) && root.end_with?("/")
+              Services::BacktraceProcessor.truncate(backtrace.map(&:to_s), root: root)
+            elsif backtrace.is_a?(Array)
+              backtrace.join("\n")
+            else
+              backtrace.to_s
+            end
 
           cause_chain = data["cause_chain"]
           cause_json = cause_chain.is_a?(Array) && cause_chain.any? ? cause_chain.to_json : nil
@@ -320,7 +337,7 @@ module RailsErrorDashboard
           File.delete(file)
         rescue => e
           RailsErrorDashboard::Logger.debug(
-            "[RailsErrorDashboard] CrashCapture.import_crash_file failed for #{file}: #{e.class} - #{e.message}"
+            "CrashCapture.import_crash_file failed for #{file}: #{e.class} - #{e.message}"
           )
           # Rename to .failed to prevent infinite reimport while preserving data for debugging
           File.rename(file, "#{file}.failed") rescue nil

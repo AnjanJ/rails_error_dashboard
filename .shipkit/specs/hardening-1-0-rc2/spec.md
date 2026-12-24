@@ -2,7 +2,7 @@
 
 > Spec accepted at commit `4afd12db` on spec/hardening-1-0-rc2.
 > Status: open
-> Paths: lib/,app/,db/migrate/,config/locales/,spec/,test/pre_release/,bin/pre-release-test,docs/,README.md,rails_error_dashboard.gemspec,_getting_started/,.github/workflows/,.shipkit/decisions/,.shipkit/research/,.shipkit/specs/release-1-0-rc1/
+> Paths: lib/,app/,db/migrate/,config/locales/,spec/,test/pre_release/,bin/pre-release-test,docs/,README.md,rails_error_dashboard.gemspec,_getting_started/,_guides/,_reference/,_features/,.github/workflows/,.shipkit/decisions/,.shipkit/research/,.shipkit/specs/_shipped/release-1-0-rc1/,.shipkit/specs/_shipped/deploy-shape-benchmark/
 
 ## Purpose
 Fix every finding of the independent 1.0.0-rc.1 review that held up on verification, before 1.x freezes
@@ -37,6 +37,15 @@ the behaviour. The review's evidence and the maintainer's answers are in `intake
   in `design.md`.
 - **REQ-3.** The fingerprint shall include the first app frame's method name and shall not include its
   line number.
+- **REQ-85.** When the first app frame is in a compiled template, the fingerprint shall use the frame's
+  file alone, without the method ActionView compiles the template into.
+
+  Added 2026-11-30, in PR 8 (T53), with the maintainer's yes, under the No Known Gaps rule. ActionView names
+  that method `_<template path>__<String#hash>_<object id>` (actionview 7.1 to 8.1 alike), and `String#hash` is
+  random per process: one error raised in a template got v2 `3048776bfdc49a04` in one process and
+  `c868d064cd041f07` in another, and a new v2 in one process once its template cache was cleared
+  (`tasks/scratch/pr8/t52/template_probe*.log`), so each view error would open a group per worker and per
+  restart. rc.1's v1 used the file path only; this was new in rc.2, before its release.
 - **REQ-4.** When the exception is a `NameError` (including `NoMethodError`), the fingerprint shall
   include the exception's `name`.
 - **REQ-5.** When a capture finds no open group with its v2 fingerprint and finds one with its v1
@@ -81,9 +90,11 @@ and accepted these terms on 2026-11-20:
   is in, waiting up to the pool's own `checkout_timeout`.
 - **RED's connection timeout:** `config.capture_connection_timeout`, in seconds, default `0.1`: the longest a
   capture waits to lease a connection from a pool it writes through.
-- **The pools a capture writes through:** RED's pool (`ErrorLogsRecord.connection_pool`, which is the host's
-  own pool unless `use_separate_database` is on) for the sync write, and the host's pool
-  (`ActiveRecord::Base.connection_pool`) for the async enqueue.
+- **The pools a capture writes through:** any pool the step checks a connection out of: RED's pool
+  (`ErrorLogsRecord.connection_pool`, which is the host's own pool unless `use_separate_database` is on) for
+  the sync write, and the queue's pool, when the queue keeps its jobs in a database, for the async enqueue.
+  Amended 2026-11-25 (T30, with the maintainer's yes) from "the host's pool for the async enqueue": see
+  design.md, the S1 decision's amendment.
 - **A held pool:** in a test, every connection of the pool the step writes through is checked out by other
   threads, and the reporting thread holds none.
 - **REQ-17.** If a capture is reported inside a host transaction or savepoint that rolls back, then the
@@ -106,6 +117,11 @@ and accepted these terms on 2026-11-20:
   reported inside it, without raising.
 - **REQ-53.** Where an async capture's enqueue runs after the response, RED shall not wait for a connection
   on the request thread for it.
+- **REQ-63.** If the queue adapter can't schedule a retry of a RED job, then RED shall end that attempt as the
+  job's last and raise nothing into the code that enqueued or ran the job.
+  Added 2026-11-27 (T36, with the maintainer's yes): `:inline`, and Resque without a scheduler, Sneakers and
+  queue_classic, raise `NotImplementedError` from `enqueue_at`, and under `:inline` a job runs inside
+  `perform_later`, on the thread that enqueued it. See design.md, the S1 decision's third amendment.
 
 ### Capture failures
 Added 2026-11-20 by spike S2 (`.shipkit/research/silent-failures-spike.md`; the decision is "A failed capture
@@ -122,6 +138,12 @@ evidence and accepted these terms on 2026-11-20:
   line. Its key is the call site and the failure's class.
 - **The detail:** what those sites print in 1.0.0-rc.1, with the context as RED stores it, that is, filtered.
 - **Unchanged:** the 16 dashboard-only `Logger.error` sites. A failure count on `/health` is not part of rc.2.
+- **Amended 2026-11-27 (T33, with the maintainer's yes of 2026-11-26 and 2026-11-27):** the sites were counted
+  again on `8ccdc73b`, with the research file's `census.rb`. T32 removed the two Context lines, so 30 of the 32
+  remain. T30 added five, and they are capture-path failures too: the give-up in `LogError.enqueue_job` when the
+  queue's pool has no connection in time, and `CaptureWriteGuard`'s `allow_writes`, `lease`, `resume` and `hold`.
+  So is the worker's `AsyncErrorLoggingJob#retry_job` line. The line numbers above are rc.1's. `Gate.drain!` (at
+  exit) and `PluginRegistry.register` (boot) stay outside, where the census put them.
 
 - **REQ-54.** When a capture-path failure occurs while `log_level` is `:error`, `:warn`, `:info` or `:debug`,
   RED shall write the summary line for its key at most once per 60 seconds per process.
@@ -149,12 +171,38 @@ was last seen less than `retention_days` ago (`RetentionCleanupJob.expired_scope
   occurrence of a live group.
 - **REQ-25.** When occurrences are deleted by age, the group's `occurrence_count`, `first_seen_at` and
   `last_seen_at` shall not change.
+- **REQ-64.** When occurrences are deleted by age, the number of events the dashboard counts on any day, and
+  in any time window that starts on a 15-minute boundary, shall not change.
+  Narrowed 2026-11-28, during T17: a deleted occurrence's event keeps the 15-minute bucket it fell in, as a
+  storm-shed event does. A window that starts between two boundaries, such as the Overview's 30 days back
+  from now, can gain or lose the events of the 15 minutes at its start. Days start on a boundary.
+- **REQ-65.** If `occurrence_retention_days` is set to anything but a whole number of 1 or more, then RED
+  shall refuse to boot.
+- **REQ-66.** Where `enable_baseline_alerts` is on, RED shall boot without a warning about
+  `occurrence_retention_days`, because baselines count the deleted occurrences' events (REQ-73).
+
+  Amended 2026-11-30, in T40, as REQ-73's note said it would be. It read: "Where `enable_baseline_alerts` is
+  on and `occurrence_retention_days` is under 84, RED shall warn at boot that baselines count the deleted
+  weeks as quiet."
+
+  REQ-64 to REQ-66 were added 2026-11-28, before T17, with the maintainer's yes. Occurrence rows are the
+  per-event timestamps of the dashboard's window counts (`Queries::EventVolume`) and of the baselines
+  (`Services::BaselineCalculator`, 4 and 12 weeks). A probe showed that deleting a live group's occurrences
+  older than 7 days took its 30-day count from 3 to 1 when the group was first seen 60 days ago, and moved
+  the deleted events onto the first-seen day when it was first seen 20 days ago. See design.md, the
+  retention decision's amendment.
 - **REQ-26.** While `retention_days` is set and an error last seen more than `retention_days` plus 2 days
   ago still exists, the dashboard shall show a banner that names the retention job.
 - **REQ-27.** When a user deletes errors in a batch, RED shall delete them and their dependents in batches,
   without loading each row.
 - **REQ-28.** When a batch delete completes, RED shall dispatch `on_errors_batch_deleted` with the deleted
   ids.
+- **REQ-73.** Baselines shall count the events in event-count buckets as well as occurrence rows.
+
+  Added 2026-11-29, with the maintainer's yes, under the No Known Gaps rule (CLAUDE.md). Baselines count
+  occurrence rows only (`baseline_calculator.rb:84-98`), so storm-shed events and the events of occurrences
+  deleted by `occurrence_retention_days`, which REQ-64 keeps in buckets, are missing from them. REQ-66's boot
+  warning goes when this lands, and REQ-66 is amended with it.
 
 ### Notifications
 - **REQ-29.** If a notification channel's send fails on a timeout, a refused connection, HTTP 429 or an
@@ -171,18 +219,58 @@ was last seen less than `retention_days` ago (`RetentionCleanupJob.expired_scope
   tracking is not configured, the job shall not retry, in any locale.
 
 ### Audit actor
-- **REQ-36.** Where the actor setting is configured, resolving, assigning, muting and their batch forms
-  shall record the name the setting returns and ignore a name typed in the form.
+- **REQ-36.** Where the actor setting is configured, resolving, muting and their batch forms shall record
+  the name the setting returns and ignore a name typed in the form.
 - **REQ-37.** While the actor setting is not configured, or returns nil, those actions shall record the
   typed name and mark it as unverified.
 - **REQ-38.** If the actor setting raises, then the action shall complete with the typed name marked as
   unverified.
 - **REQ-39.** The error page shall show an unverified name marked as unverified.
+- **REQ-67.** Where the actor setting is configured, the resolve and mute forms shall say that the signed-in
+  user is recorded, and shall not ask for a name.
+- **REQ-68.** When resolving or muting records a name, the comment the action writes and the resolution
+  callbacks it calls shall carry that same name.
+- **REQ-69.** When an error is unmuted, RED shall clear the muting name's verified mark with the name.
+
+  Amended 2026-11-28, before T20, with the maintainer's yes. Assigning is out of REQ-36 to REQ-39: the
+  assign form's name is who should investigate ("Assign To", "Who should investigate this error?",
+  `_modals.html.erb:53-55`), not who acted, so recording the signed-in user there would let users assign
+  errors only to themselves. The user story names resolving and muting. REQ-67 to REQ-69 were added at the
+  same time: with the setting on, the resolve form required a name it then ignored, and the name reached
+  comments and callbacks by another path. See design.md, the audit actor decision's amendment.
+- **REQ-72.** When an error is resolved through a status change, RED shall record who resolved it as
+  resolving does (REQ-36, REQ-37), and the resolution callbacks shall carry that name, not the assignee's.
+  The comment a status change or a snooze writes shall carry the name `dashboard_actor` gives, or "System"
+  when it gives none.
+
+  Added 2026-11-29, with the maintainer's yes, under the No Known Gaps rule (CLAUDE.md). A status change to
+  "resolved" sets `resolved` and `resolved_at` only (`update_error_status.rb:64-69`), and passes the
+  assignee to the resolution callbacks (`:51`). Who assigned an error stays unrecorded: that was decided on
+  2026-11-28 (above), and it is not a gap.
+
+  Amended 2026-11-29, before T39, with the maintainer's yes: the comments. A status change's comment and a
+  snooze's carried the assignee's name (`update_error_status.rb:41`, `snooze_error.rb:36`), and neither form
+  asks who acted.
 
 ### Dashboard and queries
-- **REQ-40.** The keyboard shortcuts shall ignore a key pressed with Ctrl, Cmd or Alt.
+- **REQ-40.** The keyboard shortcuts shall ignore a key pressed with Cmd, a letter pressed with Ctrl or Alt,
+  and a symbol pressed with Ctrl but not Alt.
+
+  Amended 2026-11-29, before T22, with the maintainer's yes. It said "a key pressed with Ctrl, Cmd or Alt".
+  Some layouts type a shortcut's symbol with AltGr (Ctrl+Alt on Windows) or Option (Alt on macOS): Brazil's
+  ABNT2 types `/` and `?` with AltGr on keyboards without its extra key. A symbol with Alt is typing, not a
+  command. Corrected the same day, with the maintainer's yes: this note first gave the error page's `[` and
+  `]` as the reason, but that handler had been dead since the v0.6.0 redesign removed the section bar it
+  served (`9f0e9a94`); T22 deletes it.
 - **REQ-41.** The keyboard shortcuts shall ignore keys typed into a `<select>`.
-- **REQ-42.** Where the host's request has a CSP nonce, the layout's `<style>` tag shall carry it.
+- **REQ-42.** Where the host's request has a CSP nonce, every `<style>` element on a dashboard page,
+  including those its scripts add, shall carry it.
+
+  Amended 2026-11-29, before T23, with the maintainer's yes. It named the layout's `<style>` only. A probe in
+  headless Chrome under a host policy with a nonce on `script-src` and `style-src` (`tasks/scratch/pr8/`)
+  found a second one in `errors/overview.html.erb`, and the line-numbers plugin's, which a script adds and
+  which draws the source viewer's line numbers. See design.md, the content security policy decision's
+  amendment.
 - **REQ-43.** Dashboard responses shall carry a content security policy that allows the dashboard's
   inline `style` attributes, and responses outside the dashboard shall keep the host's policy unchanged.
 - **REQ-44.** The MTTR statistics shall be computed in the database without loading error rows.
@@ -192,17 +280,191 @@ was last seen less than `retention_days` ago (`RetentionCleanupJob.expired_scope
 - **REQ-46.** Local-variable capture shall skip a frame because of where it is (outside `Rails.root`, in a
   gem, or in RED), not because its path contains `/ruby/` or `rails_error_dashboard`.
 - **REQ-47.** The three built-in plugins shall describe themselves as examples.
+- **REQ-82.** The error page's backtrace, the issue body and `ErrorHashGenerator.from_attributes`'
+  significant frames shall tell Ruby's and gems' frames from the app's by where the file is (Ruby's library
+  directories, gem directories), not because its path contains `/ruby/` or `gems/`, and the error page shall
+  tell Rails' own frames from other gems'. For a frame under `Rails.root`, the stored backtrace, the v2
+  identity and the storm gate's key shall look for gem and Ruby directories only below the root.
+
+  Added 2026-11-29, before T26, with the maintainer's yes, under the No Known Gaps rule (CLAUDE.md). For an
+  app under `~/code/ruby/shop`, `BacktraceParser` called every app frame Ruby's (no View Source, no app
+  frames) and `ErrorNormalizer` kept no frame (`tasks/scratch/pr8/ruby_path_probe.log`). An app whose frames'
+  paths don't contain `/ruby/` keeps its `from_attributes` hashes; one whose app frames do gets new groups for
+  those errors, once.
+
+  Amended 2026-11-30, in T50, with the maintainer's yes (twice), under the No Known Gaps rule. Gems' frames
+  too: for an app under `/home/me/gems/shop`, `BacktraceParser` called every frame a gem's and
+  `ErrorNormalizer` kept none (`tasks/scratch/pr8/t26/gems_probe.log`). The capture path too: since #115,
+  `BacktraceProcessor.shorten_gem_path` stored that app's frames as `gems/shop/app/...`, so View Source looked
+  under `Rails.root/gems/shop/`, and `ErrorHashGenerator.foreign_frame?` gave its v2 identity no app frame
+  (`tasks/scratch/pr8/t50/probe_readers_head.log`). Rails' frames, which the error page has labelled gems'
+  since 5e2d195c because the gem check ran first. `from_attributes` also skips `<internal:` frames, which
+  Ruby 3.2 to 3.4 put in backtraces (`tasks/scratch/pr8/t50/internal_frames.log`): it counted them among its
+  three frames while they added nothing. So its hash changes, once, for a crash whose first frames include
+  one (and for a row created without a hash whose stored frames include Ruby's `ruby/3.4.0/...`, which it
+  didn't recognise without a leading slash), and v2's for an app whose own path contains `/gems/`. Every other app keeps its v2 hashes byte for
+  byte, and its stored frames too, but for those in its own `lib/ruby/` directory, which were stored as
+  Ruby's (`ruby/...`) and now keep their path. `ErrorHashGenerator.call` (rc.1's v1) is unchanged: it must
+  reproduce rc.1's hash.
+- **REQ-84.** `ErrorHashGenerator.from_attributes`' significant frames shall carry each frame's method on every
+  supported Ruby, as Ruby 3.3 writes it (`block in total`, without 3.4's `Order#` owner), and shall count a
+  compiled template's frame, whatever its file's extension, by its file alone (REQ-85).
+
+  Added 2026-11-30, in T50, with the maintainer's yes, under the No Known Gaps rule. `extract_file_and_method`
+  reads only the backtick quotes of Ruby 3.3 and earlier, so on 3.4 and later a frame is its file alone and
+  two crashes in different methods of one file, with one message, share a group
+  (`tasks/scratch/pr8/t50/probe_readers_head.log`). Ruby 3.3's hashes don't change; 3.4's and later change
+  once, in the same release as REQ-82's, and a later Ruby upgrade no longer changes them.
+
+  Amended 2026-11-30, in PR 8, with the maintainer's yes: frames of any extension. `extract_significant_frames`
+  picks its lines before it drops those whose file doesn't end in `.rb`, so a template's frame (`.erb`,
+  `.haml`), `bin/rails` or `-e` took one of the three places and added nothing: errors in
+  `orders/show.html.erb` and `invoices/show.html.erb` under one controller had the same frames
+  (`tasks/scratch/pr8/t50/probe_non_rb.log`). So the hash also changes, once, on Ruby 3.3, for a trace
+  whose first frames include one.
+
+  Narrowed 2026-11-30, in T52, with the maintainer's yes: a compiled template's frame only. Counted by its
+  file, a binstub's frame put a machine's path in the hash: one boot crash gave
+  `/home/ana/.rbenv/versions/3.4.5/bin/bundle:load` on one machine and `/home/ben/...` on another
+  (`tasks/scratch/pr8/t52/probe_binstubs.log`). Other lines whose file isn't a `.rb` one (a binstub, `-e`)
+  keep rc.1's handling: they take a place and add nothing.
 
 ### Migrations
-- **REQ-48.** On PostgreSQL, when `index_error_logs_on_group_identity` exists but is invalid, a migration
-  shall rebuild it, and running that migration again shall change nothing.
+- **REQ-48.** On PostgreSQL, when `index_error_logs_on_group_identity` is invalid or missing, a migration
+  shall build it, and running that migration again shall change nothing.
+
+  Amended 2026-11-29, in T28, with the maintainer's yes: "or missing" was added. A concurrent build that
+  fails before PostgreSQL registers the index (a lock timeout while it waits for the table, a deploy killed
+  meanwhile) leaves none, and a repair that acted only on an invalid index then recorded success with no
+  index.
 - **REQ-49.** Every migration added after 1.0.0-rc.1 that adds an index to an existing RED table shall
-  build it concurrently on PostgreSQL.
+  build it concurrently on PostgreSQL, and with `ALGORITHM=INPLACE, LOCK=NONE` on MySQL.
+
+  Amended 2026-11-29, before T38, with the maintainer's yes: the MySQL half was added. A plain
+  `ALTER TABLE ... ADD INDEX` lets MySQL pick a copy or a shared lock when it can't build online, and either
+  blocks every write to the table, captures included; with both clauses MySQL refuses instead.
+- **REQ-70.** When `20260915000001` merges duplicate error groups, it shall move every row that points at a
+  losing duplicate to the survivor, or merge it there, and a merge that fails shall change no count.
+
+  Added 2026-11-29, in PR 9, under the maintainer's No Known Gaps rule (CLAUDE.md). A probe ran this
+  migration's merge on today's schema: see design.md, the repair decision's first amendment.
+- **REQ-71.** On MySQL, RED shall allow at most one unresolved group per application, error hash,
+  environment and group window, as the partial unique index does on PostgreSQL and SQLite, after merging
+  the duplicates a host already holds.
+
+  Added 2026-11-29, with the maintainer's yes, under the No Known Gaps rule (CLAUDE.md). `20260915000001`
+  skips the index on MySQL, which has no partial indexes, so `FindOrIncrementError`'s `RecordNotUnique`
+  retries never fire there. The design is decided before any code.
+- **REQ-79.** When a dashboard user assigns a resolved error or moves it to "new", or an issue-tracker
+  webhook reopens it, and an unresolved error already holds its group identity, RED shall leave both errors
+  unchanged. The dashboard shall show a message that names the unresolved error and links to it; the webhook
+  shall log one line that names it and answer 200.
+
+  Added 2026-11-29, before T38, with the maintainer's yes, under the No Known Gaps rule (CLAUDE.md). Both
+  commands raised `ActiveRecord::RecordNotUnique` there, and the dashboard answered HTTP 500 with the
+  database's message (reproduced on PostgreSQL; see design.md's decision for REQ-79). Amended the same day,
+  with the maintainer's yes: the webhook, which logged the database's message.
+- **REQ-80.** When a capture gives a group the capture's environment and an unresolved group already holds
+  the identity that would make, RED shall count the occurrence on that unresolved group.
+
+  Added 2026-11-29, with the maintainer's yes, under the No Known Gaps rule. `increment_existing` raised
+  `RecordNotUnique` and the occurrence was lost (reproduced on SQLite and PostgreSQL:
+  `tasks/scratch/t38/env_probe.log`). A host gets there from reopened pre-0.12 history, whose group window
+  stays NULL.
+- **REQ-81.** When `BackfillEnvironments` would give an error an environment that an unresolved error with
+  its identity already holds, it shall leave that error unchanged, fill in the rest, and report how many it
+  left.
+
+  Added 2026-11-29, with the maintainer's yes, under the No Known Gaps rule. The task raised
+  `RecordNotUnique` part-way, with the rows before it already changed (reproduced on SQLite and PostgreSQL).
 
 ### Chaos
 - **REQ-50.** The pre-release chaos tests shall cover a deploy from two release directories, a report
   inside a transaction that rolls back, a report inside a write-prevented block, and a report with the
   connection pool held, on SQLite, PostgreSQL and MySQL, each under Rails 7.2, 8.0 and 8.1.
+
+### Known gaps
+- **REQ-74.** Each line RED logs shall carry the "[RailsErrorDashboard]" prefix once.
+- **REQ-75.** Each guide's Jekyll copy shall carry every section of its docs/ page.
+- **REQ-76.** The REQ-52 test shall prove its claim without depending on when Ruby's garbage collector runs.
+- **REQ-77.** The intermittent sync-app phase E chaos failure seen in PR 5 shall be reproduced and its cause
+  fixed, in RED or in the test.
+- **REQ-78.** RED shall carry none of these known defects: `CreateIssueJob`'s unreachable
+  `rescue ActiveRecord::RecordNotFound`, SimpleCov's `add_filter` deprecation, or a spec citing its slug and
+  REQ numbers apart.
+
+  Amended 2026-12-07, with the maintainer's yes: its last two defects, the repository's records, moved to
+  REQ-88, as prose no test can check (the shipkit reviewer found them untested in PR 13).
+
+  Added 2026-11-29, with the maintainer's yes, under the No Known Gaps rule (CLAUDE.md). Found in code at
+  `e6e29742`: `logger.rb:120` adds the prefix, and at least 20 calls in 10 files pass it again;
+  `_guides/notifications.md` lacks `NOTIFICATIONS.md:606`, "Muting Notifications for Specific Errors";
+  `capture_write_guard_spec.rb:103` calls `GC.start`; `Commands::CreateIssue` rescues `RecordNotFound`
+  itself (`create_issue.rb:67`), so `create_issue_job.rb:53` can't run; `spec/spec_helper.rb:7-8`.
+- **REQ-83.** The docs shall name the oldest MySQL and MariaDB versions RED supports, and `20261129000001`
+  shall be proven on each.
+
+  Added 2026-11-29, with the maintainer's yes, under the No Known Gaps rule. No doc names a version, CI runs
+  `mysql:8.4` only and has no MariaDB job, and T38's migration was probed on MySQL 8.4.13 and MariaDB 11.4.14
+  only. The maintainer picks the versions in T51.
+- **REQ-86.** When RED imports a crash file, it shall store and hash the crash's backtrace shortened as other
+  captures' are, relative to the crashing process's `Rails.root`.
+
+  Added 2026-11-30, in PR 8's T52, with the maintainer's yes, under the No Known Gaps rule. The import stores
+  the backtrace as written, full paths and all (`crash_capture.rb:224`), so `from_attributes` hashed a boot
+  crash's `config/` and `lib/` frames with `/srv/shop/releases/<timestamp>/` in them and each Capistrano
+  deploy opened a new group for one crash (`tasks/scratch/pr8/t52/probe_release_dirs.log`). A crash file
+  written before carries no root and is imported as before.
+- **REQ-88.** The repository's records shall match it: PROJECT_MAP.md, ROADMAP's "Next up", and no finished
+  spec left open while later work changes its paths. [untested: prose, verified by reading]
+
+  Split from REQ-78 on 2026-12-07, with the maintainer's yes. Read at `977b12ce`: PROJECT_MAP refreshed from
+  the repository; ROADMAP's "Next up" from GitHub that day (#178 closed, rubytoolbox/catalog#1033 open, the
+  demo on 1.0.0.pre.rc.1); release-1-0-rc1 and deploy-shape-benchmark checked requirement by requirement and
+  moved to `_shipped`. `spec/docs/project_records_spec.rb` guards two parts of it: the paths PROJECT_MAP
+  names exist, and every shipped spec says so.
+- **REQ-87.** While the host's database is MariaDB, when RED counts the host app's users for user impact, a
+  count too slow for the limit shall be ended by the database itself, as on MySQL.
+
+  Added 2026-12-07 under the No Known Gaps rule (CLAUDE.md), found by T51's full suite on MariaDB 10.11.20; the
+  maintainer is told in PR 13. RED bounds the count on MySQL with the `MAX_EXECUTION_TIME` optimizer hint
+  (host-safety-0-18/REQ-8), which MariaDB ignores: the count ran to its end
+  (`spec/helpers/user_model_detector_spec.rb`, got 1 where nil was due).
+- **REQ-89.** The specs that prove REQ-20's bound shall check the timeout the lease hands to Rails' checkout,
+  and shall time the wait only against the longer wait the bound replaces, so that a thread woken late
+  doesn't fail them.
+
+  Added 2026-12-08, with the maintainer's yes, under the rule that a failing test stops everything. Main's
+  Tests run on `2503faf0` failed on its Ruby 3.4 / Rails 7.2 row: `host_conditions_spec.rb:562` took 0.2296 s
+  against a window of 0.095 to 0.15 s (seed 2016). In CI's order, locally, it took 0.108 s. On the efficiency
+  cores (`taskpolicy -c background`) all ten such examples failed, at 0.165 to 0.30 s, with no GC inside any
+  timed block, a bare lease included: the waiting thread woke late.
+- **REQ-90.** When an example that runs inside the cleaner's transaction starts or ends with RED rows
+  committed, the example shall fail, naming the tables.
+
+  Added 2026-12-08, with the maintainer's yes, under the same rule. Main's Tests run on `8ccdc73b` failed on
+  its mysql row: three `flush_missing_translations_spec` examples (seed 65499), reproduced exactly at that
+  commit. `failure_log_privacy_spec.rb:82` renamed RED's table inside the transaction; MySQL commits DDL
+  implicitly, so the example's `Dummy` application stayed committed and was seen by the 2,185 examples after
+  it. #383 made that file `:non_transactional`. Nothing caught it at its source.
+- **REQ-91.** When the release workflow has published the gem, its publish job shall pass.
+
+  Added 2026-12-08, with the maintainer's yes; due before 1.0.0. 1.0.0-rc.2's publish job pushed the gem and
+  then failed: `rubygems-await` 0.5.4, run by `rubygems/release-gem` v1.4.1, crashed under Bundler 4.1.1
+  (`NoMethodError` on `dependencies`) until it timed out, and `smoke-test` was skipped. release-gem v1.4.2
+  waits without it; dependabot's #380 moves the pin to v1.5.0.
+- **REQ-92.** A gem the release workflow publishes shall carry its sigstore attestation on RubyGems.
+  [untested: checked on RubyGems after the next release]
+
+  Added 2026-12-08, with the maintainer's yes; due before 1.0.0. Both release candidates were pushed without
+  one: `sigstore-cli` 0.2.3 failed on json 3.x (`unknown keywords: allow_blank, create_additions,
+  allow_infinity`, rc.1 on json 3.1.0, rc.2 on 3.2.0), and release-gem retried the push without it.
+
+  Cause found 2026-12-09: release-gem (v1.4.1 and v1.5.0 alike) signs with `gem exec sigstore-cli:0.2.3` in an
+  environment cleared of the bundle, and that command reads Ruby's own gem directory, where the publish job's
+  `bundle install` had put json 3.2.0. protobug 0.1.0's `decode_json` passes json 3 options it rejects
+  (protobug #333 and #334, open; no fixed sigstore release). Reproduced on Ruby 3.4.12 with rc.2's runtime
+  bundle; with the bundle in `vendor/bundle`, the signer loads Ruby's json 2.9.1 and parses the trusted root.
 
 ## Spikes (they decide requirements; no product code)
 - **S1, host conditions.** Which mechanism stores a capture through a host rollback, through prevented
@@ -220,3 +482,10 @@ was last seen less than `retention_days` ago (`RetentionCleanupJob.expired_scope
 ## Out of scope
 See `intake.md`: roles, rewriting inline `style` attributes, editing shipped migrations, the MySQL
 unique-index gap, `ErrorHashGenerator.from_attributes`, stars and contributor counts.
+
+Amended 2026-11-29, with the maintainer's yes, under the No Known Gaps rule: editing a shipped migration's
+merge (REQ-70, T37, in PR 9) and the MySQL unique-index gap (REQ-71, T38) are now in scope. The rest stand.
+Amended again 2026-11-29, with the maintainer's yes: the frame rule `from_attributes` reads (REQ-82, T50) is in
+scope. The rest of its recipe stands.
+Amended 2026-11-30, with the maintainer's yes: the method part of `from_attributes`' frames (REQ-84, T52) is in
+scope too. The rest of its recipe (three frames, the message, the controller and action) stands.

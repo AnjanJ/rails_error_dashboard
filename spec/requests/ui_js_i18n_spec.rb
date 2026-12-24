@@ -3,7 +3,7 @@
 require "rails_helper"
 
 # P3-T3. The strings the server writes into inline <script> blocks: toasts,
-# AI-help status text, section pills, and Chart.js axis and series labels.
+# AI-help status text, and Chart.js axis and series labels.
 #
 # These are ERB, so they resolve at render time through red_js_t rather than
 # being looked up in the browser. That is why they live under red.ui_js and not
@@ -41,21 +41,6 @@ RSpec.describe "Server-rendered JS strings", type: :request do
       expect(response.body).to include("Enter a question first.")
       expect(response.body).to include("Streaming...")
       expect(response.body).to include("Request failed.")
-    end
-  end
-
-  describe "section pills" do
-    it "renders all thirteen labels on the error detail page" do
-      get "/error_dashboard/errors/#{error_log.id}"
-
-      %w[Error Request Deprecations Cache Breadcrumbs Similar Co-occurring
-         Timeline Issue Discussion Cascades Patterns].each do |label|
-        expect(response.body).to include("label: '#{label}'"),
-          "expected a section pill labelled #{label.inspect}"
-      end
-
-      # Error-domain jargon, kept as-is like the rest of the glossary terms.
-      expect(response.body).to include("label: 'N+1'")
     end
   end
 

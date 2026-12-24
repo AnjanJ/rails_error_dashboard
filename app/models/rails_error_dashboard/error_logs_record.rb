@@ -75,7 +75,7 @@ module RailsErrorDashboard
         end
       end
     rescue => e
-      RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] clamp_string_attributes failed: #{e.message}")
+      RailsErrorDashboard::Logger.debug("clamp_string_attributes failed: #{e.message}")
       attributes
     end
 
@@ -114,7 +114,7 @@ module RailsErrorDashboard
         end
       end
     rescue => e
-      RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] clamp_text_attributes failed: #{e.message}")
+      RailsErrorDashboard::Logger.debug("clamp_text_attributes failed: #{e.message}")
       attributes
     end
 
@@ -139,7 +139,7 @@ module RailsErrorDashboard
         (@invalid_encoding_attributes ||= []) << name
       end
     rescue => e
-      RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] scrub on load failed: #{e.class}: #{e.message}")
+      RailsErrorDashboard::Logger.debug("scrub on load failed: #{e.class}: #{e.message}")
     end
   end
 end

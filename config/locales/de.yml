@@ -84,6 +84,8 @@ de:
       language: Sprache
       choose_language: Sprache des Dashboards wählen
       all_apps: Alle Anwendungen (%{count})
+    workflow:
+      unverified: "nicht bestätigt"
     banners:
       credentials:
         label: 'Sicherheitswarnung:'
@@ -96,6 +98,10 @@ de:
         label: "Solid Queue führt die Jobs von RED nicht aus."
         body_html: "Im Hintergrund erfasste Fehler und Benachrichtigungen warten in der Warteschlange, bis <code>config/queue.yml</code> korrigiert ist. Führen Sie <code>bin/rails rails_error_dashboard:verify</code> aus, um die Korrektur zu sehen, und starten Sie die App danach neu."
         guide: "Was RED von Solid Queue braucht"
+      retention_overdue:
+        label: "Alte Fehler werden nicht gelöscht."
+        body_html: "Fehler, die länger als <code>retention_days</code> (%{days}) plus zwei Tage nicht aufgetreten sind, sind noch gespeichert, also läuft <code>RailsErrorDashboard::RetentionCleanupJob</code> nicht. Das Gem plant den Job nicht selbst ein: Führen Sie ihn täglich über Ihren Scheduler aus, oder setzen Sie <code>retention_days</code> auf <code>nil</code>, um alle Fehler zu behalten."
+        guide: "Die regelmäßigen Jobs einplanen"
       storm:
         active_title: Fehlersturm im Gange
         recent_title: Sturmschutz war kürzlich aktiv
@@ -219,6 +225,9 @@ de:
       show:
         page_title: 'Fehler #%{id}'
         breadcrumb_errors: Fehler
+        open_duplicate:
+          body: "Diese Gruppe ist bereits als anderer Fehler offen."
+          link: "Zu Fehler #%{id}"
         hero:
           reopened: Wieder geöffnet
           occurrences_html:
@@ -534,6 +543,7 @@ de:
       modals:
         cancel: Abbrechen
         name_placeholder: z. B. Erika Mustermann
+        actor_recorded: "Der angemeldete Benutzer wird erfasst."
         resolve:
           title: Fehler als behoben markieren
           name_label: Ihr Name
@@ -1291,6 +1301,9 @@ de:
         invalid: "Diese Prioritätsstufe gibt es nicht"
       assign:
         blank: "Geben Sie einen Namen ein, dem dieser Fehler zugewiesen werden soll"
+      open_duplicate:
+        named: "Nichts geändert: Fehler #%{id} ist für dieselbe Gruppe bereits offen. Arbeiten Sie dort weiter."
+        unknown: "Nichts geändert: Für dieselbe Gruppe ist bereits ein anderer Fehler offen."
       not_enabled: "%{feature} ist nicht aktiviert. Aktivieren Sie es in %{file}"
       not_enabled_plural: "%{feature} sind nicht aktiviert. Aktivieren Sie sie in
         %{file}"
@@ -2127,20 +2140,6 @@ de:
         streaming: Wird gestreamt …
         streaming_unsupported: Streaming wird von diesem Browser nicht unterstützt.
         request_failed: Anfrage fehlgeschlagen.
-      sections:
-        error: Fehler
-        request: Anfrage
-        deprecations: Deprecations
-        n_plus_one: N+1
-        cache: Cache
-        breadcrumbs: Breadcrumbs
-        similar: Ähnliche
-        co_occurring: Gemeinsam auftretend
-        timeline: Zeitverlauf
-        issue: Issue
-        discussion: Diskussion
-        cascades: Kaskaden
-        patterns: Muster
       charts:
         axis_date: Datum
         axis_hour: Stunde

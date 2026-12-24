@@ -4,7 +4,7 @@ name: Upgrade matrix
 # branch, once each on SQLite, PostgreSQL and MySQL, and verifies it: the
 # harness's upgrade test (bin/pre-release-test full_upgrade), phases J0, J and
 # C. Run by hand before 1.0.0.rc1 and again before 1.0.0
-# (.shipkit/specs/release-1-0-rc1/, REQ-13 and REQ-14).
+# (.shipkit/specs/_shipped/release-1-0-rc1/, REQ-13 and REQ-14).
 #
 # A row whose release can't be installed fresh on its database (the harness
 # exits 3: 0.1.x to 0.6.2 on MySQL, issue #84; 0.6.4 adds a column twice) has
@@ -28,7 +28,7 @@ jobs:
       versions: ${{ steps.pick.outputs.versions }}
     steps:
       - name: Set up Ruby
-        uses: ruby/setup-ruby@de492cf36cbab201753d720ce4f4e336cd688c94 # v1.336.0
+        uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
         with:
           ruby-version: '3.4'
 
@@ -95,7 +95,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@de492cf36cbab201753d720ce4f4e336cd688c94 # v1.336.0
+        uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
         with:
           ruby-version: '3.4'
           bundler-cache: true

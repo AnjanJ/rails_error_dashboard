@@ -12,7 +12,7 @@ rails_error_dashboard is a self-hosted error tracking gem for Rails. It's a Rail
 2. **CQRS** — Commands for writes (`lib/rails_error_dashboard/commands/`), Queries for reads (`lib/rails_error_dashboard/queries/`), Services for algorithms (`lib/rails_error_dashboard/services/`)
 3. **NEVER depend on Rails asset pipeline** — no Sprockets, no Propshaft, no `app/assets/`, no `public/` directory serving
 4. All CSS is inline in the layout `<style>` block, all JS is inline in `<script>` blocks
-5. External dependencies load via CDN only. From jsDelivr: scripts Chart.js, chartjs-adapter-date-fns, Chartkick, highlight.js, highlightjs-line-numbers, the Bootstrap JS bundle and Stimulus (plus the turbo-rails live-updates client on the error list when live updates are on); stylesheets Bootstrap Icons and Catppuccin Mocha for highlight.js. Plus Google Fonts CSS. Bootstrap CSS was removed in v0.6.0 in favor of a custom design token system. Every CDN tag must be an npm package file at an exact version, pinned with `integrity` + `crossorigin="anonymous"`, with a vendored copy in `spec/support/vendor/` (Google Fonts excepted); `spec/requests/cdn_integrity_spec.rb` enforces it
+5. External dependencies load via CDN only. From jsDelivr: scripts Chart.js, chartjs-adapter-date-fns, Chartkick, highlight.js, the Bootstrap JS bundle and Stimulus (plus the turbo-rails live-updates client on the error list when live updates are on); stylesheets Bootstrap Icons and Catppuccin Mocha for highlight.js. Plus Google Fonts CSS. Bootstrap CSS was removed in v0.6.0 in favor of a custom design token system. Every CDN tag must be an npm package file at an exact version, pinned with `integrity` + `crossorigin="anonymous"`, with a vendored copy in `spec/support/vendor/` (Google Fonts excepted); `spec/requests/cdn_integrity_spec.rb` enforces it
 6. Layout must be fully self-contained — works with any proxy (Thruster, Nginx, etc.)
 
 ## Testing
@@ -125,6 +125,7 @@ These principles govern HOW work is done. Follow them when the path forward is c
 - **Simplicity First**: Make every change as simple as possible. Impact minimal code.
 - **No Laziness**: Find root causes. No temporary fixes. Senior developer standards.
 - **Minimal Impact**: Changes should only touch what's necessary. Avoid introducing bugs.
+- **No Known Gaps**: A gap or bug found during work is fixed, never left in the codebase or shipped as "known, not changed". Fix it in the current PR when it's in that PR's area; otherwise add a task to the current spec, due before the next release, and tell the maintainer. PostgreSQL is about 99% of users, so a PostgreSQL-only gap is never an edge case.
 
 ## Common Gotchas
 

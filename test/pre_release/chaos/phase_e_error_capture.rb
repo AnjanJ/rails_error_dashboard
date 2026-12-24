@@ -22,7 +22,10 @@ PreReleaseTestHarness.header("CHAOS TEST PHASE E: REAL RAILS ERROR CAPTURE")
 PreReleaseTestHarness.section("E0: Verify ErrorReporter subscriber is active")
 
 # Functional test: report a known error and verify it appears in the DB
-probe_msg = "subscriber probe #{SecureRandom.hex(8)}"
+# A letter before the random part: 16 hex characters that are all digits read
+# as a card number, the sensitive-data filter stores "[FILTERED]", and the
+# lookup below finds nothing (hardening-1-0-rc2/REQ-77).
+probe_msg = "subscriber probe p#{SecureRandom.hex(8)}"
 count_before = RailsErrorDashboard::ErrorLog.count
 
 begin
@@ -150,7 +153,7 @@ puts ""
 # ---------------------------------------------------------------------------
 PreReleaseTestHarness.section("E5: Full context data captured from Rails.error.report")
 
-ctx_msg = "full context test #{SecureRandom.hex(8)}"
+ctx_msg = "full context test p#{SecureRandom.hex(8)}"
 begin
   raise RuntimeError, ctx_msg
 rescue => e
@@ -203,7 +206,7 @@ puts ""
 # ---------------------------------------------------------------------------
 PreReleaseTestHarness.section("E6: Deduplication through subscriber path")
 
-dedup_msg = "dedup subscriber test #{SecureRandom.hex(8)}"
+dedup_msg = "dedup subscriber test p#{SecureRandom.hex(8)}"
 3.times do
   begin
     raise RuntimeError, dedup_msg
@@ -235,7 +238,7 @@ PreReleaseTestHarness.section("E7: Custom severity rules via subscriber")
 custom_error_class = Class.new(StandardError)
 Object.const_set(:CustomTestError, custom_error_class) unless defined?(CustomTestError)
 
-custom_msg = "custom severity rule test #{SecureRandom.hex(8)}"
+custom_msg = "custom severity rule test p#{SecureRandom.hex(8)}"
 begin
   raise CustomTestError, custom_msg
 rescue => e
@@ -258,7 +261,7 @@ puts ""
 PreReleaseTestHarness.section("E8: Handled vs warning behavior")
 
 # handled: true, severity: :error → should be captured
-handled_msg = "handled error test #{SecureRandom.hex(8)}"
+handled_msg = "handled error test p#{SecureRandom.hex(8)}"
 begin
   raise RuntimeError, handled_msg
 rescue => e
@@ -272,7 +275,7 @@ handled_error = RailsErrorDashboard::ErrorLog
 assert "handled+error: captured", handled_error.present?
 
 # handled: true, severity: :warning → should be SKIPPED
-warning_msg = "warning skip test #{SecureRandom.hex(8)}"
+warning_msg = "warning skip test p#{SecureRandom.hex(8)}"
 begin
   raise RuntimeError, warning_msg
 rescue => e

@@ -84,6 +84,8 @@ pt-BR:
       language: Idioma
       choose_language: Escolher o idioma do painel
       all_apps: Todas as aplicações (%{count})
+    workflow:
+      unverified: "não verificado"
     banners:
       credentials:
         label: 'Aviso de segurança:'
@@ -95,6 +97,10 @@ pt-BR:
         label: "O Solid Queue não executará os jobs do RED."
         body_html: "Erros capturados em segundo plano e notificações aguardam na fila até que <code>config/queue.yml</code> seja corrigido. Execute <code>bin/rails rails_error_dashboard:verify</code> para ver a correção e reinicie."
         guide: "O que o RED precisa do Solid Queue"
+      retention_overdue:
+        label: "Erros antigos não estão sendo excluídos."
+        body_html: "Erros que não aparecem há mais de <code>retention_days</code> (%{days}) mais dois dias continuam armazenados, então o <code>RailsErrorDashboard::RetentionCleanupJob</code> não está sendo executado. A gem não o agenda: execute-o diariamente pelo seu agendador ou defina <code>retention_days</code> como <code>nil</code> para manter todos os erros."
+        guide: "Agendar os jobs periódicos"
       storm:
         active_title: Tempestade de erros em andamento
         recent_title: A proteção contra tempestades foi acionada recentemente
@@ -223,6 +229,9 @@ pt-BR:
       show:
         page_title: Erro nº %{id}
         breadcrumb_errors: Erros
+        open_duplicate:
+          body: "Este grupo já está aberto como outro erro."
+          link: "Ir para o erro #%{id}"
         hero:
           reopened: Reaberto
           occurrences_html:
@@ -556,6 +565,7 @@ pt-BR:
       modals:
         cancel: Cancelar
         name_placeholder: 'ex.: João Silva'
+        actor_recorded: "O usuário conectado é registrado."
         resolve:
           title: Marcar o erro como resolvido
           name_label: Seu nome
@@ -1331,6 +1341,9 @@ pt-BR:
         invalid: "Esse nível de prioridade não existe"
       assign:
         blank: "Informe um nome para atribuir este erro"
+      open_duplicate:
+        named: "Nada foi alterado: o erro #%{id} já está aberto para o mesmo grupo. Trabalhe nele."
+        unknown: "Nada foi alterado: outro erro já está aberto para o mesmo grupo."
       not_enabled: "%{feature} não está ativado. Ative em %{file}"
       not_enabled_plural: "%{feature} não estão ativados. Ative-os em %{file}"
       not_enabled_options: "%{feature} não está ativado. Ative %{options} em %{file}"
@@ -2185,20 +2198,6 @@ pt-BR:
         streaming: Transmitindo…
         streaming_unsupported: Este navegador não oferece suporte à transmissão.
         request_failed: A requisição falhou.
-      sections:
-        error: Erro
-        request: Requisição
-        deprecations: Deprecations
-        n_plus_one: N+1
-        cache: Cache
-        breadcrumbs: Breadcrumbs
-        similar: Semelhantes
-        co_occurring: Concomitantes
-        timeline: Linha do tempo
-        issue: Issue
-        discussion: Discussão
-        cascades: Cascatas
-        patterns: Padrões
       charts:
         axis_date: Data
         axis_hour: Hora

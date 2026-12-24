@@ -47,7 +47,7 @@ module RailsErrorDashboard
           @registered = true
           true
         rescue StandardError => e
-          RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] LlmSpanProcessor.register! failed: #{e.message}")
+          RailsErrorDashboard::Logger.debug("LlmSpanProcessor.register! failed: #{e.message}")
           false
         end
 
@@ -98,7 +98,7 @@ module RailsErrorDashboard
           metadata: event.to_breadcrumb_metadata
         )
       rescue StandardError => e
-        RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] LlmSpanProcessor.on_finish failed: #{e.message}")
+        RailsErrorDashboard::Logger.debug("LlmSpanProcessor.on_finish failed: #{e.message}")
         nil
       end
 

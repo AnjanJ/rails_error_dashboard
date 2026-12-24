@@ -76,6 +76,11 @@ module RailsErrorDashboard
 
     # Retention policy (days to keep errors)
     attr_accessor :retention_days
+    attr_accessor :occurrence_retention_days  # Days a live error's occurrences are kept (default: nil, kept as long as the error)
+
+    # Who resolves or mutes an error, from the host's own login: a lambda run in
+    # the dashboard controller, as authenticate_with is, returning a name or nil
+    attr_accessor :dashboard_actor
 
     # Enable/disable error catching middleware
     attr_accessor :enable_middleware
@@ -125,6 +130,10 @@ module RailsErrorDashboard
 
     # Async logging configuration
     attr_accessor :async_logging
+
+    # Host conditions (hardening-1-0-rc2, REQ-17 to REQ-22, REQ-51 to REQ-53)
+    attr_accessor :isolate_capture_writes      # Keep a capture's write apart from the host's transaction, role and write prevention (default: true)
+    attr_accessor :capture_connection_timeout  # Seconds a capture waits for a database connection before giving up (default: 0.1)
 
     # Backtrace configuration
     attr_accessor :max_backtrace_lines
@@ -362,6 +371,16 @@ module RailsErrorDashboard
       # Schedule cleanup: RailsErrorDashboard::RetentionCleanupJob.perform_later
       @retention_days = 90
 
+      # Occurrence retention - days the occurrences (and their stored context)
+      # of an error that is still live are kept. nil keeps them as long as the
+      # error. The same job deletes them, and their events stay in the counts.
+      @occurrence_retention_days = nil
+
+      # Audit actor - the name the dashboard records for whoever resolves or mutes
+      # an error, e.g. -> { current_user&.email }. nil (the default) records the name
+      # typed in the form, marked unverified on the error page.
+      @dashboard_actor = nil
+
       @enable_middleware = true
       @enable_error_subscriber = true
       @enable_live_updates = false # Opt-in: broadcasting runs on the capture path
@@ -387,6 +406,8 @@ module RailsErrorDashboard
       @context_sampling_threshold_per_day = 25
       @context_sampling_keep_every = 10
       @async_logging = false
+      @isolate_capture_writes = true
+      @capture_connection_timeout = 0.1
       @max_backtrace_lines = 100 # Matches industry standard (Rollbar, Airbrake)
 
       # Rate limiting defaults
@@ -539,9 +560,11 @@ module RailsErrorDashboard
       @otel_service_name = nil
       @otel_spans = %i[capture breadcrumbs health notifications]
 
-      # Internal logging defaults - SILENT by default
+      # Internal logging defaults. A failed capture writes one rate-limited
+      # line at :error; enable_internal_logging gates the more verbose levels
+      # (hardening-1-0-rc2, REQ-54, REQ-58).
       @enable_internal_logging = false  # Opt-in for debugging
-      @log_level = :silent  # Silent by default; see Logger::LOG_LEVELS for the levels
+      @log_level = :error  # :silent writes nothing; see Logger::LOG_LEVELS for the levels
 
       # Dashboard UI
       @accent_color = :crimson  # :crimson, :ruby, :ember, :violet
@@ -667,6 +690,12 @@ module RailsErrorDashboard
       # Validate retention_days (must be positive)
       if retention_days && retention_days < 1
         errors << "retention_days must be at least 1 day (got: #{retention_days})"
+      end
+
+      # Occurrence retention deletes rows, so a typo must not boot.
+      unless occurrence_retention_days.nil? || (occurrence_retention_days.is_a?(Integer) && occurrence_retention_days >= 1)
+        errors << "occurrence_retention_days must be nil or a whole number of 1 or more " \
+                  "(got: #{occurrence_retention_days.inspect})"
       end
 
       # Validate max_backtrace_lines (must be positive)
@@ -1026,9 +1055,16 @@ module RailsErrorDashboard
         end
       end
 
+      # Every wait a capture makes for a database connection is bounded by this
+      # (hardening-1-0-rc2, REQ-20), so it must be a positive number of seconds.
+      # Unused while capture writes aren't isolated.
+      if isolate_capture_writes && !(capture_connection_timeout.is_a?(Numeric) && capture_connection_timeout.positive?)
+        errors << "capture_connection_timeout must be a positive number of seconds (got: #{capture_connection_timeout.inspect})"
+      end
+
       # Log warnings (non-fatal issues)
       warnings.each do |warning|
-        Rails.logger.warn "[Rails Error Dashboard] #{warning}" if defined?(Rails) && Rails.respond_to?(:logger) && Rails.logger
+        Rails.logger.warn "[RailsErrorDashboard] #{warning}" if defined?(Rails) && Rails.respond_to?(:logger) && Rails.logger
       end
 
       # Raise exception if any errors found

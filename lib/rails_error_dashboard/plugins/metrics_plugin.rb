@@ -3,7 +3,8 @@
 module RailsErrorDashboard
   module Plugins
     # Example plugin: Metrics tracking
-    # Tracks error counts and sends to metrics service (e.g., StatsD, Datadog)
+    # Writes a metric line per error event through RED's logger. The StatsD and
+    # Datadog calls are commented out: a starting point to copy and finish.
     #
     # Usage:
     #   RailsErrorDashboard.register_plugin(
@@ -16,7 +17,7 @@ module RailsErrorDashboard
       end
 
       def description
-        "Tracks error metrics and sends to monitoring service"
+        "Example: logs a metric line per error event; the StatsD and Datadog calls are commented out"
       end
 
       def version

@@ -49,7 +49,7 @@ module RailsErrorDashboard
       rescue => e
         # SAFETY: Never let cause chain extraction break error logging
         RailsErrorDashboard::Logger.debug(
-          "[RailsErrorDashboard] CauseChainExtractor failed: #{e.class} - #{e.message}"
+          "CauseChainExtractor failed: #{e.class} - #{e.message}"
         )
         nil
       end

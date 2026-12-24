@@ -1352,6 +1352,41 @@ RSpec.describe RailsErrorDashboard::Configuration, "#validate!" do
     end
   end
 
+  describe "occurrence_retention_days" do
+    it "defaults to nil, which keeps occurrences as long as their error (hardening-1-0-rc2/REQ-24)" do
+      expect(config.occurrence_retention_days).to be_nil
+    end
+
+    [ nil, 1, 30 ].each do |value|
+      it "accepts #{value.inspect} (hardening-1-0-rc2/REQ-65)" do
+        config.occurrence_retention_days = value
+        expect { config.validate! }.not_to raise_error
+      end
+    end
+
+    [ 0, -1, 2.5, "30" ].each do |value|
+      it "refuses to boot with #{value.inspect} (hardening-1-0-rc2/REQ-65)" do
+        config.occurrence_retention_days = value
+        expect { config.validate! }.to raise_error(
+          RailsErrorDashboard::ConfigurationError, /occurrence_retention_days must be nil or a whole number of 1 or more/
+        )
+      end
+    end
+
+    # Baselines count the events of deleted occurrences (REQ-73), so a short
+    # retention no longer makes the deleted weeks look quiet.
+    it "doesn't warn about a short retention with baseline alerts on (hardening-1-0-rc2/REQ-66)" do
+      warnings = []
+      allow(Rails.logger).to receive(:warn) { |message| warnings << message }
+      config.enable_baseline_alerts = true
+      config.occurrence_retention_days = 7
+
+      config.validate!
+
+      expect(warnings.grep(/occurrence_retention_days/)).to be_empty
+    end
+  end
+
   describe "USE_SEPARATE_ERROR_DB" do
     let(:warnings) { [] }
 

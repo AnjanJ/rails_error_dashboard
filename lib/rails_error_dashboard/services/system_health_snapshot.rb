@@ -43,7 +43,7 @@ module RailsErrorDashboard
           new.capture
         end
       rescue => e
-        RailsErrorDashboard::Logger.debug("[RailsErrorDashboard] SystemHealthSnapshot.capture failed: #{e.message}")
+        RailsErrorDashboard::Logger.debug("SystemHealthSnapshot.capture failed: #{e.message}")
         { captured_at: Time.current.iso8601 }
       end
 

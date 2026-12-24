@@ -84,6 +84,8 @@ zh-CN:
       language: 语言
       choose_language: 选择面板语言
       all_apps: 全部应用 (%{count})
+    workflow:
+      unverified: "未验证"
     banners:
       credentials:
         label: 安全警告：
@@ -94,6 +96,10 @@ zh-CN:
         label: "Solid Queue 不会运行 RED 的任务。"
         body_html: "在修复 <code>config/queue.yml</code> 之前，后台捕获的错误和通知会一直在队列中等待。运行 <code>bin/rails rails_error_dashboard:verify</code> 查看修复方法，然后重启应用。"
         guide: "RED 对 Solid Queue 的要求"
+      retention_overdue:
+        label: "旧错误没有被删除。"
+        body_html: "超过 <code>retention_days</code>（%{days}）加两天未再出现的错误仍然保存着，说明 <code>RailsErrorDashboard::RetentionCleanupJob</code> 没有运行。该 gem 不会自动调度它：请通过调度器每天运行它，或将 <code>retention_days</code> 设为 <code>nil</code> 以保留所有错误。"
+        guide: "调度定期任务"
       storm:
         active_title: 错误风暴进行中
         recent_title: 近期触发过风暴保护
@@ -209,6 +215,9 @@ zh-CN:
       show:
         page_title: '错误 #%{id}'
         breadcrumb_errors: 错误
+        open_duplicate:
+          body: "该分组已作为另一条错误处于未解决状态。"
+          link: "前往错误 #%{id}"
         hero:
           reopened: 已重新打开
           occurrences_html:
@@ -486,6 +495,7 @@ zh-CN:
       modals:
         cancel: 取消
         name_placeholder: 例如：张三
+        actor_recorded: "将记录为当前登录的用户。"
         resolve:
           title: 将错误标记为已解决
           name_label: 你的姓名
@@ -1147,6 +1157,9 @@ zh-CN:
         invalid: "该优先级不存在"
       assign:
         blank: "请输入要分配此错误的人员姓名"
+      open_duplicate:
+        named: "未作更改：同一分组的错误 #%{id} 已处于未解决状态。请在那条错误上处理。"
+        unknown: "未作更改：同一分组已有另一条未解决的错误。"
       not_enabled: "%{feature}未启用。请在 %{file} 中启用。"
       not_enabled_plural: "%{feature}未启用。请在 %{file} 中启用。"
       not_enabled_options: "%{feature}未启用。请在 %{file} 中启用 %{options}。"
@@ -1908,20 +1921,6 @@ zh-CN:
         streaming: 正在流式输出...
         streaming_unsupported: 此浏览器不支持流式输出。
         request_failed: 请求失败。
-      sections:
-        error: 错误
-        request: 请求
-        deprecations: Deprecations
-        n_plus_one: N+1
-        cache: Cache
-        breadcrumbs: Breadcrumbs
-        similar: 相似
-        co_occurring: 同时出现
-        timeline: 时间线
-        issue: 工单
-        discussion: 讨论
-        cascades: 级联
-        patterns: 模式
       charts:
         axis_date: 日期
         axis_hour: 小时

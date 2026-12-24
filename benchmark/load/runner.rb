@@ -10,7 +10,7 @@ require_relative "shapes"
 require_relative "stacks"
 
 module RedBenchmark
-  # The load test (.shipkit/specs/deploy-shape-benchmark/): what RED adds to a
+  # The load test (.shipkit/specs/_shipped/deploy-shape-benchmark/): what RED adds to a
   # real Rails app under load, with RED off and on. bin/benchmark-load runs it.
   module Load
     # A failure the run can't go on from. bin/benchmark-load prints its message.

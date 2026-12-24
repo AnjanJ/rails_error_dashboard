@@ -198,6 +198,7 @@ RSpec.describe RailsErrorDashboard::Helpers::UserModelDetector do
   describe ".query_user_count on a real database" do
     let(:connection) { ActiveRecord::Base.connection }
     let(:adapter) { connection.adapter_name.downcase }
+    let(:mariadb) { connection.respond_to?(:mariadb?) && connection.mariadb? }
     let(:real_table) { "rails_error_dashboard_applications" }
 
     before do
@@ -234,8 +235,8 @@ RSpec.describe RailsErrorDashboard::Helpers::UserModelDetector do
         User.class_eval { default_scope { where(condition) } }
       end
 
-      shared_examples "a count the database ends" do
-        it "gives nil well before the query would finish, and the connection still works (host-safety-0-18/REQ-8)" do
+      shared_examples "a count the database ends" do |also_cites = nil|
+        it "gives nil well before the query would finish, and the connection still works (host-safety-0-18/REQ-8#{also_cites})" do
           result = :not_called
           started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
@@ -263,11 +264,21 @@ RSpec.describe RailsErrorDashboard::Helpers::UserModelDetector do
 
       context "on MySQL" do
         before do
-          skip "MySQL only" unless adapter.match?(/mysql|trilogy/)
+          skip "MySQL only" unless adapter.match?(/mysql|trilogy/) && !mariadb
           slow_count("SLEEP(2) = 0")
         end
 
         it_behaves_like "a count the database ends"
+      end
+
+      # MariaDB ignores MySQL's MAX_EXECUTION_TIME hint: the count ran to its end.
+      context "on MariaDB" do
+        before do
+          skip "MariaDB only" unless mariadb
+          slow_count("SLEEP(2) = 0")
+        end
+
+        it_behaves_like "a count the database ends", ", hardening-1-0-rc2/REQ-87"
       end
     end
 
@@ -295,7 +306,7 @@ RSpec.describe RailsErrorDashboard::Helpers::UserModelDetector do
     end
 
     context "on MySQL" do
-      before { skip "MySQL only" unless adapter.match?(/mysql|trilogy/) }
+      before { skip "MySQL only" unless adapter.match?(/mysql|trilogy/) && !mariadb }
 
       it "limits the statement and still counts (host-safety-0-18/REQ-8)" do
         statements = count_statements do
@@ -303,6 +314,18 @@ RSpec.describe RailsErrorDashboard::Helpers::UserModelDetector do
         end
 
         expect(statements).to contain_exactly(a_string_matching(%r{\ASELECT /\*\+ MAX_EXECUTION_TIME\(5000\) \*/ COUNT\(\*\)}))
+      end
+    end
+
+    context "on MariaDB" do
+      before { skip "MariaDB only" unless mariadb }
+
+      it "limits the statement in seconds and still counts (hardening-1-0-rc2/REQ-87)" do
+        statements = count_statements do
+          expect(described_class.query_user_count("User")).to eq(1)
+        end
+
+        expect(statements).to contain_exactly(a_string_matching(/\ASET STATEMENT max_statement_time=5\.0 FOR SELECT COUNT\(\*\) FROM `#{real_table}`\z/))
       end
     end
   end

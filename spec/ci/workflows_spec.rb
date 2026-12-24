@@ -175,6 +175,42 @@ RSpec.describe "GitHub Actions workflows" do
     end
   end
 
+  # The adapter rows prove the databases the docs name. MariaDB's row runs the
+  # oldest MariaDB they say RED supports.
+  describe "test.yml: the adapter rows" do
+    let(:adapter_job) { jobs("test.yml").fetch("adapter-test") }
+
+    it "keeps the PostgreSQL and MySQL rows main's ruleset requires, and adds MySQL 8.0 and MariaDB (hardening-1-0-rc2/REQ-83)" do
+      expect(adapter_job.dig("strategy", "matrix", "adapter")).to eq(%w[postgresql mysql mysql-8.0 mariadb])
+      expect(adapter_job.fetch("name")).to eq("${{ matrix.adapter }} / Ruby 3.4 / Rails 8.1")
+    end
+
+    it "runs MariaDB's row on the oldest MariaDB the README and the quickstart name (hardening-1-0-rc2/REQ-83)" do
+      image = adapter_job.dig("services", "mariadb", "image")
+      version = image[/'mariadb:(\d+\.\d+)'/, 1]
+
+      expect(image).to eq("${{ matrix.adapter == 'mariadb' && 'mariadb:#{version}' || '' }}")
+      %w[README.md docs/QUICKSTART.md _getting_started/quickstart.md].each do |page|
+        expect(File.read(File.join(repo_root, page))).to include("MariaDB #{version} or later"), page
+      end
+    end
+
+    it "runs MySQL 8.0's row on the oldest MySQL the README and the quickstart name (hardening-1-0-rc2/REQ-83)" do
+      version = adapter_job.dig("services", "mysql", "image")[/matrix\.adapter == 'mysql-[\d.]+' && 'mysql:(\d+\.\d+)'/, 1]
+
+      expect(version).not_to be_nil
+      %w[README.md docs/QUICKSTART.md _getting_started/quickstart.md].each do |page|
+        expect(File.read(File.join(repo_root, page))).to include("MySQL #{version} or later"), page
+      end
+    end
+
+    it "starts each database's service only on its own row, so two never take port 3306 (hardening-1-0-rc2/REQ-83)" do
+      expect(adapter_job.dig("services", "mysql", "image"))
+        .to eq("${{ (matrix.adapter == 'mysql' && 'mysql:8.4') || (matrix.adapter == 'mysql-8.0' && 'mysql:8.0') || '' }}")
+      expect(adapter_job.dig("services", "mariadb", "ports")).to eq(adapter_job.dig("services", "mysql", "ports"))
+    end
+  end
+
   # The upgrade-path test runs only when it can catch something. A job skipped
   # by its `if` shows as Skipped and counts as passing for a required check; a
   # job that skips all its own steps shows as a pass that ran nothing.
@@ -619,6 +655,32 @@ RSpec.describe "GitHub Actions workflows" do
       expect(Array(smoke["needs"])).to eq([ "publish" ])
       expect(smoke["if"]).to include("github.event_name == 'push'", "needs.publish.result == 'success'")
       expect(effective_permissions("release.yml", "smoke-test")).to eq({ "contents" => "read", "issues" => "write" })
+    end
+
+    # The publish job's release-gem step, and the version its `uses:` line
+    # names in a comment: YAML drops comments, and the SHA alone is the pin.
+    def release_gem_step
+      job_steps("publish").find { |step| step["uses"].to_s.start_with?("rubygems/release-gem@") }
+    end
+
+    def release_gem_version
+      line = File.readlines(File.join(repo_root, ".github/workflows/release.yml"))
+        .find { |text| text.include?("uses: #{release_gem_step.fetch('uses')} # v") }
+      Gem::Version.new(line[/ # v(\d+\.\d+\.\d+)\s*\z/, 1]) if line
+    end
+
+    it "publishes with rubygems/release-gem v1.4.2 or later, which waits for the gem without rubygems-await (hardening-1-0-rc2/REQ-91)" do
+      expect(release_gem_step).not_to be_nil
+      expect(release_gem_version).not_to be_nil, "the release-gem line should name its version in a comment"
+      expect(release_gem_version).to be >= Gem::Version.new("1.4.2")
+    end
+
+    # release-gem signs the gem with `gem exec sigstore-cli` in an environment
+    # cleared of the bundle; json 3 installed beside it, where that command
+    # finds gems, broke both release candidates' attestations.
+    it "installs the publish job's bundle in a path of its own, and leaves attestations on (hardening-1-0-rc2/REQ-92)" do
+      expect(release_jobs.fetch("publish").fetch("env")["BUNDLE_PATH"]).to eq("vendor/bundle")
+      expect(release_gem_step.dig("with", "attestations")).to be_nil
     end
 
     it "passes the smoke test only the two demo secrets (ci-least-privilege/REQ-17)" do

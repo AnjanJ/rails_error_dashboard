@@ -34,7 +34,7 @@ module RailsErrorDashboard
           rescue => e
             # CRITICAL: never let the callback crash the app
             RailsErrorDashboard::Logger.debug(
-              "[RailsErrorDashboard] LocalVariableCapturer callback error: #{e.class} - #{e.message}"
+              "LocalVariableCapturer callback error: #{e.class} - #{e.message}"
             )
           end
 
@@ -62,7 +62,7 @@ module RailsErrorDashboard
           exception.instance_variable_get(LOCALS_IVAR)
         rescue => e
           RailsErrorDashboard::Logger.debug(
-            "[RailsErrorDashboard] LocalVariableCapturer.extract failed: #{e.message}"
+            "LocalVariableCapturer.extract failed: #{e.message}"
           )
           nil
         end
@@ -77,7 +77,7 @@ module RailsErrorDashboard
           exception.instance_variable_get(INSTANCE_VARS_IVAR)
         rescue => e
           RailsErrorDashboard::Logger.debug(
-            "[RailsErrorDashboard] LocalVariableCapturer.extract_instance_vars failed: #{e.message}"
+            "LocalVariableCapturer.extract_instance_vars failed: #{e.message}"
           )
           nil
         end
@@ -147,14 +147,52 @@ module RailsErrorDashboard
           value
         end
 
-        # Check if the path should be skipped (gem code, vendor, stdlib, this gem)
+        # Whether a raise at this path is skipped: anything outside Rails.root
+        # (Ruby's <internal:...> and (eval) frames among it), and inside it
+        # vendor/, a gem directory or RED's own code. Where the file is, not
+        # what its path contains: an app under ~/code/ruby/shop, or one whose
+        # directory is named rails_error_dashboard_demo, is the app's code
+        # (hardening-1-0-rc2/REQ-46). Prefix checks only: this runs inside a
+        # :raise TracePoint.
         def skip_path?(path)
-          path.include?("/gems/") ||
-            path.include?("/vendor/") ||
-            path.include?("/ruby/") ||
-            path.include?("rails_error_dashboard") ||
-            path.start_with?("<") ||   # Ruby 3.3+: <eval>, <irb>, etc.
-            path.start_with?("(")      # Ruby 3.2: (eval), (irb), etc.
+          roots, foreign = path_prefixes
+          !path.start_with?(*roots) || path.start_with?(*foreign)
+        end
+
+        # [the app's roots, the foreign directories inside them], built once
+        # per Rails.root value: Rails.root and its real path (a symlinked
+        # "current"), and for each its vendor/, the gem directories and RED's
+        # own app/, lib/ and config/.
+        def path_prefixes
+          root = defined?(Rails) && Rails.respond_to?(:root) && Rails.root ? Rails.root.to_s : nil
+          cached = @path_prefixes
+          return cached[1] if cached && cached[0] == root
+
+          prefixes = build_path_prefixes(root)
+          @path_prefixes = [ root, prefixes ].freeze
+          prefixes
+        end
+
+        def build_path_prefixes(root)
+          return [ [].freeze, [].freeze ].freeze if root.nil? || root.empty?
+
+          roots = directory_prefixes([ root ])
+          foreign = roots.map { |dir| "#{dir}vendor/" }
+          foreign += directory_prefixes(Gem.path)
+          foreign += directory_prefixes(%w[app lib config].map { |dir| RailsErrorDashboard::Engine.root.join(dir).to_s })
+          [ roots.freeze, foreign.uniq.freeze ].freeze
+        end
+
+        # Each directory and its real path, ending in "/".
+        def directory_prefixes(dirs)
+          dirs.flat_map do |dir|
+            real = begin
+              File.realpath(dir)
+            rescue StandardError
+              dir
+            end
+            [ dir, real ]
+          end.uniq.map { |dir| dir.end_with?("/") ? dir : "#{dir}/" }
         end
 
         # Extract local variables from a binding (per-variable rescue)
@@ -180,7 +218,7 @@ module RailsErrorDashboard
           locals
         rescue => e
           RailsErrorDashboard::Logger.debug(
-            "[RailsErrorDashboard] extract_locals failed: #{e.message}"
+            "extract_locals failed: #{e.message}"
           )
           nil
         end
@@ -227,7 +265,7 @@ module RailsErrorDashboard
           result
         rescue => e
           RailsErrorDashboard::Logger.debug(
-            "[RailsErrorDashboard] capture_instance_vars failed: #{e.message}"
+            "capture_instance_vars failed: #{e.message}"
           )
           nil
         end

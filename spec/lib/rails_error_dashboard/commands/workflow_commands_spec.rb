@@ -130,13 +130,13 @@ RSpec.describe "Workflow Commands" do
         expect(comment.body).to include("Waiting for deploy")
       end
 
-      it "uses assigned_to as comment author when assigned" do
+      it "writes the comment as System, not the assignee, when no actor is given (hardening-1-0-rc2/REQ-72)" do
         error_log.update!(assigned_to: "gandalf")
 
         described_class.call(error_log.id, hours: 1, reason: "Testing")
 
         comment = error_log.comments.last
-        expect(comment.author_name).to eq("gandalf")
+        expect(comment.author_name).to eq("System")
       end
 
       it "uses 'System' as comment author when unassigned" do
@@ -232,13 +232,13 @@ RSpec.describe "Workflow Commands" do
           expect(result[:error].resolved).to be true
         end
 
-        it "uses assigned_to as comment author" do
+        it "writes the comment as System, not the assignee, when no actor is given (hardening-1-0-rc2/REQ-72)" do
           error_log.update!(assigned_to: "legolas")
 
           described_class.call(error_log.id, status: "in_progress", comment: "On it")
 
           comment = error_log.comments.last
-          expect(comment.author_name).to eq("legolas")
+          expect(comment.author_name).to eq("System")
         end
 
         it "uses 'System' as comment author when unassigned" do

@@ -24,8 +24,7 @@ layout never uses one. Check a file's presence with
 | `chartjs-adapter-date-fns.bundle.min.js` | `chartjs-adapter-date-fns@3.0.0` (`dist/`) | yes: the adapter #178 patches |
 | `chartkick.min.js` | `chartkick@5.0.1` (`dist/`) | yes: wraps Chart.js for the dashboard's charts |
 | `catppuccin-mocha.css` | `@catppuccin/highlightjs@1.0.0` (`css/`) | no |
-| `highlight.min.js` | `@highlightjs/cdn-assets@11.9.0` | no |
-| `highlightjs-line-numbers.min.js` | `highlightjs-line-numbers.js@2.8.0` (`dist/`) | no |
+| `highlight.min.js` | `@highlightjs/cdn-assets@11.9.0` | yes: `csp_compatibility_spec` checks the source viewer's highlighting and line numbers |
 | `bootstrap.bundle.min.js` | `bootstrap@5.3.0` (`dist/js/`) | yes: `wait_for_page_load` blocks on `window.bootstrap` for every system spec |
 | `stimulus.umd.js` | `@hotwired/stimulus@3.2.2` (`dist/`) | no |
 | `turbo.js` | `@hotwired/turbo-rails@8.0.23` (`app/assets/javascripts/`) | yes: `live_updates_spec`; its hash is also pinned in `application_helper.rb` |

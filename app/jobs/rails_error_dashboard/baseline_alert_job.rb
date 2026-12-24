@@ -26,7 +26,7 @@ module RailsErrorDashboard
         cooldown_minutes: config.baseline_alert_cooldown_minutes
       )
         Rails.logger.info(
-          "Baseline alert throttled for #{error_log.error_type} on #{error_log.platform}"
+          "[RailsErrorDashboard] Baseline alert throttled for #{error_log.error_type} on #{error_log.platform}"
         )
         return
       end
@@ -82,15 +82,15 @@ module RailsErrorDashboard
 
       post_json(config.slack_webhook_url, payload)
     rescue => e
-      Rails.logger.error("Failed to send baseline alert to Slack: #{e.message}")
+      Rails.logger.error("[RailsErrorDashboard] Failed to send baseline alert to Slack: #{e.message}")
     end
 
     def send_email_notification(error_log, _anomaly_data, _config, _locale)
       Rails.logger.info(
-        "Baseline alert email would be sent for #{error_log.error_type}"
+        "[RailsErrorDashboard] Baseline alert email would be sent for #{error_log.error_type}"
       )
     rescue => e
-      Rails.logger.error("Failed to send baseline alert email: #{e.message}")
+      Rails.logger.error("[RailsErrorDashboard] Failed to send baseline alert email: #{e.message}")
     end
 
     def send_discord_notification(error_log, anomaly_data, config, locale)
@@ -98,7 +98,7 @@ module RailsErrorDashboard
 
       post_json(config.discord_webhook_url, payload)
     rescue => e
-      Rails.logger.error("Failed to send baseline alert to Discord: #{e.message}")
+      Rails.logger.error("[RailsErrorDashboard] Failed to send baseline alert to Discord: #{e.message}")
     end
 
     def send_telegram_notification(error_log, anomaly_data, _config, locale)
@@ -106,7 +106,7 @@ module RailsErrorDashboard
 
       Services::TelegramDelivery.post(payload)
     rescue => e
-      Rails.logger.error("Failed to send baseline alert to Telegram: #{Services::TelegramDelivery.redact(e.message)}")
+      Rails.logger.error("[RailsErrorDashboard] Failed to send baseline alert to Telegram: #{Services::TelegramDelivery.redact(e.message)}")
     end
 
     def send_webhook_notification(error_log, anomaly_data, config, locale)
@@ -118,10 +118,10 @@ module RailsErrorDashboard
       config.webhook_urls.each do |url|
         Services::WebhookDelivery.post(url, payload)
       rescue => e
-        Rails.logger.error("Failed to send baseline alert to webhook: #{e.message}")
+        Rails.logger.error("[RailsErrorDashboard] Failed to send baseline alert to webhook: #{e.message}")
       end
     rescue => e
-      Rails.logger.error("Failed to send baseline alert to webhook: #{e.message}")
+      Rails.logger.error("[RailsErrorDashboard] Failed to send baseline alert to webhook: #{e.message}")
     end
 
     def post_json(url, payload)
@@ -142,10 +142,10 @@ module RailsErrorDashboard
 
     def send_pagerduty_notification(error_log, _anomaly_data, _config, _locale)
       Rails.logger.info(
-        "Baseline alert PagerDuty notification for #{error_log.error_type}"
+        "[RailsErrorDashboard] Baseline alert PagerDuty notification for #{error_log.error_type}"
       )
     rescue => e
-      Rails.logger.error("Failed to send baseline alert to PagerDuty: #{e.message}")
+      Rails.logger.error("[RailsErrorDashboard] Failed to send baseline alert to PagerDuty: #{e.message}")
     end
   end
 end
