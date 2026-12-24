@@ -14,12 +14,14 @@
 # number of times from one call site, which still raises in a host that runs
 # Prosopite in raise mode; Prosopite sees that.
 module QueryGrowth
-  # What one measured block ran.
+  # What one measured block ran. `catalog_count` is how many of the statements
+  # asked the database about its own tables, which Prosopite never records.
   class Measurement
-    attr_reader :statements, :n_plus_ones
+    attr_reader :statements, :catalog_count, :n_plus_ones
 
-    def initialize(statements, n_plus_ones)
+    def initialize(statements, catalog_count, n_plus_ones)
       @statements = statements
+      @catalog_count = catalog_count
       @n_plus_ones = n_plus_ones
     end
 
@@ -48,11 +50,15 @@ module QueryGrowth
     require "prosopite"
 
     statements = []
+    catalog_count = 0
     recorder = lambda do |_name, _start, _finish, _id, payload|
       next if payload[:cached] || payload[:name] == "TRANSACTION"
 
       sql = payload[:sql].to_s
-      statements << sql unless sql.match?(TRANSACTION_CONTROL)
+      next if sql.match?(TRANSACTION_CONTROL)
+
+      statements << sql
+      catalog_count += 1 if payload[:name] == "SCHEMA"
     end
 
     n_plus_ones = with_whole_call_stacks do
@@ -61,7 +67,7 @@ module QueryGrowth
       end
     end
 
-    Measurement.new(statements, n_plus_ones)
+    Measurement.new(statements, catalog_count, n_plus_ones)
   end
 
   # A statement with its values taken out, so the same query with other ids,
