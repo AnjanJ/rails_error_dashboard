@@ -48,6 +48,7 @@ module QueryGrowth
   # leaves them out.
   def measure
     require "prosopite"
+    prime_schema_cache
 
     statements = []
     catalog_count = 0
@@ -68,6 +69,23 @@ module QueryGrowth
     end
 
     Measurement.new(statements, catalog_count, n_plus_ones)
+  end
+
+  # ActiveRecord asks the database for a table's existence, columns and
+  # primary key once per process and keeps the answers. Left alone, the first
+  # measurement to touch a table includes those queries and a later one
+  # doesn't, so two measurements of the same code differ by which examples
+  # happened to run earlier: a spec that passes in the suite and fails alone.
+  # Asked for here, before recording starts, every measurement begins equal.
+  def prime_schema_cache
+    Dir[File.join(GEM_ROOT, "app/models/rails_error_dashboard/*.rb")].each do |file|
+      model = RailsErrorDashboard.const_get(File.basename(file, ".rb").camelize)
+      next unless model < ActiveRecord::Base && !model.abstract_class?
+      next unless model.table_exists?
+
+      model.columns_hash
+      model.primary_key
+    end
   end
 
   # A statement with its values taken out, so the same query with other ids,
