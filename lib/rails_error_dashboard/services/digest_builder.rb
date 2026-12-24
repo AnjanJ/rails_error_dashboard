@@ -88,7 +88,7 @@ module RailsErrorDashboard
         # fired. `occurrence_count <= 1` counted "seen once", so a brand-new
         # error that fired twice was missing from the headline and the subject.
         new_errors = scope.count
-        total_occurrences = Queries::EventVolume.in_window(app_scope, @start_date)
+        total_occurrences = current_event_count
         resolved = scope.where(resolved: true).count
         unresolved = scope.where(resolved: false).count
         # Severity is computed from error_type via SeverityClassifier (not a DB column).
@@ -111,28 +111,34 @@ module RailsErrorDashboard
         { new_errors: 0, total_occurrences: 0, resolved: 0, unresolved: 0, critical_high: 0, resolution_rate: 0 }
       end
 
+      # Events in the period. The headline and the comparison both show it, so
+      # it is counted once.
+      def current_event_count
+        @current_event_count ||= Queries::EventVolume.in_window(app_scope, @start_date)
+      end
+
       # Unresolved error types ranked by their events in the period. This used
       # to count GROUPS per type (a type with five groups scored 5 however
       # often each fired), and only groups born in the period.
       def top_errors
         unresolved = app_scope.where(resolved: false)
 
-        Queries::EventVolume.by_group_attribute(unresolved, :error_type, @start_date)
+        top = Queries::EventVolume.by_group_attribute(unresolved, :error_type, @start_date)
           .select { |_, count| count.positive? }
           .sort_by { |error_type, count| [ -count, error_type.to_s ] }
           .first(5)
-          .map do |error_type, count|
-            # Most recently seen first; COALESCE because PostgreSQL sorts NULLs
-            # first in descending order.
-            sample = unresolved.where(error_type: error_type)
-                               .order(Arel.sql("COALESCE(last_seen_at, occurred_at) DESC"), id: :desc).first
-            {
-              error_type: error_type,
-              message: sample&.message.to_s.truncate(100),
-              count: count,
-              id: sample&.id
-            }
-          end
+        # Each type's most recently seen unresolved group, in one query for the five.
+        samples = Queries::LatestGroupByType.call(unresolved, top.map(&:first))
+
+        top.map do |error_type, count|
+          sample = samples[error_type]
+          {
+            error_type: error_type,
+            message: sample&.message.to_s.truncate(100),
+            count: count,
+            id: sample&.id
+          }
+        end
       rescue => e
         Rails.logger.error("[RailsErrorDashboard] DigestBuilder.top_errors failed: #{e.class}: #{e.message}")
         []
@@ -171,7 +177,7 @@ module RailsErrorDashboard
         # Events in each period, counted where they happened. Counting groups
         # born in each period measured how many NEW errors appeared, not
         # whether the application is erroring more or less.
-        current_count = Queries::EventVolume.in_window(app_scope, @start_date)
+        current_count = current_event_count
         previous_count = Queries::EventVolume.in_window(app_scope, previous_start, previous_end)
 
         delta = current_count - previous_count

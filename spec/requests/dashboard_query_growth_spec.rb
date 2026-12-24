@@ -47,7 +47,8 @@ RSpec.describe "Dashboard query growth", type: :request do
     "Correlation" => { path: "/errors/correlation" },
     "Overview" => { path: "/overview" },
     "Overview, as the root" => { path: "/" },
-    "Analytics" => { path: "/errors/analytics" }
+    "Analytics" => { path: "/errors/analytics" },
+    "User Impact" => { path: "/errors/user_impact" }
   }
 
   before do
