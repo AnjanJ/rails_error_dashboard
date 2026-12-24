@@ -1495,6 +1495,79 @@ by hand, and its first proof would also be a real release; the cause it removes 
 attestation" again, or if `rake release` can't find the bundle in `vendor/bundle`.
 **Fired-if.** manual
 
+## Decision: Query loops become grouped queries, and specs that scan every page keep them out   (→ REQ-95 to REQ-103)
+
+**Proposed 2026-12-24, for the maintainer to confirm before any code.**
+
+**Context.** Discussion #402: a user running rc.2 got `Prosopite::NPlusOneQueriesError` on the Analytics
+and Correlation pages, had seen Bullet alerts on RED pages before, ran Prosopite over RED's suite and
+posted an agent's report. Checked on 2026-12-24 at `5b596790`, in a scratch worktree, nothing committed
+(probes and results: `tasks/scratch/query-loops/`):
+
+- The report's totals hold. Whole-suite scan, report only: 978 notifications in 227 examples (reported:
+  980 in 227), suite green at 7,682 examples.
+- Per page, one request each, at 2 and then 5 of every dimension: five pages grow (REQ-95's figures), and
+  the grouped call sites are the ones the report lists: `PlatformComparison` (five methods, each a loop
+  over platforms around `EventVolume`), `ErrorCorrelation#errors_by_version` and `#errors_by_git_sha` (4
+  queries per version or SHA), `#platform_specific_errors`, `AnalyticsStats#pattern_insights` (3 per type),
+  `RecurringIssues#cyclical_patterns`, `UserImpactSummary#build_entries`.
+- The audit found what the report did not:
+  - `ErrorCorrelation#multi_error_users` and `AnalyticsStats#top_affected_users` look up one host user per
+    row (`find_user_email`), the first with no limit, when `config.user_model` is set;
+  - `ErrorsList` doesn't preload `application`, read per row by `_error_row`;
+  - `problematic_releases` runs `errors_by_version` a second time, `resolution_time_by_platform` runs two
+    or three times a page, and a new `EventVolume` asks the catalog whether `event_counts` exists every
+    time (`EventCount.table_exists?` goes to the connection, on purpose, so a transient failure raises);
+  - `_discussion` counts the comments once per comment, and the error page preloads two associations
+    nothing reads;
+  - in the background: `RetentionCleanupJob`'s per-bucket `accumulate`, `FlushSwallowedExceptions`, the
+    per-thread application lookup in the trackers' `flush_all_threads!`, three rake tasks.
+- Why they exist: `EventVolume` answers one grouping at a time, so a caller that needs two (platform and
+  error type, platform and day) filters by the first in a loop; the flush commands were written as "find
+  the row, then write it"; and nothing in the suite fails when a query moves inside a loop. The capture
+  path has such a guard (`spec/integration/capture_query_budget_spec.rb`); pages and jobs have none.
+
+**Alternatives for the fix.**
+1. Cache the pages' results for longer. Hides the cost, and a host's detector still raises on a cold cache.
+2. Tell hosts to allow-list RED's call stacks. Leaves the loops.
+3. Set-based queries: `EventVolume` gains grouping by more than one column of the group row and by day
+   with a column; the query objects ask once and fold in Ruby; lookups by id are batched; the flushes
+   UPDATE first and INSERT on a miss, as `EventCount.accumulate` does.
+
+**Alternatives for keeping them out.**
+1. Prosopite on every example, raising (the report's proposal). 227 examples fail or need
+   `prosopite: false`; most repeat an operation on purpose (several `LogError.call`, several `get`, paging).
+   The signal is real in about 60 call sites and noise in the rest.
+2. Count statements at two data sizes and require equal counts. Tests the property itself, on any
+   adapter, and sees writes and catalog queries, which Prosopite doesn't (it records SELECTs only). It
+   misses a statement repeated a fixed number of times from one call site, which still raises in a host.
+3. Both, in three spec files, scanning one operation at a time: every GET route (one request), every job
+   and flush (one run), one capture. Prosopite's own assertion (`Prosopite.n_plus_one_queries`) scans only
+   the block, so nothing else in the suite changes.
+4. Bullet as well. It reports what Prosopite can't see (an association loaded lazily whose repeats the
+   query cache absorbs, a preload nobody reads), but it patches ActiveRecord by version, so every new Rails
+   row in CI would wait for a Bullet release.
+
+**Decision.** Fix 3. Guard 3, with `prosopite` in the Gemfile's development and test group only (the
+publish job installs without it). Bullet is not a dependency: the page spec lists two applications, which
+turns its one N+1 into a growth failure, the unread preload is pinned by a statement count on that table,
+and Bullet is run by hand from `tasks/scratch/query-loops/` before the pull request opens.
+
+What stays one statement per entry, with its reason beside it: the atomic UPDATE per storm entry and per
+flushed key; the locked re-read of a resolved group in the storm flush; the savepoint around each INSERT
+that may lose a race; `FindOrIncrementError` per crash file; one transaction per row in batch resolve, mute
+and unmute, for the per-row result; `in_batches` paging; one job per webhook URL. On the capture path the
+cached-id check and the three locked lookups stay (REQ-99).
+
+Results don't change: each rewritten method keeps its return shape, and its existing examples pass
+unedited. Where a grouped query changes a figure by rounding (`resolution_time_by_platform` rounds each
+row before averaging today), the task says so and the maintainer decides before the code.
+
+**Falsifiability.** We would go back to guard 2 alone if Prosopite's assertion disagrees between SQLite,
+PostgreSQL and MySQL on the same page (its fingerprint differs by adapter), or fails on a CI row for a
+reason that isn't a query loop.
+**Fired-if.** manual
+
 ## Data / interface changes
 - **Config, new and frozen at 1.0:**
   - `occurrence_retention_days` (nil) → REQ-23, REQ-24
