@@ -15,6 +15,21 @@ module RailsErrorDashboard
         new(days, application_id: application_id).call
       end
 
+      # The seconds from a group's first sighting to its resolution, in the
+      # connected adapter's SQL. PlatformComparison averages the same
+      # expression per platform, so the two pages cannot disagree on what a
+      # resolution time is.
+      def self.duration_sql
+        adapter = ErrorLog.connection.adapter_name.downcase
+        if adapter.include?("postgresql")
+          "EXTRACT(EPOCH FROM (resolved_at - occurred_at))"
+        elsif adapter.include?("mysql") || adapter.include?("trilogy")
+          "TIMESTAMPDIFF(SECOND, occurred_at, resolved_at)"
+        else
+          "((julianday(resolved_at) - julianday(occurred_at)) * 86400)"
+        end
+      end
+
       def initialize(days = 30, application_id: nil)
         @days = days
         @application_id = application_id
@@ -111,16 +126,7 @@ module RailsErrorDashboard
 
       # Seconds from occurrence to resolution, as DashboardStats computes them.
       def duration_sql
-        @duration_sql ||= begin
-          adapter = ErrorLog.connection.adapter_name.downcase
-          if adapter.include?("postgresql")
-            "EXTRACT(EPOCH FROM (resolved_at - occurred_at))"
-          elsif adapter.include?("mysql") || adapter.include?("trilogy")
-            "TIMESTAMPDIFF(SECOND, occurred_at, resolved_at)"
-          else
-            "((julianday(resolved_at) - julianday(occurred_at)) * 86400)"
-          end
-        end
+        @duration_sql ||= self.class.duration_sql
       end
 
       def hours(seconds)

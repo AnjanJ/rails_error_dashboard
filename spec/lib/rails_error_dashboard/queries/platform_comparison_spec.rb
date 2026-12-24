@@ -508,4 +508,136 @@ RSpec.describe RailsErrorDashboard::Queries::PlatformComparison do
       expect(comparison_14.error_rate_by_platform["ios"]).to eq(2)
     end
   end
+
+  # hardening-1-0-rc2/REQ-95. Every per-platform figure used to be asked for
+  # one platform at a time. Asked for all platforms at once, each must still
+  # be what EventVolume gives for that platform's own scope.
+  describe "asked for every platform at once" do
+    let(:seed) { DashboardSeed.new }
+    let(:start) { 7.days.ago }
+    let(:scope) { RailsErrorDashboard::ErrorLog.platform_listed }
+    let(:volume) { RailsErrorDashboard::Queries::EventVolume }
+    let(:platforms) { DashboardSeed::PLATFORMS.first(3) }
+
+    around { |example| freeze_time { example.run } }
+
+    def read_everything(comparison)
+      %i[error_rate_by_platform severity_distribution_by_platform resolution_time_by_platform top_errors_by_platform
+         platform_stability_scores cross_platform_errors daily_trend_by_platform platform_health_summary]
+        .to_h { |figure| [ figure, comparison.public_send(figure) ] }
+    end
+
+    it "runs the same statements for 2 platforms and for 5, and gives Prosopite nothing to report" do
+      seed.grow_to(2)
+      small = QueryGrowth.measure { read_everything(described_class.new(days: 7)) }
+      seed.grow_to(5)
+      large = QueryGrowth.measure { read_everything(described_class.new(days: 7)) }
+
+      expect(QueryGrowth.difference(small, large)).to eq([])
+      expect(QueryGrowth.n_plus_one_report(large)).to eq([])
+      expect(large.count).to be_positive
+    end
+
+    # The page reads the resolution times three times: for their own table,
+    # for the stability scores and for the health cards' scores.
+    it "reads the resolution times and the stability scores again without a query" do
+      seed.grow_to(3)
+      comparison = described_class.new(days: 7)
+      first = [ comparison.resolution_time_by_platform, comparison.platform_stability_scores ]
+
+      again = QueryGrowth.measure do
+        expect([ comparison.resolution_time_by_platform, comparison.platform_stability_scores ]).to eq(first)
+      end
+
+      expect(first.last).not_to be_empty
+      expect(again.count).to eq(0)
+    end
+
+    it "gives each platform the severity split of its own events" do
+      seed.grow_to(3)
+      expected = platforms.index_with do |platform|
+        volume.by_group_attribute(scope.where(platform: platform), :error_type, start)
+              .each_with_object(Hash.new(0)) do |(error_type, events), severities|
+          severities[RailsErrorDashboard::Services::SeverityClassifier.classify(error_type)] += events
+        end
+      end
+
+      expect(described_class.new(days: 7).severity_distribution_by_platform).to eq(expected)
+    end
+
+    it "gives each platform its own ten groups with the most events, most first" do
+      seed.grow_to(3)
+      expected = platforms.index_with do |platform|
+        volume.by_group_attribute(scope.where(platform: platform), :id, start)
+              .select { |_id, events| events.positive? }.sort_by { |id, events| [ -events, id ] }.first(10)
+      end
+
+      top = described_class.new(days: 7).top_errors_by_platform
+
+      expect(top.transform_values { |errors| errors.map { |error| error.values_at(:id, :occurrence_count) } }).to eq(expected)
+      expect(top.fetch("Web").first.keys).to eq(%i[id error_type message severity occurrence_count occurred_at])
+    end
+
+    it "gives each platform its own events per day, with a zero for a day without any" do
+      seed.grow_to(3)
+      days = (start.to_date..Date.current)
+      expected = platforms.index_with do |platform|
+        events = volume.by_day(scope.where(platform: platform), start)
+        days.to_h { |day| [ day, events[day] || 0 ] }
+      end
+
+      trend = described_class.new(days: 7).daily_trend_by_platform
+
+      expect(trend).to eq(expected)
+      expect(trend.fetch("Web").values.sum).to be_positive
+    end
+
+    it "gives each platform's health card its own totals, group counts and velocity" do
+      seed.grow_to(3)
+      # The seed's events are all recent. These put events in the first half
+      # of the window too, a different number on each platform, so a velocity
+      # measured against the wrong half shows.
+      platforms.each_with_index do |platform, index|
+        group = scope.find_by!(platform: platform, error_type: "SeedError0")
+        (index + 2).times { |nth| create(:error_occurrence, error_log: group, occurred_at: 5.days.ago + nth.minutes) }
+      end
+      midpoint = start + 3.5.days
+      summary = described_class.new(days: 7).platform_health_summary
+
+      expect(summary.keys).to match_array(platforms)
+      platforms.each do |platform|
+        platform_scope = scope.where(platform: platform)
+        groups = platform_scope.where("occurred_at >= ?", start)
+        first_half = volume.in_window(platform_scope, start, midpoint)
+        second_half = volume.in_window(platform_scope, midpoint)
+        velocity = first_half.positive? ? (((second_half - first_half).to_f / first_half) * 100).round(1) : 0.0
+
+        expect(summary.fetch(platform)).to include(
+          total_errors: volume.in_window(platform_scope, start),
+          unresolved_errors: groups.where(resolved_at: nil).count,
+          resolution_measured: groups.where.not(resolved_at: nil).exists?,
+          error_velocity: velocity
+        )
+      end
+      expect(summary.values.map { |card| card[:error_velocity] }.uniq.size).to eq(3)
+    end
+
+    # The average is rounded, not each group's time before it is averaged.
+    it "gives each platform the average of its groups' resolution times, in hours to two places" do
+      seed.grow_to(3)
+      # First seen before the window: a GROUP figure leaves it out.
+      create(:error_log, :resolved, platform: "Web", occurred_at: 10.days.ago, resolved_at: 1.hour.ago)
+      expected = platforms.index_with do |platform|
+        hours = scope.where(platform: platform).where.not(resolved_at: nil).where("occurred_at >= ?", start)
+                     .pluck(:occurred_at, :resolved_at).map { |occurred, resolved| (resolved - occurred) / 3600.0 }
+        (hours.sum / hours.size).round(2)
+      end
+
+      times = described_class.new(days: 7).resolution_time_by_platform
+
+      expect(times.keys).to match_array(platforms)
+      platforms.each { |platform| expect(times.fetch(platform)).to be_within(0.005).of(expected.fetch(platform)) }
+      expect(times.values.uniq.size).to eq(3)
+    end
+  end
 end

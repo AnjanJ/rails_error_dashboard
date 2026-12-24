@@ -42,7 +42,8 @@ RSpec.describe "Dashboard query growth", type: :request do
     "Boot Errors" => { path: "/errors/boot_errors" },
     "Action Cable Health" => { path: "/errors/actioncable_health_summary" },
     "Active Storage Health" => { path: "/errors/activestorage_health_summary" },
-    "LLM Health" => { path: "/errors/llm_health_summary" }
+    "LLM Health" => { path: "/errors/llm_health_summary" },
+    "Platform Comparison" => { path: "/errors/platform_comparison" }
   }
 
   before do

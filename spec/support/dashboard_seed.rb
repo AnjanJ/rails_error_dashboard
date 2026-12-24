@@ -7,7 +7,8 @@
 #     N app versions, N git SHAs and N user ids, spread over N applications
 #   - on every group: breadcrumbs of each kind a summary page reads, a
 #     system-health snapshot, and the three baselines
-#   - N resolved groups, N boot errors
+#   - 2N resolved groups, with resolution times that differ by platform, and
+#     N boot errors
 #   - N comments and 2N cascade patterns on the first group
 #   - N rows in each side table: swallowed exceptions, missing translations,
 #     Rack::Attack events, storm events, diagnostic dumps
@@ -97,9 +98,14 @@ class DashboardSeed
     application = @applications[index]
     partner = @groups.fetch(index.zero? ? [ 0, 1 ] : [ index, index ])
 
-    create(:error_log, :resolved, application: application, error_type: "SeedResolved#{index}",
-                                  platform: PLATFORMS[index], occurred_at: 3.days.ago, resolved_at: 2.days.ago,
-                                  app_version: "1.#{index}.0", git_sha: sha(index), user_id: index + 1)
+    # Two resolved groups a platform, with resolution times that are not round
+    # numbers of hours and differ by platform.
+    [ 3.days + (index * 17).minutes, 31.hours + (index * 7).minutes + 40.seconds ].each_with_index do |ago, nth|
+      create(:error_log, :resolved, application: application, error_type: "SeedResolved#{index}",
+                                    message: "seed resolved #{index}/#{nth}", platform: PLATFORMS[index],
+                                    occurred_at: @now - ago, resolved_at: @now - 2.hours - (nth * 11).minutes,
+                                    app_version: "1.#{index}.0", git_sha: sha(index), user_id: index + 1)
+    end
     create(:error_log, application: application, platform: "boot_crash", error_type: "SeedBootError#{index}",
                        message: "expected file app/models/w#{index}.rb to define constant W#{index}",
                        occurrence_count: 2, first_seen_at: 1.day.ago, last_seen_at: 1.hour.ago, occurred_at: 1.hour.ago,
