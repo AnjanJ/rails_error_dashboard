@@ -100,6 +100,44 @@ RSpec.describe "Batch query growth" do
     end
   end
 
+  describe "cascade detection" do
+    let(:detector) { RailsErrorDashboard::Services::CascadeDetector }
+    let(:patterns) { RailsErrorDashboard::CascadePattern }
+
+    around { |example| travel_to(Time.utc(2026, 11, 5, 17, 30, 0)) { example.run } }
+
+    # `count` more (parent, child) pairs. Each child follows its parent by five
+    # seconds, three times, in a slot two minutes from any other pair's: every
+    # pair is seen three times and no error follows another pair's.
+    def cascading_pairs(count, first_slot)
+      Array.new(count) do |index|
+        parent = create(:error_log, error_type: "Parent#{first_slot + index}")
+        child = create(:error_log, error_type: "Child#{first_slot + index}")
+        3.times do |round|
+          at = 5.hours.ago + ((round * 40) + first_slot + index) * 2.minutes
+          occurrences.create!(error_log: parent, occurred_at: at)
+          occurrences.create!(error_log: child, occurred_at: at + 5.seconds)
+        end
+        [ parent.id, child.id ]
+      end
+    end
+
+    it "asks the same of the database for 3 pairs and for 12, and writes each pair once" do
+      first = cascading_pairs(3, 0)
+      small = QueryGrowth.measure { expect(detector.call(lookback_hours: 24)).to eq(detected: 3, updated: 0) }
+      second = cascading_pairs(9, 3)
+      # The first three are seen again by this run, so it works through twelve.
+      large = QueryGrowth.measure { expect(detector.call(lookback_hours: 24)).to eq(detected: 9, updated: 3) }
+
+      expect(QueryGrowth.lookup_difference(small, large)).to eq([])
+      expect(QueryGrowth.n_plus_one_report(large)).to eq([])
+      expect(small.count - small.lookups.size).to eq(3)
+      expect(large.count - large.lookups.size).to eq(12)
+      expect(patterns.where(parent_error_id: first.map(&:first)).pluck(:frequency)).to eq([ 4, 4, 4 ])
+      expect(patterns.where(parent_error_id: second.map(&:first)).pluck(:frequency, :cascade_probability)).to eq([ [ 3, 1.0 ] ] * 9)
+    end
+  end
+
   describe "the storm flush" do
     let(:flush) { RailsErrorDashboard::Commands::FlushStormCounts }
 

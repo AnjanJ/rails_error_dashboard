@@ -6,13 +6,16 @@ module RailsErrorDashboard
     # This is a write operation that increments frequency, recalculates average delay,
     # and updates last_detected_at timestamp.
     class IncrementCascadeDetection
-      def self.call(pattern, delay_seconds)
-        new(pattern, delay_seconds).call
+      # @param save [Boolean] false when the caller saves the pattern itself,
+      #   with other changes, in one statement
+      def self.call(pattern, delay_seconds, save: true)
+        new(pattern, delay_seconds, save: save).call
       end
 
-      def initialize(pattern, delay_seconds)
+      def initialize(pattern, delay_seconds, save: true)
         @pattern = pattern
         @delay_seconds = delay_seconds
+        @save = save
       end
 
       def call
@@ -26,7 +29,7 @@ module RailsErrorDashboard
         end
 
         @pattern.last_detected_at = Time.current
-        @pattern.save
+        @pattern.save if @save
 
         @pattern
       end
