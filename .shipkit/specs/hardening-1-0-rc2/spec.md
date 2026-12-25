@@ -535,10 +535,11 @@ specs that scan every page keep them out".
   adds in the database for this reason. It shares a fix with REQ-98: the UPDATE that adds is also the read.
 - **REQ-102.** RED's models shall run the same statements whatever `load_defaults` the host uses.
 
-  Added under the No Known Gaps rule, from reading Rails' source, **not yet measured**: with
-  `belongs_to_required_validates_foreign_key` left true (a host on `load_defaults` below 7.1), every save of
-  an `ErrorLog` loads its application again, so a recurring capture and each row of a batch action run one
-  more SELECT. T80 measures it first and drops this requirement, with a note, if Rails proves it wrong.
+  Added under the No Known Gaps rule, from reading Rails' source. Measured 2026-12-26 (T80), in a process
+  booted with `belongs_to_required_validates_foreign_key` true (a host on `load_defaults` below 7.1) and
+  one booted with current defaults: a recurring capture read the application twice against once, each row
+  of a batch action once against never, a storm flush once for each group it reopened. The requirement
+  stands.
 - **REQ-103.** The guides shall say what a host that runs Prosopite or Bullet can expect on RED's pages and
   jobs, and name every statement RED repeats on purpose.
 

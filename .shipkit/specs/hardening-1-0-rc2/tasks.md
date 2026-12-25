@@ -1126,7 +1126,7 @@ Rules for these tasks, on top of the ones above:
     Read and left: `ScrubInvalidEncoding` (each row gets its own values) and `BackfillResolvedAt` (already
     a batch at a time).
 
-- [ ] **T79** A capture validates against the rows it holds → REQ-99
+- [x] **T79** A capture validates against the rows it holds → REQ-99
   - Files: lib/rails_error_dashboard/commands/find_or_increment_error.rb,
     lib/rails_error_dashboard/commands/log_error.rb,
     lib/rails_error_dashboard/commands/record_occurrence_context.rb,
@@ -1139,7 +1139,14 @@ Rules for these tasks, on top of the ones above:
     A file overlap only (`find_or_increment_error.rb`).
   - Done when: the spec, `rspec spec/commands` and `bin/pre-release-test all` → 0 failures; a capture-path
     task, so `bin/benchmark`'s capture median is recorded against rc.2's
-- [ ] **T80** The models run the same statements under an older `load_defaults` → REQ-102
+    Done 2026-12-26 (`901cab4b`): a new error 4 SELECTs (5 with a user id), a recurrence 3, and a context
+    one read where it took three. The application travels to the grouping command as `_application`, and
+    the crash import passes its own. Both rows are still inserted with `create!` (block form): the first
+    version used `new` and `save!`, and ten existing examples that stub `create!` failed.
+    `bin/benchmark`, medians before (`ae6ace8b`, the capture path as in rc.2) and after: sync capture
+    1.19 ms and 0.93 ms, async 108 µs and 98 µs; the storm check, untouched, read 3.39 and 3.11 µs in the
+    same two runs, so about a tenth of the difference is the machine.
+- [x] **T80** The models run the same statements under an older `load_defaults` → REQ-102
   - Files: app/models/rails_error_dashboard/, spec/integration/host_load_defaults_spec.rb
   - Test: measured first, in a subprocess that boots the dummy app with
     `belongs_to_required_validates_foreign_key` true: the SELECTs of a recurring capture and of a batch
@@ -1147,7 +1154,13 @@ Rules for these tasks, on top of the ones above:
     with that note and this task closes with no code.
   - After: T79
   - Done when: the spec → 0 failures on the Rails 7.2, 8.0 and 8.1 rows, or the requirement is dropped
-- [ ] **T81** The guides say what Prosopite and Bullet see → REQ-103
+    Done 2026-12-26 (`f6bf1b1b`). Measured first, and REQ-102 stands: under the old setting a recurring
+    capture read the application twice against once, a batch action once a row against never, a storm
+    flush once for each group it reopened. `ErrorLogsRecord.belongs_to` now validates a required parent
+    as current defaults do, for every host. Whether an association is required is still Rails' rule
+    (`belongs_to_required_by_default` is not overridden).
+    Run here on Rails 8.1 only, on SQLite, PostgreSQL and MySQL: the 7.2 and 8.0 rows are CI's to run.
+- [x] **T81** The guides say what Prosopite and Bullet see → REQ-103
   - Files: docs/guides/DATABASE_OPTIMIZATION.md and its Jekyll copy, docs/TROUBLESHOOTING.md,
     spec/docs/query_loops_docs_spec.rb
   - Test: spec/docs/query_loops_docs_spec.rb: the guide names each statement RED repeats on purpose, and
@@ -1155,6 +1168,12 @@ Rules for these tasks, on top of the ones above:
     the installed gem has.
   - After: T71, T78, T79
   - Done when: the spec and `rspec spec/docs` → 0 failures
+    Done 2026-12-26 (`c4d51e44`). The spec also runs what the guide says: one capture gives Prosopite
+    nothing, two from one line give it statements from four of the five allowed files, and the allow list
+    silences them. The guide tells a host not to allow `rails_error_dashboard` as a whole: RED's
+    middleware is a frame of every request, so that entry would silence Prosopite for the host's own app.
+    Bullet was checked by hand on captures, jobs, flushes and batch actions as well as pages: nothing at
+    `f6bf1b1b`, and the same probe on main reports the batch actions.
 
 ## After the gate
 Release steps, not tasks: each needs the maintainer's yes.
