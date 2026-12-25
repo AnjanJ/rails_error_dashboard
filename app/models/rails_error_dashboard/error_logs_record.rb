@@ -35,6 +35,38 @@ module RailsErrorDashboard
     # after the user's configuration is loaded
     # See lib/rails_error_dashboard/engine.rb
 
+    # A required `belongs_to` is validated as Rails validates it under
+    # `load_defaults 7.1` and later, whatever the host's own defaults are:
+    # only when the foreign key is missing or has changed
+    # (hardening-1-0-rc2/REQ-102).
+    #
+    # Rails picks one of two validations when the association is defined,
+    # from the host's `active_record.belongs_to_required_validates_foreign_key`.
+    # A host on `load_defaults` below 7.1 has it on, and there every save
+    # validates the parent's presence by loading it: one more SELECT for each
+    # recurring capture, each row of a batch action, each group a storm flush
+    # reopens. So Rails is told the association is optional, and the
+    # validation it adds under current defaults is added here, for every host.
+    # Whether an association is required at all is still Rails' rule:
+    # `optional:`, `required:`, then `belongs_to_required_by_default`.
+    def self.belongs_to(name, scope = nil, **options)
+      required =
+        if options.key?(:required) then options.delete(:required)
+        elsif options.key?(:optional) then !options[:optional]
+        else belongs_to_required_by_default
+        end
+      reflection = super(name, scope, **options, optional: true)
+      return reflection unless required
+
+      association = reflect_on_association(name)
+      validates_presence_of name, message: :required, if: lambda { |record|
+        key_changed = record.read_attribute(association.foreign_key).nil? || record.attribute_changed?(association.foreign_key)
+        key_changed || (association.polymorphic? &&
+          (record.read_attribute(association.foreign_type).nil? || record.attribute_changed?(association.foreign_type)))
+      }
+      reflection
+    end
+
     # Read-side half of the invalid-bytes defence. Capture scrubs what it
     # writes, but SQLite and MySQL will happily hold a row written before that
     # (or by anything else), and one such string takes down every page that
