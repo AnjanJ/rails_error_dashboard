@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.1-rc.2](https://github.com/AnjanJ/rails_error_dashboard/compare/rails_error_dashboard/v1.0.0-rc.2...rails_error_dashboard/v1.0.1-rc.2) (2026-12-25)
+
+
+### 🐛 Bug Fixes
+
+* jobs, flushes and batch actions read the same whatever the number of entries, and two flushes at once no longer lose a count ([#406](https://github.com/AnjanJ/rails_error_dashboard/issues/406)) ([d167e1e](https://github.com/AnjanJ/rails_error_dashboard/commit/d167e1eae29bb5d082d73381282e3c1d8d42f079))
+* the smoke test checks the CDN tags the layout loads, and runs every check ([#399](https://github.com/AnjanJ/rails_error_dashboard/issues/399)) ([1111de1](https://github.com/AnjanJ/rails_error_dashboard/commit/1111de1dd035f4b0fe7af49249ebce3294a1dbe8))
+
+
+### ⚡ Performance
+
+* dashboard pages run the same queries whatever the data size, and a spec keeps it so ([#405](https://github.com/AnjanJ/rails_error_dashboard/issues/405)) ([7449ee8](https://github.com/AnjanJ/rails_error_dashboard/commit/7449ee8f548aa2f7e99da758033bec84da829f49))
+
 ## [1.0.0-rc.2](https://github.com/AnjanJ/rails_error_dashboard/compare/rails_error_dashboard/v1.0.0-rc.1...rails_error_dashboard/v1.0.0-rc.2) (2026-12-08)
 
 
