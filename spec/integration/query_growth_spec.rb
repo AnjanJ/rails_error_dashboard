@@ -56,7 +56,10 @@ RSpec.describe QueryGrowth do
     expect(short).to eq(long)
     # ActiveRecord writes a list of one value as an equality.
     expect(described_class.shape(%(SELECT "t".* FROM "t" WHERE "t"."id" = 1 AND "t"."name" = 'a' LIMIT 5))).to eq(short)
-    expect(described_class.shape(%(SELECT 1 FROM "t" WHERE "t"."id" NOT IN (1, 2)))).to include("NOT IN (?)")
+    expect(described_class.shape(%(SELECT 1 FROM "t" WHERE "t"."id" NOT IN (1, 2))))
+      .to eq(described_class.shape(%(SELECT 1 FROM "t" WHERE "t"."id" != 1)))
+    expect(described_class.shape(%(SELECT 1 FROM "t" WHERE "t"."id" NOT IN (1, 2))))
+      .not_to eq(described_class.shape(%(SELECT 1 FROM "t" WHERE "t"."id" IN (1, 2))))
     expect(described_class.shape("SELECT x FROM t WHERE id = $1")).to eq(described_class.shape("SELECT x FROM t WHERE id = 42"))
   end
 end

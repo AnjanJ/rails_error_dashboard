@@ -2,7 +2,10 @@
 <%# nil when the stored value is not plain http(s); the button is then omitted
     (the issue card explains why). See safe_external_url. %>
 <% discussion_issue_url = has_linked_issue ? safe_external_url(error.external_issue_url) : nil %>
-<% has_audit_comments = error.respond_to?(:comments) && error.comments.any? %>
+<%# The comments the page already loaded, newest first. `error.comments.recent_first`
+    asked the database again, and `error.comments.count` once more for every row. %>
+<% audit_comments = error.respond_to?(:comments) ? error.comments.sort_by { |comment| [ comment.created_at, comment.id ] }.reverse : [] %>
+<% has_audit_comments = audit_comments.any? %>
 <% platform_comments = @platform_comments || [] %>
 <% issue_tracking_enabled = RailsErrorDashboard.configuration.enable_issue_tracking %>
 
@@ -68,8 +71,8 @@
         <div class="px-3 py-2 bg-light border-top">
           <small class="text-muted fw-bold"><i class="bi bi-clock-history"></i> <%= red_t("red.errors.discussion.activity_log") %></small>
         </div>
-        <% error.comments.recent_first.each_with_index do |comment, index| %>
-          <div class="px-3 py-2 <%= index < error.comments.count - 1 ? 'border-bottom' : '' %>">
+        <% audit_comments.each_with_index do |comment, index| %>
+          <div class="px-3 py-2 <%= index < audit_comments.size - 1 ? 'border-bottom' : '' %>">
             <div class="d-flex justify-content-between align-items-start">
               <div>
                 <small class="text-primary fw-bold"><i class="bi bi-person-circle"></i> <%= comment.author_name %></small>
@@ -108,8 +111,8 @@
       </h5>
     </div>
     <div class="card-body p-0">
-      <% error.comments.recent_first.each_with_index do |comment, index| %>
-        <div class="px-3 py-2 <%= index < error.comments.count - 1 ? 'border-bottom' : '' %>">
+      <% audit_comments.each_with_index do |comment, index| %>
+        <div class="px-3 py-2 <%= index < audit_comments.size - 1 ? 'border-bottom' : '' %>">
           <div class="d-flex justify-content-between align-items-start">
             <div>
               <small class="text-primary fw-bold"><i class="bi bi-person-circle"></i> <%= comment.author_name %></small>

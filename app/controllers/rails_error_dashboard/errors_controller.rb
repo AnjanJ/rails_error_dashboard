@@ -80,7 +80,9 @@ module RailsErrorDashboard
       end
 
       # Get critical alerts using Query
-      @critical_alerts = Queries::CriticalAlerts.call(application_id: @current_application_id)
+      # Loaded here: the view asks whether there are any, for the first and for
+      # how many, which was three queries on the relation.
+      @critical_alerts = Queries::CriticalAlerts.call(application_id: @current_application_id).to_a
     end
 
     def index
@@ -92,6 +94,9 @@ module RailsErrorDashboard
       # rescue_from can redirect to a valid page. Without this, pagy 43.x silently
       # returns an empty result and users see "All clear!" instead of their data.
       @pagy, @errors = pagy(:offset, errors_query, limit: per_page_param, raise_range_error: true)
+      # Loaded here, so the view's `any?` reads the page it is about to list
+      # instead of asking the database a question of its own first.
+      @errors.load
 
       # Get dashboard stats using Query (pass application filter)
       @stats = Queries::DashboardStats.call(application_id: @current_application_id)
@@ -136,11 +141,15 @@ module RailsErrorDashboard
     end
 
     def show
-      # Eagerly load associations to avoid N+1 queries
-      # - comments: Audit trail (workflow comments from snooze/mute/status changes)
-      # - parent_cascade_patterns/child_cascade_patterns: Used if cascade detection is enabled
-      @error = ErrorLog.includes(:comments, :parent_cascade_patterns, :child_cascade_patterns).find(params[:id])
-      @related_errors = @error.related_errors(limit: 5, application_id: @current_application_id)
+      # Eagerly load the comments: the audit trail (workflow comments from
+      # snooze/mute/status changes), which the discussion card lists. The
+      # cascade patterns are not preloaded: the cascades card reads them
+      # through Queries::ErrorCascades, and nothing read the preloaded ones
+      # (hardening-1-0-rc2/REQ-96).
+      @error = ErrorLog.includes(:comments).find(params[:id])
+      # An array: the formatter and two partials each ask whether there are
+      # any, which on a relation is a query apiece.
+      @related_errors = @error.related_errors(limit: 5, application_id: @current_application_id).to_a
       @error_markdown = Services::MarkdownErrorFormatter.call(@error, related_errors: @related_errors)
 
       # ?occurrence=ID: the context cards show that occurrence's stored context
@@ -283,8 +292,8 @@ module RailsErrorDashboard
         return
       end
 
-      error = ErrorLog.includes(:comments, :parent_cascade_patterns, :child_cascade_patterns).find(params[:id])
-      related_errors = error.related_errors(limit: 5, application_id: @current_application_id)
+      error = ErrorLog.find(params[:id])
+      related_errors = error.related_errors(limit: 5, application_id: @current_application_id).to_a
       context = Services::MarkdownErrorFormatter.call(error, related_errors: related_errors)
 
       response.headers["Content-Type"] = "text/event-stream"

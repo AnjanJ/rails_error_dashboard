@@ -24,7 +24,8 @@ RSpec.describe "Dashboard query growth", type: :request do
     enable_co_occurring_errors enable_error_cascades
   ]
 
-  # `shows_seed: false` is for a page that lists no stored rows.
+  # `shows_seed: false` is for a page that lists no stored rows. A path that
+  # needs a row's id is a lambda, called with the seed.
   pages = {
     "Settings" => { path: "/settings", shows_seed: false },
     "Health" => { path: "/health", shows_seed: false },
@@ -48,7 +49,14 @@ RSpec.describe "Dashboard query growth", type: :request do
     "Overview" => { path: "/overview" },
     "Overview, as the root" => { path: "/" },
     "Analytics" => { path: "/errors/analytics" },
-    "User Impact" => { path: "/errors/user_impact" }
+    "User Impact" => { path: "/errors/user_impact" },
+    "Error list" => { path: "/errors" },
+    "Error list, searched" => { path: "/errors?search=seed" },
+    "Error list, one application" => { path: ->(seed) { "/errors?application_id=#{seed.applications.first.id}" } },
+    "Error page" => { path: ->(seed) { "/errors/#{seed.first_error.id}" } },
+    "Error page, one occurrence" => {
+      path: ->(seed) { "/errors/#{seed.first_error.id}?occurrence=#{seed.first_occurrence.id}" }
+    }
   }
 
   before do
@@ -74,21 +82,94 @@ RSpec.describe "Dashboard query growth", type: :request do
   pages.each do |name, page|
     it "#{name} runs the same statements with #{small} and with #{large} of everything" do
       seed = DashboardSeed.new.grow_to(small)
-      small_run, small_status, small_bytes = measure_page(page[:path])
+      path = page[:path].respond_to?(:call) ? page[:path].call(seed) : page[:path]
+      small_run, small_status, small_bytes = measure_page(path)
       seed.grow_to(large)
-      large_run, large_status, large_bytes = measure_page(page[:path])
+      large_run, large_status, large_bytes = measure_page(path)
 
       expect([ small_status, large_status ]).to eq([ 200, 200 ])
       expect(large_bytes).to be > small_bytes if page.fetch(:shows_seed, true)
 
       grew = QueryGrowth.difference(small_run, large_run)
       expect(grew).to be_empty,
-        "#{page[:path]} ran #{small_run.count} statements at size #{small} and #{large_run.count} at size " \
+        "#{path} ran #{small_run.count} statements at size #{small} and #{large_run.count} at size " \
         "#{large}. Shapes that changed (times at #{small} -> times at #{large}):\n  #{grew.join("\n  ")}"
 
       reported = QueryGrowth.n_plus_one_report(small_run) | QueryGrowth.n_plus_one_report(large_run)
       expect(reported).to be_empty,
-        "Prosopite would report #{reported.size} N+1 on #{page[:path]}:\n  #{reported.join("\n  ")}"
+        "Prosopite would report #{reported.size} N+1 on #{path}:\n  #{reported.join("\n  ")}"
+    end
+  end
+
+  # hardening-1-0-rc2/REQ-96: a page loads no association row by row and
+  # preloads none it doesn't read. Bullet reports both in a host; here each is
+  # pinned by what the page asks one table.
+  describe "what the error page and the lists load" do
+    def statements_on(table, path)
+      url = "/error_dashboard#{path}"
+      get url
+      QueryGrowth.measure { get url }.statements.grep(/rails_error_dashboard_#{table}\b/)
+    end
+
+    # The discussion card lists the comments in one of two places: beside the
+    # linked issue's comments when the error has a linked issue, on their own
+    # when it has none.
+    { "no linked issue" => nil, "a linked issue" => "https://github.com/example/app/issues/7" }.each do |issue, url|
+      [ 2, 5 ].each do |size|
+        it "reads the error's comments in one statement, newest first, with #{size} of them and #{issue}" do
+          seed = DashboardSeed.new.grow_to(size)
+          seed.first_error.update_columns(external_issue_url: url, external_issue_provider: url && "github")
+
+          expect(statements_on("error_comments", "/errors/#{seed.first_error.id}").size).to eq(1)
+          # The seed writes "comment 0" first and "comment <size - 1>" last.
+          expect(response.body.scan(/comment (\d+)/).flatten.map(&:to_i).uniq).to eq((0...size).to_a.reverse)
+        end
+      end
+    end
+
+    it "reads cascade patterns for the cascades it shows, and preloads none" do
+      seed = DashboardSeed.new.grow_to(3)
+
+      statements = statements_on("cascade_patterns", "/errors/#{seed.first_error.id}")
+
+      # One for the errors this one follows, one for the errors that follow it.
+      expect(statements.size).to eq(2)
+      expect(statements).to all(match(/cascade_probability/))
+    end
+
+    it "hands the error page its related errors already loaded" do
+      seed = DashboardSeed.new.grow_to(3)
+
+      get "/error_dashboard/errors/#{seed.first_error.id}"
+
+      related = controller.view_assigns.fetch("related_errors")
+      expect(related).to be_an(Array)
+      expect(related.size).to eq(2)
+    end
+
+    it "hands the error list its page of errors already loaded, each with its application" do
+      DashboardSeed.new.grow_to(3)
+
+      get "/error_dashboard/errors"
+
+      errors = controller.view_assigns.fetch("errors")
+      expect(errors).to be_loaded
+      expect(errors.size).to be > 3
+      expect(errors).to all(satisfy("have its application loaded") { |error| error.association(:application).loaded? })
+      # No "is there any row?" question before the rows themselves. The one
+      # probe left is the layout's, for the retention banner.
+      probes = statements_on("error_logs", "/errors").grep(/\ASELECT 1 AS one/i).grep_v(/last_seen_at/)
+      expect(probes).to eq([])
+    end
+
+    it "hands the overview its critical alerts already loaded" do
+      DashboardSeed.new.grow_to(3)
+
+      get "/error_dashboard/overview"
+
+      alerts = controller.view_assigns.fetch("critical_alerts")
+      expect(alerts).to be_an(Array)
+      expect(alerts).not_to be_empty
     end
   end
 
