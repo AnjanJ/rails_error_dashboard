@@ -427,12 +427,13 @@ module RailsErrorDashboard
           # lookup below -- fails with InFailedSqlTransaction. The savepoint
           # confines the damage to this INSERT so the batch can continue.
           ErrorLog.transaction(requires_new: true) do
-            created = ErrorLog.new(**ErrorLog.clamp_text_attributes(ErrorLog.clamp_string_attributes(Services::SensitiveDataFilter.filter_attributes(create_attrs))))
-            # The application this command already holds, so validating the
-            # new row doesn't load it again: one SELECT for every group a
-            # flush created (hardening-1-0-rc2/REQ-98).
-            created.application = application
-            created.save!
+            # The block runs before the row is validated, and hands it the
+            # application this command already holds: validating the new row
+            # otherwise loads it again, one SELECT for every group a flush
+            # creates (hardening-1-0-rc2/REQ-98).
+            created = ErrorLog.create!(**ErrorLog.clamp_text_attributes(ErrorLog.clamp_string_attributes(Services::SensitiveDataFilter.filter_attributes(create_attrs)))) do |record|
+              record.application = application
+            end
             yield created.id if block_given?
           end
         rescue ActiveRecord::RecordNotUnique

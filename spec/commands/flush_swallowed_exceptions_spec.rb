@@ -91,7 +91,10 @@ RSpec.describe RailsErrorDashboard::Commands::FlushSwallowedExceptions do
     end
 
     it "handles errors gracefully without raising" do
-      allow(RailsErrorDashboard::SwallowedException).to receive(:find_or_initialize_by).and_raise(ActiveRecord::ConnectionNotEstablished)
+      # The store is down at the flush's first use of the table: its one read
+      # of this hour's rows. (Until hardening-1-0-rc2/REQ-98 that first use was
+      # a find_or_initialize_by for every key, and this example failed that.)
+      allow(RailsErrorDashboard::SwallowedException).to receive(:where).and_raise(ActiveRecord::ConnectionNotEstablished)
 
       expect {
         described_class.call(
@@ -99,6 +102,7 @@ RSpec.describe RailsErrorDashboard::Commands::FlushSwallowedExceptions do
           rescue_counts: {}
         )
       }.not_to raise_error
+      expect(RailsErrorDashboard::SwallowedException).to have_received(:where)
     end
 
     context "truncation" do
@@ -176,13 +180,16 @@ RSpec.describe RailsErrorDashboard::Commands::FlushSwallowedExceptions do
 
     context "partial failure" do
       it "continues processing after individual record save failure" do
+        # The first record's INSERT fails. (Until hardening-1-0-rc2/REQ-98 each
+        # record began with a find_or_initialize_by, and this example failed
+        # the first of those.)
         call_count = 0
-        allow(RailsErrorDashboard::SwallowedException).to receive(:find_or_initialize_by).and_wrap_original do |method, **args|
+        allow(RailsErrorDashboard::SwallowedException).to receive(:create!).and_wrap_original do |method, *args, **options, &block|
           call_count += 1
           if call_count == 1
             raise ActiveRecord::RecordInvalid.new(RailsErrorDashboard::SwallowedException.new)
           else
-            method.call(**args)
+            method.call(*args, **options, &block)
           end
         end
 
@@ -196,6 +203,9 @@ RSpec.describe RailsErrorDashboard::Commands::FlushSwallowedExceptions do
 
         # Second record should still be created despite first failing
         expect(RailsErrorDashboard::SwallowedException.where(exception_class: "SecondError").count).to eq(1)
+        # And the first did fail: one INSERT refused, one made.
+        expect(RailsErrorDashboard::SwallowedException.where(exception_class: "FirstError").count).to eq(0)
+        expect(call_count).to eq(2)
       end
     end
   end

@@ -118,7 +118,12 @@ RSpec.describe RailsErrorDashboard::Commands::FlushStormCounts, "count conservat
       # The losing flush ran its lookups BEFORE the winner's row existed, so it
       # saw nothing and took the create branch. Reproduce that view: the
       # priority lookups miss, and the INSERT then hits the index.
+      #
+      # The lookup that misses is the read of the batch's groups
+      # (known_open_target) since hardening-1-0-rc2/REQ-98; the two per-entry
+      # lookups are what an entry falls back to, and miss as well.
       command = described_class.new(entries: [ entry_for(count: 5) ], batch_id: "loser")
+      allow(command).to receive(:known_open_target).and_return(nil)
       allow(command).to receive(:wont_fix_target).and_return(nil)
       allow(command).to receive(:unresolved_target).and_return(nil)
       allow(RailsErrorDashboard::ErrorLog).to receive(:create!)
@@ -126,12 +131,40 @@ RSpec.describe RailsErrorDashboard::Commands::FlushStormCounts, "count conservat
 
       result = command.call
 
+      # The INSERT was attempted and refused: the path under test was taken.
+      expect(RailsErrorDashboard::ErrorLog).to have_received(:create!).once
       expect(result[:success]).to be true
       expect(result[:reconciled]).to eq(5)
       # One row, holding both the winner's and the loser's counts.
       rows = RailsErrorDashboard::ErrorLog.where(message: "storm boom")
       expect(rows.count).to eq(1)
       expect(rows.sole.occurrence_count).to eq(10)
+    end
+  end
+
+  describe "two batches creating the same new group, with nothing stubbed" do
+    # The race itself: the winner's row appears after the loser has read its
+    # batch's groups and before the loser's INSERT, and it is the database's
+    # own group-identity index that refuses that INSERT.
+    it "adds the loser's counts to the row the winner created meanwhile" do
+      winner_ran = false
+      subscription = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+        # The last of the loser's three reads of its batch's groups.
+        next if winner_ran || !payload[:sql].match?(/\ASELECT DISTINCT\b.*error_hash/m)
+
+        winner_ran = true
+        described_class.call(entries: [ entry_for(count: 5) ], batch_id: "winner")
+      end
+
+      result = described_class.call(entries: [ entry_for(count: 5) ], batch_id: "loser")
+
+      expect(winner_ran).to be true
+      expect(result).to include(success: true, reconciled: 5)
+      rows = RailsErrorDashboard::ErrorLog.where(message: "storm boom")
+      expect(rows.count).to eq(1)
+      expect(rows.sole.occurrence_count).to eq(10)
+    ensure
+      ActiveSupport::Notifications.unsubscribe(subscription)
     end
   end
 

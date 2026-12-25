@@ -157,9 +157,14 @@ RSpec.describe RailsErrorDashboard::Services::RackAttackTracker do
 
     it "never raises when the database write fails" do
       described_class.record(rule: "logins/ip", match_type: "throttle")
-      allow(event_model).to receive(:find_or_initialize_by).and_raise(StandardError, "db down")
+      # The INSERT of the event's row fails. (Until hardening-1-0-rc2/REQ-98
+      # the write began with a find_or_initialize_by, and this example failed
+      # that.)
+      allow(event_model).to receive(:create!).and_raise(StandardError, "db down")
 
       expect { described_class.flush!(sync: true) }.not_to raise_error
+      expect(event_model).to have_received(:create!)
+      expect(event_model.count).to eq(0)
     end
   end
 
