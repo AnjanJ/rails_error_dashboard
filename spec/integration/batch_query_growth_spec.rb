@@ -231,6 +231,65 @@ RSpec.describe "Batch query growth" do
       end
     end
 
+    # The application is found by name once and by its cached id after that;
+    # looked up here first, so both measured flushes find it the same way.
+    def application_known
+      RailsErrorDashboard::Application.find_or_create_by_name(RailsErrorDashboard.resolved_application_name)
+    end
+
+    it "asks the same of the database for 3 new fingerprints and for 9" do
+      application_known
+
+      small = QueryGrowth.measure { expect(flush.call(entries: storm_entries(3, "A"))).to include(success: true, reconciled: 15) }
+      large = QueryGrowth.measure { expect(flush.call(entries: storm_entries(9, "B"))).to include(success: true, reconciled: 45) }
+
+      expect(QueryGrowth.lookup_difference(small, large)).to eq([])
+      expect(RailsErrorDashboard::ErrorLog.count).to eq(12)
+      # A group the flush creates is validated against the application the
+      # flush already holds, so the application is read once: to find it.
+      expect(large.lookups.grep(/FROM \W?#{RailsErrorDashboard::Application.table_name}/).size).to eq(1)
+    end
+
+    it "asks the same of the database for 3 known fingerprints and for 9" do
+      application_known
+      flush.call(entries: storm_entries(3, "A"))
+      flush.call(entries: storm_entries(9, "B"))
+
+      # A batch id of its own each, or the ledger takes the flush for a replay.
+      small = QueryGrowth.measure do
+        expect(flush.call(entries: storm_entries(3, "A"), batch_id: "again-a")).to include(success: true, reconciled: 15)
+      end
+      large = QueryGrowth.measure do
+        expect(flush.call(entries: storm_entries(9, "B"), batch_id: "again-b")).to include(success: true, reconciled: 45)
+      end
+
+      expect(QueryGrowth.lookup_difference(small, large)).to eq([])
+      expect(RailsErrorDashboard::ErrorLog.pluck(:occurrence_count)).to eq([ 10 ] * 12)
+    end
+
+    # REQ-98's exception. A resolved group that comes back is reopened, and
+    # that takes its row under a lock at that moment and reads it again after
+    # the count is added: FlushStormCounts says why beside each. Nothing else
+    # may grow, and a fingerprint with no resolved group pays for neither.
+    it "reads a resolved group twice to reopen it, and nothing else grows for 3 resolved fingerprints and for 9" do
+      application_known
+      flush.call(entries: storm_entries(3, "A"))
+      flush.call(entries: storm_entries(9, "B"))
+      RailsErrorDashboard::ErrorLog.update_all(status: "resolved", resolved: true, resolved_at: Time.current)
+
+      small = QueryGrowth.measure do
+        expect(flush.call(entries: storm_entries(3, "A"), batch_id: "back-a")).to include(success: true, reconciled: 15)
+      end
+      large = QueryGrowth.measure do
+        expect(flush.call(entries: storm_entries(9, "B"), batch_id: "back-b")).to include(success: true, reconciled: 45)
+      end
+
+      changes = QueryGrowth.lookup_changes(small, large)
+      expect(changes.values).to eq([ [ 3, 9 ], [ 3, 9 ] ]), QueryGrowth.lookup_difference(small, large).join("\n")
+      expect(changes.keys).to all(match(/\ASELECT \W?#{RailsErrorDashboard::ErrorLog.table_name}\W?\.\* FROM/))
+      expect(RailsErrorDashboard::ErrorLog.pluck(:status, :occurrence_count).uniq).to eq([ [ "new", 10 ] ])
+    end
+
     it "asks the catalog about the bucket table once a flush, for 3 fingerprints and for 9" do
       create(:application, name: Rails.application.class.module_parent_name)
 

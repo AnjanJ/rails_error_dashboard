@@ -143,11 +143,18 @@ module QueryGrowth
   # that ran a different number of times. For a job or a flush, whose writes
   # may be one per entry.
   def lookup_difference(small, large)
+    lookup_changes(small, large).map { |shape, (before, after)| "#{before} -> #{after}  #{shape.truncate(220)}" }
+  end
+
+  # { shape => [times in small, times in large] } for the lookups that ran a
+  # different number of times: for an example that allows one lookup to grow
+  # and has to say which.
+  def lookup_changes(small, large)
     before = small.lookups_by_shape
     after = large.lookups_by_shape
     (before.keys | after.keys).filter_map do |shape|
-      "#{before.fetch(shape, 0)} -> #{after.fetch(shape, 0)}  #{shape.truncate(220)}" unless before[shape] == after[shape]
-    end
+      [ shape, [ before.fetch(shape, 0), after.fetch(shape, 0) ] ] unless before[shape] == after[shape]
+    end.to_h
   end
 
   # What Prosopite would report for the measured block, one line per N+1 with
