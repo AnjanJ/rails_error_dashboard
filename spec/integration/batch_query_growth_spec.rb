@@ -138,6 +138,82 @@ RSpec.describe "Batch query growth" do
     end
   end
 
+  describe "the tracker flushes" do
+    let(:commands) { RailsErrorDashboard::Commands }
+    let(:services) { RailsErrorDashboard::Services }
+    let!(:application) { create(:application, name: RailsErrorDashboard.resolved_application_name) }
+
+    def translation_counts(count, tag)
+      Array.new(count) do |index|
+        [ services::MissingTranslationTracker.send(:build_key, "en", "#{tag}.key#{index}"), [ 2, "app/views/#{tag}#{index}.erb" ] ]
+      end.to_h
+    end
+
+    def rack_attack_counts(count, tag)
+      Array.new(count) do |index|
+        [ services::RackAttackTracker.send(:build_key, "rule#{tag}#{index}", "throttle", "1.2.3.#{index}", "/#{tag}#{index}", "GET", "UA"), 4 ]
+      end.to_h
+    end
+
+    def swallowed_counts(count, tag)
+      raises = Array.new(count) { |index| [ "Swallowed#{tag}#{index}Error|app/models/a#{index}.rb:1", 2 ] }.to_h
+      rescues = Array.new(count) { |index| [ "Swallowed#{tag}#{index}Error|app/models/a#{index}.rb:1->app/models/b#{index}.rb:9", 1 ] }.to_h
+      { raise_counts: raises, rescue_counts: rescues }
+    end
+
+    it "asks the same of the database for 3 and for 9 missing-translation keys" do
+      config.enable_missing_translation_tracking = true
+      small = QueryGrowth.measure { commands::FlushMissingTranslations.call(counts: translation_counts(3, "a")) }
+      large = QueryGrowth.measure { commands::FlushMissingTranslations.call(counts: translation_counts(9, "b")) }
+      again = QueryGrowth.measure { commands::FlushMissingTranslations.call(counts: translation_counts(9, "b")) }
+
+      expect(QueryGrowth.lookup_difference(small, large)).to eq([])
+      expect(QueryGrowth.lookup_difference(large, again)).to eq([])
+      expect(RailsErrorDashboard::MissingTranslation.where(application_id: application.id).pluck(:miss_count).tally).to eq(2 => 3, 4 => 9)
+    end
+
+    it "asks the same of the database for 3 and for 9 Rack::Attack events" do
+      small = QueryGrowth.measure { commands::FlushRackAttackEvents.call(counts: rack_attack_counts(3, "a")) }
+      large = QueryGrowth.measure { commands::FlushRackAttackEvents.call(counts: rack_attack_counts(9, "b")) }
+      again = QueryGrowth.measure { commands::FlushRackAttackEvents.call(counts: rack_attack_counts(9, "b")) }
+
+      expect(QueryGrowth.lookup_difference(small, large)).to eq([])
+      expect(QueryGrowth.lookup_difference(large, again)).to eq([])
+      expect(RailsErrorDashboard::RackAttackEvent.where(application_id: application.id).pluck(:event_count).tally).to eq(4 => 3, 8 => 9)
+    end
+
+    it "asks the same of the database for 3 and for 9 swallowed exceptions" do
+      small = QueryGrowth.measure { commands::FlushSwallowedExceptions.call(**swallowed_counts(3, "A")) }
+      large = QueryGrowth.measure { commands::FlushSwallowedExceptions.call(**swallowed_counts(9, "B")) }
+      again = QueryGrowth.measure { commands::FlushSwallowedExceptions.call(**swallowed_counts(9, "B")) }
+
+      expect(QueryGrowth.lookup_difference(small, large)).to eq([])
+      expect(QueryGrowth.lookup_difference(large, again)).to eq([])
+      rows = RailsErrorDashboard::SwallowedException.where(application_id: application.id)
+      expect(rows.where(rescue_location: nil).pluck(:raise_count).tally).to eq(2 => 3, 4 => 9)
+      expect(rows.where.not(rescue_location: nil).pluck(:rescue_count).tally).to eq(1 => 3, 2 => 9)
+    end
+
+    # At exit every live thread's buffer is flushed in turn, from one thread.
+    it "looks the application up once when four threads' Rack::Attack buffers are flushed" do
+      tracker = services::RackAttackTracker
+      threads = Array.new(4) do |index|
+        Thread.new do
+          Thread.current[tracker::COUNTS_THREAD_KEY] = rack_attack_counts(2, "t#{index}")
+          sleep
+        end
+      end
+      sleep 0.01 until threads.all? { |thread| thread[tracker::COUNTS_THREAD_KEY] }
+
+      run = QueryGrowth.measure { tracker.flush_all_threads! }
+
+      expect(run.lookups.grep(/#{RailsErrorDashboard::Application.table_name}/).size).to eq(1)
+      expect(RailsErrorDashboard::RackAttackEvent.where(application_id: application.id).count).to eq(8)
+    ensure
+      threads&.each(&:kill)
+    end
+  end
+
   describe "the storm flush" do
     let(:flush) { RailsErrorDashboard::Commands::FlushStormCounts }
 
