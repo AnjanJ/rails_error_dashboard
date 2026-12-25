@@ -161,9 +161,15 @@ module RailsErrorDashboard
         # Rack Attack tracker). Rescued per thread so one failing write does
         # not strand the rest.
         def flush_all_threads!
+          # The application every thread's rows are filed under, looked up
+          # once, by the first thread that has something to flush.
+          application_id = :lookup
           Thread.list.each do |thread|
             begin
-              drain(thread)
+              next unless buffered?(thread)
+
+              application_id = Commands::FlushMissingTranslations.current_application_id if application_id == :lookup
+              drain(thread, application_id: application_id)
             rescue => e
               RailsErrorDashboard::Logger.debug(
                 "MissingTranslationTracker.flush_all_threads! skipped a thread: #{e.class} - #{e.message}"
@@ -240,7 +246,7 @@ module RailsErrorDashboard
         end
 
         # Snapshot and clear one thread's buffer, then write the snapshot.
-        def drain(thread)
+        def drain(thread, application_id: :lookup)
           counts = thread.thread_variable_get(COUNTS_THREAD_KEY)
           return if counts.nil? || counts.empty?
 
@@ -248,7 +254,12 @@ module RailsErrorDashboard
           counts.clear
           thread.thread_variable_set(DEADLINE_THREAD_KEY, nil)
 
-          Commands::FlushMissingTranslations.call(counts: snapshot)
+          Commands::FlushMissingTranslations.call(counts: snapshot, application_id: application_id)
+        end
+
+        def buffered?(thread)
+          counts = thread.thread_variable_get(COUNTS_THREAD_KEY)
+          !(counts.nil? || counts.empty?)
         end
 
         def build_key(*parts)

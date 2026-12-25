@@ -151,4 +151,132 @@ RSpec.describe RailsErrorDashboard::Services::BaselineCalculator do
       expect(result[:calculated]).to be > 0
     end
   end
+
+  # hardening-1-0-rc2/REQ-98. Every (error type, platform) pair was worked out
+  # on its own: two grouped queries, a catalog query and a lookup of the stored
+  # row for each pair and each of the three periods. One round a period now.
+  describe "worked out a period at a time" do
+    let(:baselines) { RailsErrorDashboard::ErrorBaseline }
+    let(:buckets) { RailsErrorDashboard::EventCount }
+    let(:figures) { %w[count mean std_dev percentile_95 percentile_99 sample_size period_start period_end] }
+
+    # Late in a week, late in a day, mid-hour: each lookback has whole
+    # buckets behind it, and none of the events below is in the current one.
+    around { |example| travel_to(Time.utc(2026, 11, 5, 17, 30, 0)) { example.run } }
+
+    def group(error_type, platform)
+      create(:error_log, error_type: error_type, platform: platform, occurred_at: 30.days.ago)
+    end
+
+    def occurrences(group, *times)
+      times.each { |at| create(:error_occurrence, error_log: group, occurred_at: at) }
+    end
+
+    # What the pair's own calculation stored: every bucket of the lookback,
+    # the quiet ones as zeros, occurrence rows and event-count buckets summed.
+    def expected_figures(error_type, platform, period, period_start, period_end)
+      options = { range: period_start...period_end, time_zone: Time.zone }
+      options[:week_start] = Date.beginning_of_week if period == :week
+      counts = described_class.counting_relation(error_type, platform)
+                              .group_by_period(period, described_class.time_column, **options).count
+      shed = described_class.bucket_relation(error_type, platform)
+                            .group_by_period(period, described_class.bucket_column, **options).sum(:count)
+      samples = counts.merge(shed) { |_bucket, rows, bucketed| rows + bucketed.to_i }.values
+      described_class.calculate_statistics(samples).merge(count: samples.sum, sample_size: samples.size)
+    end
+
+    def seed_three_pairs
+      # Occurrence rows only, on several days, with a busy hour.
+      rows = group("RowsError", "iOS")
+      occurrences(rows, 3.hours.ago, 3.hours.ago + 5.minutes, 2.days.ago, 9.days.ago, 9.days.ago + 1.hour, 40.days.ago)
+      # Event-count buckets only: no occurrence row at all.
+      shed = group("ShedError", "Web")
+      [ [ 5.hours.ago, 4 ], [ 3.days.ago, 2 ], [ 20.days.ago, 7 ] ].each do |at, count|
+        buckets.create!(error_log_id: shed.id, bucket_at: buckets.bucket_for(at), count: count)
+      end
+      # Both, in the same hour and in different weeks.
+      both = group("BothError", "Android")
+      occurrences(both, 26.hours.ago, 15.days.ago)
+      buckets.create!(error_log_id: both.id, bucket_at: buckets.bucket_for(26.hours.ago), count: 3)
+      # The same type on another platform is a pair of its own.
+      occurrences(group("RowsError", "Android"), 4.days.ago)
+      [ %w[RowsError iOS], %w[ShedError Web], %w[BothError Android], %w[RowsError Android] ]
+    end
+
+    %w[UTC Asia/Kolkata].each do |zone|
+      it "stores for every pair what the pair's own calculation stored, in #{zone}" do
+        Time.use_zone(zone) do
+          pairs = seed_three_pairs
+          periods = {
+            "hourly" => [ :hour, 4.weeks.ago.beginning_of_hour, Time.current.beginning_of_hour ],
+            "daily" => [ :day, 12.weeks.ago.beginning_of_day, Time.current.beginning_of_day ],
+            "weekly" => [ :week, 1.year.ago.beginning_of_week, Time.current.beginning_of_week ]
+          }
+
+          expect(described_class.calculate_all_baselines).to eq(calculated: 12)
+
+          pairs.each do |error_type, platform|
+            periods.each do |kind, (period, period_start, period_end)|
+              stored = baselines.find_by!(error_type: error_type, platform: platform, baseline_type: kind)
+              expected = expected_figures(error_type, platform, period, period_start, period_end)
+
+              expect(stored.attributes.slice(*figures).symbolize_keys).to eq(
+                expected.merge(period_start: period_start, period_end: period_end)
+              ), "#{error_type} on #{platform}, #{kind}"
+              expect(stored.count).to be_positive
+            end
+          end
+          expect(baselines.count).to eq(12)
+        end
+      end
+    end
+
+    it "gives a pair with no event in a lookback no baseline for it" do
+      occurrences(group("OldError", "Web"), 40.days.ago)
+
+      described_class.calculate_all_baselines
+
+      expect(baselines.where(error_type: "OldError").pluck(:baseline_type)).to match_array(%w[daily weekly])
+    end
+
+    it "updates the baseline it finds for the same period, and adds none" do
+      seed_three_pairs
+      described_class.calculate_all_baselines
+      before = baselines.order(:id).pluck(:id, :count)
+      # In an earlier week, so the hourly, the daily and the weekly lookback each gain one event.
+      occurrences(RailsErrorDashboard::ErrorLog.find_by!(error_type: "RowsError", platform: "iOS"), 9.days.ago + 2.hours)
+
+      expect(described_class.calculate_all_baselines).to eq(calculated: 12)
+
+      after = baselines.order(:id).pluck(:id, :count)
+      expect(after.map(&:first)).to eq(before.map(&:first))
+      expect(after.to_h.values.sum - before.to_h.values.sum).to eq(3)
+    end
+
+    # A row stored before platform was always set, or written directly: it
+    # has events, and ErrorBaseline requires a platform. The run used to
+    # raise on it and leave every pair after it without a baseline.
+    it "gives a group with no platform no baseline, and carries on with the other pairs" do
+      legacy = group("LegacyError", "Web")
+      legacy.update_columns(platform: nil)
+      # Nine days ago: in an earlier week, so each lookback holds the event.
+      occurrences(legacy, 9.days.ago)
+      occurrences(group("FineError", "Web"), 9.days.ago)
+
+      expect { described_class.calculate_all_baselines }.not_to raise_error
+
+      expect(baselines.where(error_type: "LegacyError")).to be_empty
+      expect(baselines.where(error_type: "FineError").pluck(:baseline_type)).to match_array(%w[hourly daily weekly])
+    end
+
+    it "works one pair out without touching another's" do
+      seed_three_pairs
+
+      result = described_class.calculate_for_error_type("ShedError", "Web")
+
+      expect(result.keys).to eq(%i[hourly daily weekly])
+      expect(result.values).to all(be_a(baselines))
+      expect(baselines.distinct.pluck(:error_type, :platform)).to eq([ %w[ShedError Web] ])
+    end
+  end
 end

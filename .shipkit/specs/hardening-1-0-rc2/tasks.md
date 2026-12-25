@@ -992,7 +992,7 @@ Rules for these tasks, on top of the ones above:
     list's token renewal with JSON, so it is requested like any page. `spec-check` has not run (no shipkit
     in the session that did this).
 
-- [ ] **T72** One catalog check a batch, and occurrence retention writes its buckets a batch at a time → REQ-98
+- [x] **T72** One catalog check a batch, and occurrence retention writes its buckets a batch at a time → REQ-98
   - Files: app/models/rails_error_dashboard/event_count.rb, app/jobs/rails_error_dashboard/retention_cleanup_job.rb,
     lib/rails_error_dashboard/commands/flush_storm_counts.rb, spec/integration/batch_query_growth_spec.rb,
     spec/jobs/retention_cleanup_occurrences_spec.rb
@@ -1002,7 +1002,11 @@ Rules for these tasks, on top of the ones above:
     results; a batch that fails still writes nothing.
   - After: none
   - Done when: the batch spec and `rspec spec/jobs spec/models` → 0 failures on SQLite, PostgreSQL and MySQL
-- [ ] **T73** Baselines are calculated a period at a time, not a pair at a time → REQ-98
+    Done 2026-12-25 (`d4e9a135`): one catalog query a retention pass and a storm flush, where there was one a
+    bucket (3 and 9 for 3 and 9 pairs). The writes stay one a bucket, not a batch at a time as the title
+    says: the UPDATE that adds is atomic and the INSERT it falls back to has its own savepoint, which
+    event_count.rb explains, and REQ-98 asks only that the lookups don't grow.
+- [x] **T73** Baselines are calculated a period at a time, not a pair at a time → REQ-98
   - Files: lib/rails_error_dashboard/services/baseline_calculator.rb,
     lib/rails_error_dashboard/commands/upsert_baseline.rb, spec/integration/batch_query_growth_spec.rb,
     spec/services/baseline_calculator_spec.rb
@@ -1011,10 +1015,12 @@ Rules for these tasks, on top of the ones above:
     fixture with quiet buckets, a pair found in only one source, a week start and a time zone.
     Found by the audit, checked first: a group with no platform. If it stops the run today, the task fixes
     it and says so.
+    Done 2026-12-25 (`69da7b7a`). It did stop the run: `Platform can't be blank`, and every pair after it
+    got no baseline that day. Such a group now gets none and the run carries on. The maintainer is told.
   - After: T72
   - Done when: the batch spec and `rspec spec/services/baseline_calculator_spec.rb spec/queries/baseline_stats_spec.rb`
     → 0 failures
-- [ ] **T74** Cascades are detected with one read a table → REQ-98
+- [x] **T74** Cascades are detected with one read a table → REQ-98
   - Files: lib/rails_error_dashboard/services/cascade_detector.rb,
     lib/rails_error_dashboard/commands/upsert_cascade_pattern.rb,
     lib/rails_error_dashboard/commands/increment_cascade_detection.rb,
@@ -1027,7 +1033,8 @@ Rules for these tasks, on top of the ones above:
     Confirmed 2026-12-24: kept as they are.
   - After: none
   - Done when: the batch spec and `rspec spec/services/cascade_detector_spec.rb spec/commands` → 0 failures
-- [ ] **T75** The tracker flushes add in the database and look nothing up a key at a time → REQ-98, REQ-101
+    Done 2026-12-25 (`a868223d`): three reads for every pair of a run, one write a pair.
+- [x] **T75** The tracker flushes add in the database and look nothing up a key at a time → REQ-98, REQ-101
   - Files: lib/rails_error_dashboard/commands/flush_missing_translations.rb,
     lib/rails_error_dashboard/commands/flush_rack_attack_events.rb,
     lib/rails_error_dashboard/commands/flush_swallowed_exceptions.rb, the three trackers under
@@ -1042,7 +1049,17 @@ Rules for these tasks, on top of the ones above:
   - After: none
   - Done when: both specs and `rspec spec/integration/rack_attack_persistence_spec.rb
     spec/integration/missing_translation_persistence_spec.rb` → 0 failures on SQLite, PostgreSQL and MySQL
-- [ ] **T76** The storm flush reads its candidate groups once → REQ-98
+    Done 2026-12-26 (`12bd95e6`): `Commands::CounterRows`. The lost counts reproduced on the old code: 5 + 3
+    + 2 stored 7, and 3 + 2 stored 3. One read a flush remains, to add to a row by its id: a NULL in the
+    unique index lets a key have two rows, and adding by the key's columns would add to both.
+    One existing example was changed, for the maintainer to see: flush_missing_translations_spec.rb's
+    "retries once as an update when another writer created the row first" wrapped `find_by`, the per-key
+    read this task removes. It makes the other writer's row appear at the flush's first read now, and
+    asserts the same outcome.
+    Missed at the time, repaired in `10c5214a`: three more existing examples stubbed
+    `find_or_initialize_by`, which this task stopped calling, and passed without their failure ever
+    happening (two in flush_swallowed_exceptions_spec.rb, one in rack_attack_tracker_spec.rb).
+- [x] **T76** The storm flush reads its candidate groups once → REQ-98
   - Files: lib/rails_error_dashboard/commands/flush_storm_counts.rb,
     spec/integration/batch_query_growth_spec.rb, spec/commands/flush_storm_counts_spec.rb
   - Test: the batch spec: a flush of 3 and of 9 new fingerprints, and of 3 and of 9 known ones, runs the
@@ -1053,7 +1070,26 @@ Rules for these tasks, on top of the ones above:
   - After: T72
   - Done when: the batch spec, `rspec spec/commands` and `bin/pre-release-test all` → 0 failures; a
     capture-path task, so `bin/benchmark`'s storm-check median is recorded against rc.2's
-- [ ] **T77** The crash import and the batch actions load what they share once → REQ-98
+    Done 2026-12-26: three reads a flush (wont_fix, open and resolved groups holding any hash of the batch)
+    where there were three an entry, and four for a new fingerprint, which also loaded its application to
+    validate. The examples are in spec/commands/flush_storm_counts_targets_spec.rb, a new file, not in
+    flush_storm_counts_spec.rb.
+    The batch's read is as old as the flush is long, so the UPDATE that adds repeats what the read saw of
+    the row, and an entry whose group was resolved, taken back or deleted meanwhile is looked up on its
+    own, as before. A resolved group that comes back is still read twice on its own (under the lock, and
+    again after the count is added): REQ-98's exception, pinned by an example.
+    One existing example was changed, for the maintainer to see: storm_batch_idempotency_spec.rb's "keeps
+    no claim when one entry hits a transient store failure" failed the second call of
+    `ErrorLog.unresolved`, the per-entry lookup this task removes. It fails the second bucket write now
+    and asserts the same outcome.
+    Missed at the time, repaired in `10c5214a`: flush_storm_counts_concurrency_spec.rb's INSERT race
+    stubbed the per-entry lookups and `ErrorLog.create!`; the batch's read found the row first and the
+    race was never run. The command calls `create!` again (block form), and the race also has an example
+    with nothing stubbed.
+    `bin/benchmark`, 2026-12-26: storm check 3.39 µs calm, 4.83 µs shedding, 4.67 µs with the breaker open
+    (rc.2's changelog: 3.39 and 4.57). As expected: the task changes the flush, which runs in a job, not
+    the check.
+- [x] **T77** The crash import and the batch actions load what they share once → REQ-98
   - Files: lib/rails_error_dashboard/services/crash_capture.rb,
     lib/rails_error_dashboard/commands/batch_resolve_errors.rb,
     lib/rails_error_dashboard/commands/batch_mute_errors.rb,
@@ -1066,7 +1102,14 @@ Rules for these tasks, on top of the ones above:
     Confirmed 2026-12-24: no cap in this work.
   - After: T70
   - Done when: the batch spec and `rspec spec/commands spec/services` → 0 failures
-- [ ] **T78** The rake tasks that walk rows write a group of rows at a time → REQ-98
+    Done 2026-12-26 (`7fec72fb`). What grew in a batch action was the broadcast of each updated row: with
+    more than one application its row has an Application cell, and each broadcast read its application.
+    `ErrorBroadcaster.rows_for_broadcast` loads them for the batch in one query, and only when a row will
+    go out with that cell (not with live updates off, in a storm, or with one application). The reload of
+    the error for a mute comment (REQ-100) was already gone with T69's `inverse_of`.
+    The crash import's three group lookups a file are the capture path's (kept, REQ-99), and the
+    application read that validates a new group is T79's.
+- [x] **T78** The rake tasks that walk rows write a group of rows at a time → REQ-98
   - Files: lib/tasks/error_dashboard.rake, lib/rails_error_dashboard/commands/backfill_environments.rb,
     spec/lib/rails_error_dashboard/rake_query_growth_spec.rb
   - Test: `digest_session_ids` over 3 and 9 occurrences of two sessions runs the same number of UPDATEs;
@@ -1074,6 +1117,14 @@ Rules for these tasks, on top of the ones above:
     group hits the unique index; `app_stats` counts an application's errors once.
   - After: none
   - Done when: the spec and `rspec spec/lib spec/commands` → 0 failures
+    Done 2026-12-26 (`13b7905b`). Also `backfill_application`, which this task didn't list: it wrote one
+    UPDATE a row (found by reading every loop in the rake files; it can only find rows on a database
+    between the two migrations that added `application_id` and made it NOT NULL).
+    **Bug found and fixed:** `backfill_application` raised FloatDomainError at its summary, after writing
+    every row, when the backfill took under 5 ms (a rate of Infinity can't be rounded). The maintainer is
+    told.
+    Read and left: `ScrubInvalidEncoding` (each row gets its own values) and `BackfillResolvedAt` (already
+    a batch at a time).
 
 - [ ] **T79** A capture validates against the rows it holds → REQ-99
   - Files: lib/rails_error_dashboard/commands/find_or_increment_error.rb,

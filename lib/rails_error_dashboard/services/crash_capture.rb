@@ -96,8 +96,13 @@ module RailsErrorDashboard
           return unless Dir.exist?(dir)
 
           pattern = File.join(dir, "#{FILE_PREFIX}*.json")
+          # The application is the same for every file, so it is looked up
+          # once, by the first file that gets as far as needing it
+          # (hardening-1-0-rc2/REQ-98). A lookup that fails sets that file
+          # aside like any other failure, and the next file asks again.
+          application = nil
           Dir.glob(pattern).each do |file|
-            import_crash_file(file)
+            import_crash_file(file) { application ||= resolve_application }
           end
         rescue => e
           RailsErrorDashboard::Logger.debug(
@@ -259,10 +264,9 @@ module RailsErrorDashboard
             source: "crash_capture"
           }.compact
 
-          # Resolve application (same as LogError does)
-          app_name = RailsErrorDashboard.configuration.application_name ||
-                     (defined?(Rails) && Rails.application ? Rails.application.class.module_parent_name : "Unknown")
-          application = Commands::FindOrCreateApplication.call(app_name)
+          # The import's application: the block hands over the one import!
+          # holds for all its files.
+          application = block_given? ? yield : resolve_application
 
           occurred_at = parse_timestamp(data["timestamp"])
 
@@ -341,6 +345,13 @@ module RailsErrorDashboard
           )
           # Rename to .failed to prevent infinite reimport while preserving data for debugging
           File.rename(file, "#{file}.failed") rescue nil
+        end
+
+        # Resolve application (same as LogError does)
+        def resolve_application
+          app_name = RailsErrorDashboard.configuration.application_name ||
+                     (defined?(Rails) && Rails.application ? Rails.application.class.module_parent_name : "Unknown")
+          Commands::FindOrCreateApplication.call(app_name)
         end
 
         def parse_timestamp(ts)

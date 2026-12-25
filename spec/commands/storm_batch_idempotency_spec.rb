@@ -154,11 +154,15 @@ RSpec.describe "storm batch idempotency" do
   #     payload poisons the whole batch through every retry.
   describe "a partly failed batch" do
     it "keeps no claim when one entry hits a transient store failure, so the retry counts all of them" do
+      # The store goes down while the SECOND entry is being written: its
+      # bucket write raises. (Until hardening-1-0-rc2/REQ-98 every entry looked
+      # its group up through ErrorLog.unresolved, and this example failed the
+      # second of those calls; the batch's groups are read once now.)
       calls = 0
-      allow(logs).to receive(:unresolved).and_wrap_original do |orig, *args|
+      allow(RailsErrorDashboard::EventCount).to receive(:accumulate).and_wrap_original do |orig, **args|
         calls += 1
         raise ActiveRecord::ConnectionNotEstablished, "store down" if calls == 2
-        orig.call(*args)
+        orig.call(**args)
       end
 
       result = flush.call(entries: [ entry(count: 5), entry(count: 5, gate_key: "gk-2", message: "second boom") ])
@@ -172,7 +176,7 @@ RSpec.describe "storm batch idempotency" do
       expect(ledger.count).to eq(0)
       expect(logs.sum(:occurrence_count)).to eq(0)
 
-      allow(logs).to receive(:unresolved).and_call_original
+      allow(RailsErrorDashboard::EventCount).to receive(:accumulate).and_call_original
       retried = flush.call(entries: [ entry(count: 5), entry(count: 5, gate_key: "gk-2", message: "second boom") ])
 
       expect(retried).to include(success: true, reconciled: 10)
