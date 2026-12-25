@@ -291,7 +291,7 @@
               <th style="padding: var(--space-3) var(--space-4); text-align: right; width: 70px;"><%= red_t("red.errors.index.columns.events") %></th>
               <th style="padding: var(--space-3) var(--space-4); text-align: right; width: 55px;"><%= red_t("red.errors.index.columns.users") %></th>
               <th style="padding: var(--space-3) var(--space-4); text-align: right; width: 85px;"><%= red_t("red.errors.index.columns.last_seen") %></th>
-              <% if @applications.size > 1 && params[:application_id].blank? %>
+              <% if show_application_column? %>
                 <th style="padding: var(--space-3) var(--space-4); width: 100px;"><%= red_t("red.errors.index.columns.application") %></th>
               <% end %>
               <% if @platforms.size > 1 %>
@@ -304,7 +304,7 @@
           </thead>
           <tbody id="error_list">
             <% @errors.each do |error| %>
-              <%= render "error_row", error: error, show_platform: @platforms.size > 1, show_environment: @environments.size > 1, show_application: (@applications.size > 1 && params[:application_id].blank?) %>
+              <%= render "error_row", error: error, show_platform: @platforms.size > 1, show_environment: @environments.size > 1, show_application: show_application_column? %>
             <% end %>
           </tbody>
         </table>

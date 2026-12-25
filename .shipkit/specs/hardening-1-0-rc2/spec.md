@@ -481,6 +481,67 @@ was last seen less than `retention_days` ago (`RetentionCleanupJob.expired_scope
   no summary printed (a page missing only the Bootstrap JS tag stopped at Test 14 of 16). The summary's
   "Check test artifacts in" named a folder the exit trap had already deleted.
 
+### Query loops
+Added 2026-12-24 for rc.3, from discussion #402 (a user ran Prosopite against rc.2, and Bullet before it)
+and the audit of the whole gem that followed. Confirmed by the maintainer on 2026-12-24.
+What was measured, and why this shape, is in design.md, "Decision: Query loops become grouped queries, and
+specs that scan every page keep them out".
+
+- **REQ-95.** While it renders a dashboard page, RED shall run a number of SQL statements, catalog queries
+  included, that does not grow with how many platforms, app versions, git SHAs, error types, users,
+  applications, comments or stored rows there are beyond the page's own page size.
+
+  Measured 2026-12-24 with 2 and then 5 of each: Overview 77 → 138 statements (catalog 12 → 28), Platform
+  Comparison 50 → 113 (11 → 26), Correlation 41 → 80, Analytics 64 → 79, User Impact 14 → 20. The other 19
+  pages measured stayed flat; the live-updates stream was not measured.
+- **REQ-96.** When a host runs Prosopite or Bullet in raise mode, no dashboard page shall raise. One request
+  to a dashboard GET route shall run no statement twice from one call site with only its values changed
+  (Prosopite's N+1), shall load no association row by row, and shall preload no association it doesn't read.
+
+  Today Prosopite reports 13 to 21 N+1 groups on each of Overview, Platform Comparison, Correlation and
+  Analytics, and one on User Impact and on the error list. Bullet reports the error list (`application`
+  loaded per row when two applications are listed) and the error page (`parent_cascade_patterns` and
+  `child_cascade_patterns` preloaded, never read).
+- **REQ-97.** Every GET route the engine draws shall be in the tests for REQ-95 and REQ-96, and a route
+  that is in neither shall fail them, so a new page cannot ship unchecked.
+- **REQ-98.** While a job, a flush command or a batch action works through N entries, the number of SELECT
+  and catalog statements it runs shall not grow with N. The exception is a locked re-read whose reason is
+  written beside it; a write per entry stays where the code says why it needs one (an atomic increment, a
+  savepoint, a per-row result).
+
+  It covers the baseline calculation, cascade detection, the digest, the three tracker flushes (missing
+  translations, Rack::Attack events, swallowed exceptions), the storm flush, occurrence retention, the
+  crash import, batch mute, resolve and unmute, and the rake tasks that walk rows. Measured 2026-12-24, per
+  extra entry: baselines +7 SELECT and +4.5 catalog per (error type, platform) pair; cascades 4 SELECT and
+  2 writes per pair; the flushes 1 SELECT per key (2 for swallowed exceptions); the storm flush 4 SELECT
+  and about 2 catalog per new fingerprint; batch mute with a reason 1 SELECT per row.
+- **REQ-99.** A capture shall run no SELECT for a row it already holds. With default settings a new error
+  shall take at most 4 SELECTs (5 when it carries a user id) and a recurrence at most 3.
+
+  Measured 2026-12-24: 5 and 3. The fifth loads the application again to validate `belongs_to`, though
+  `FindOrCreateApplication` has just returned it. The cached-id check and the three locked group lookups
+  stay as designed: the check stops a capture being dropped when the cached application row is gone, and
+  the lookups are three exclusive states read under a lock, in priority order.
+- **REQ-100.** Where a comment is created through `error.comments`, RED shall not load the error again to
+  validate it.
+
+  `has_many :comments` passes `foreign_key:`, which turns off Rails' automatic inverse on 7.2, 8.0 and 8.1,
+  so mute, snooze, status change, add comment and batch mute each reload the parent.
+- **REQ-101.** When two flushes add to the same stored Rack::Attack or swallowed-exception counter at once,
+  the stored count shall be the sum of both.
+
+  Added under the No Known Gaps rule, found by the audit; the maintainer is told. Both commands read the
+  count, add in Ruby and save, so one flush can overwrite the other's; `FlushMissingTranslations` already
+  adds in the database for this reason. It shares a fix with REQ-98: the UPDATE that adds is also the read.
+- **REQ-102.** RED's models shall run the same statements whatever `load_defaults` the host uses.
+
+  Added under the No Known Gaps rule, from reading Rails' source, **not yet measured**: with
+  `belongs_to_required_validates_foreign_key` left true (a host on `load_defaults` below 7.1), every save of
+  an `ErrorLog` loads its application again, so a recurring capture and each row of a batch action run one
+  more SELECT. T80 measures it first and drops this requirement, with a note, if Rails proves it wrong.
+- **REQ-103.** The guides shall say what a host that runs Prosopite or Bullet can expect on RED's pages and
+  jobs, and name every statement RED repeats on purpose.
+
 ## Spikes (they decide requirements; no product code)
 - **S1, host conditions.** Which mechanism stores a capture through a host rollback, through prevented
   writes and past a starved pool, on SQLite, PostgreSQL and MySQL, under Rails 7.2, 8.0 and 8.1; what it

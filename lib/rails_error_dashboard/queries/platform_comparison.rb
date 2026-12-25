@@ -77,10 +77,23 @@ module RailsErrorDashboard
       # Severity, critical counts and cross-platform totals all fold from this
       # one breakdown, so they cannot drift from each other, and each platform's
       # parts sum to its error rate (the same primitive, exhaustively grouped).
+      #
+      # One breakdown by platform and error type for every platform, not one
+      # by error type per platform: the page's statements must not grow with
+      # the number of platforms (hardening-1-0-rc2/REQ-95).
       def type_volume_by_platform
-        @type_volume_by_platform ||= platforms.index_with do |platform|
-          Queries::EventVolume.by_group_attribute(base_scope.where(platform: platform), :error_type, @start_date)
+        @type_volume_by_platform ||= begin
+          breakdown = platforms.index_with { Hash.new(0) }
+          volume.by_group_attributes(:platform, :error_type).each do |(platform, error_type), count|
+            breakdown[platform][error_type] += count if breakdown.key?(platform)
+          end
+          breakdown
         end
+      end
+
+      # Groups first seen in the window, the set every GROUP figure counts.
+      def groups_in_window
+        base_scope.where("occurred_at >= ?", @start_date)
       end
 
       public
@@ -105,23 +118,20 @@ module RailsErrorDashboard
 
       # Get average resolution time by platform
       # GROUP figure: a resolution belongs to a group, selected by first-seen.
-      # @return [Hash] Platform => average hours to resolve
+      #
+      # One grouped average in the database, the expression MTTR uses
+      # (hardening-1-0-rc2/REQ-44), read once however often the page asks:
+      # the stability scores and the health cards read it too. It used to load
+      # every resolved row of each platform in turn, round each row's hours and
+      # average those, so a figure's last decimal can differ from 1.0.0-rc.2's.
+      # @return [Hash] Platform => average hours to resolve, nil when none is resolved
       def resolution_time_by_platform
-        platforms = base_scope.distinct.pluck(:platform).compact
-
-        platforms.each_with_object({}) do |platform, result|
-          resolved_errors = base_scope
-            .where(platform: platform)
-            .where.not(resolved_at: nil)
-            .where("occurred_at >= ?", @start_date)
-
-          if resolved_errors.any?
-            total_hours = resolved_errors.sum do |error|
-              ((error.resolved_at - error.occurred_at) / 3600.0).round(2)
-            end
-            result[platform] = (total_hours / resolved_errors.count).round(2)
-          else
-            result[platform] = nil
+        @resolution_time_by_platform ||= begin
+          average_seconds = groups_in_window.where.not(resolved_at: nil).group(:platform)
+                                            .pluck(:platform, Arel.sql("AVG(#{MttrStats.duration_sql})")).to_h
+          platforms.index_with do |platform|
+            seconds = average_seconds[platform]
+            seconds && (seconds.to_f / 3600.0).round(2)
           end
         end
       end
@@ -134,18 +144,20 @@ module RailsErrorDashboard
       # with events in the window; only the top ten rows are loaded.
       # @return [Hash] Platform => Array of error hashes
       def top_errors_by_platform
-        platforms.each_with_object({}) do |platform, result|
-          events_by_group = Queries::EventVolume.by_group_attribute(
-            base_scope.where(platform: platform), :id, @start_date
-          )
-          top = events_by_group.select { |_, count| count.positive? }
-                               .sort_by { |id, count| [ -count, id ] }
-                               .first(10)
-          groups = ErrorLog.where(id: top.map(&:first))
-                           .select(:id, :error_type, :message, :occurred_at)
-                           .index_by(&:id)
+        events_by_group = platforms.index_with { [] }
+        volume.by_group_attributes(:platform, :id).each do |(platform, id), count|
+          events_by_group[platform] << [ id, count ] if count.positive? && events_by_group.key?(platform)
+        end
+        top_by_platform = events_by_group.transform_values do |pairs|
+          pairs.sort_by { |id, count| [ -count, id ] }.first(10)
+        end
+        # One load for every platform's rows: ten ids a platform at most.
+        groups = ErrorLog.where(id: top_by_platform.values.flatten(1).map(&:first))
+                         .select(:id, :error_type, :message, :occurred_at)
+                         .index_by(&:id)
 
-          result[platform] = top.filter_map do |id, count|
+        top_by_platform.transform_values do |top|
+          top.filter_map do |id, count|
             error = groups[id]
             next unless error
 
@@ -243,8 +255,10 @@ module RailsErrorDashboard
       def daily_trend_by_platform
         days = (@start_date.to_date..Date.current)
 
+        events_by_platform = volume.by_day_and_attribute(:platform)
+
         platforms.index_with do |platform|
-          counts = Queries::EventVolume.by_day(base_scope.where(platform: platform), @start_date)
+          counts = events_by_platform.fetch(platform, {})
           days.to_h { |day| [ day, counts[day] || 0 ] }
         end
       end
@@ -257,26 +271,29 @@ module RailsErrorDashboard
         severities = severity_distribution_by_platform
         midpoint = @start_date + (@days / 2.0).days
 
+        # Each of these is asked once for every platform, not once per card.
+        unresolved_by_platform = groups_in_window.where(resolved_at: nil).group(:platform).count
+        resolved_by_platform = groups_in_window.where.not(resolved_at: nil).group(:platform).count
+        first_half_by_platform = Queries::EventVolume.by_group_attribute(base_scope, :platform, @start_date, midpoint)
+        second_half_by_platform = Queries::EventVolume.by_group_attribute(base_scope, :platform, midpoint)
+
         # A card for each platform with errors in the window, as the scores
         error_rates.each_key.with_object({}) do |platform, result|
-          platform_scope = base_scope.where(platform: platform)
-          groups_in_window = platform_scope.where("occurred_at >= ?", @start_date)
-
           # EVENT figures: part of the same volume as the error rate.
           total_errors = error_rates[platform] || 0
           critical_errors = severities.fetch(platform, {})[:critical] || 0
 
           # GROUP figures. The resolution rate divides groups by groups; divided
           # by the event total it would mix units and stop meaning anything.
-          unresolved_errors = groups_in_window.where(resolved_at: nil).count
-          resolved_errors = groups_in_window.where.not(resolved_at: nil).count
+          unresolved_errors = unresolved_by_platform[platform] || 0
+          resolved_errors = resolved_by_platform[platform] || 0
           total_groups = unresolved_errors + resolved_errors
           resolution_rate = total_groups.positive? ? ((resolved_errors.to_f / total_groups) * 100).round(1) : 0.0
 
           # Error velocity: events in the second half of the window against the
           # first, each counted where it happened.
-          first_half = Queries::EventVolume.in_window(platform_scope, @start_date, midpoint)
-          second_half = Queries::EventVolume.in_window(platform_scope, midpoint)
+          first_half = first_half_by_platform[platform]
+          second_half = second_half_by_platform[platform]
 
           velocity = first_half.positive? ? (((second_half - first_half).to_f / first_half) * 100).round(1) : 0.0
 

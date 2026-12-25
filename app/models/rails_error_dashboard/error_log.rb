@@ -56,7 +56,12 @@ module RailsErrorDashboard
 
     # Comments used as internal audit trail for workflow actions (snooze, mute, status changes).
     # Manual comment form removed in v0.6 — discussion now lives on issue tracker.
-    has_many :comments, class_name: "RailsErrorDashboard::ErrorComment", foreign_key: :error_log_id, dependent: :destroy
+    #
+    # inverse_of is spelled out: naming foreign_key turns off Rails' automatic
+    # inverse, and without one a comment built through `error.comments` loaded
+    # its error again to validate it (hardening-1-0-rc2/REQ-100).
+    has_many :comments, class_name: "RailsErrorDashboard::ErrorComment", foreign_key: :error_log_id,
+                        inverse_of: :error_log, dependent: :destroy
 
     # Cascade pattern associations
     # parent_cascade_patterns: patterns where this error is the CHILD (errors that cause this error)

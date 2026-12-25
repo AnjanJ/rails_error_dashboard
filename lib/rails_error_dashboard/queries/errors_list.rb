@@ -17,9 +17,12 @@ module RailsErrorDashboard
       end
 
       def call
-        query = ErrorLog
-        # Only eager load user if User model exists
-        query = query.includes(:user) if defined?(::User)
+        # No preload here: the caller preloads what it reads and nothing else
+        # (hardening-1-0-rc2/REQ-96). The list preloads each row's application
+        # while it has an Application column. This used to preload the user,
+        # which the list never reads (a row shows its user_id): a query on the
+        # host's table for every page, read by nothing.
+        query = ErrorLog.all
         query = apply_filters(query)
         query = apply_sorting(query)
         query

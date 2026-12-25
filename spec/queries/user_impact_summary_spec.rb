@@ -102,4 +102,48 @@ RSpec.describe RailsErrorDashboard::Queries::UserImpactSummary do
       end
     end
   end
+
+  # hardening-1-0-rc2/REQ-95. Each row's sample group was a query of its own,
+  # for every error type with users, before the page was cut to size.
+  describe "the sample group of every row, in one query" do
+    around { |example| travel_to(Time.utc(2026, 11, 3, 17, 0, 0)) { example.run } }
+
+    it "runs the same statements for 2 and for 5 error types with users" do
+      seed = DashboardSeed.new.grow_to(2)
+      small = QueryGrowth.measure { described_class.call(30) }
+      seed.grow_to(5)
+      large = QueryGrowth.measure { described_class.call(30) }
+
+      expect(QueryGrowth.difference(small, large)).to eq([])
+      expect(QueryGrowth.n_plus_one_report(large)).to eq([])
+      expect(described_class.call(30)[:entries].size).to be >= 5
+    end
+
+    it "shows, for every row, the group the row's own query used to pick" do
+      DashboardSeed.new.grow_to(4)
+      scope = RailsErrorDashboard::ErrorLog.where.not(user_id: nil)
+
+      entries = described_class.call(30)[:entries]
+
+      expect(entries.size).to be > 4
+      entries.each do |entry|
+        sample = scope.where(error_type: entry[:error_type])
+                      .order(Arel.sql("COALESCE(last_seen_at, occurred_at) DESC"), id: :desc).first
+        expect(entry).to include(id: sample.id, message: sample.message.to_s.truncate(120), severity: sample.severity,
+                                 last_seen: sample.last_seen_at || sample.occurred_at)
+      end
+    end
+
+    it "takes the sample from groups that have a user, in the selected application" do
+      with_user = create(:error_log, application: app, error_type: "CheckoutError", user_id: 7,
+                                     message: "the one with a user", occurred_at: 3.days.ago)
+      create(:error_occurrence, error_log: with_user, user_id: 7, occurred_at: 3.days.ago)
+      create(:error_log, application: app, error_type: "CheckoutError", user_id: nil, occurred_at: 1.day.ago)
+      create(:error_log, error_type: "CheckoutError", user_id: 9, occurred_at: 2.hours.ago)
+
+      entry = described_class.call(30, application_id: app.id)[:entries].sole
+
+      expect(entry).to include(error_type: "CheckoutError", id: with_user.id, message: "the one with a user")
+    end
+  end
 end

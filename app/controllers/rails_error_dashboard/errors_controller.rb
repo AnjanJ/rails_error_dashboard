@@ -72,7 +72,7 @@ module RailsErrorDashboard
         correlation = Queries::ErrorCorrelation.new(days: 7, application_id: @current_application_id)
         @problematic_releases = correlation.problematic_releases.first(3)
         @time_correlated_errors = correlation.time_correlated_errors.first(3)
-        @multi_error_users = correlation.multi_error_users(min_error_types: 2).first(5)
+        @multi_error_users = correlation.multi_error_users(min_error_types: 2, emails_for: 5).first(5)
       else
         @problematic_releases = []
         @time_correlated_errors = []
@@ -80,18 +80,26 @@ module RailsErrorDashboard
       end
 
       # Get critical alerts using Query
-      @critical_alerts = Queries::CriticalAlerts.call(application_id: @current_application_id)
+      # Loaded here: the view asks whether there are any, for the first and for
+      # how many, which was three queries on the relation.
+      @critical_alerts = Queries::CriticalAlerts.call(application_id: @current_application_id).to_a
     end
 
     def index
-      # Use Query to get filtered errors
+      # Use Query to get filtered errors. Each row's application is preloaded
+      # exactly when the list has a column for it: a preload the page doesn't
+      # read is as much a finding for a host's Bullet as a load per row.
       errors_query = Queries::ErrorsList.call(filter_params)
+      errors_query = errors_query.includes(:application) if show_application_column?
 
       # Paginate with Pagy. raise_range_error makes pagy 43.x raise Pagy::RangeError
       # on out-of-range pages (e.g. ?page=999999) so application_controller.rb's
       # rescue_from can redirect to a valid page. Without this, pagy 43.x silently
       # returns an empty result and users see "All clear!" instead of their data.
       @pagy, @errors = pagy(:offset, errors_query, limit: per_page_param, raise_range_error: true)
+      # Loaded here, so the view's `any?` reads the page it is about to list
+      # instead of asking the database a question of its own first.
+      @errors.load
 
       # Get dashboard stats using Query (pass application filter)
       @stats = Queries::DashboardStats.call(application_id: @current_application_id)
@@ -136,11 +144,15 @@ module RailsErrorDashboard
     end
 
     def show
-      # Eagerly load associations to avoid N+1 queries
-      # - comments: Audit trail (workflow comments from snooze/mute/status changes)
-      # - parent_cascade_patterns/child_cascade_patterns: Used if cascade detection is enabled
-      @error = ErrorLog.includes(:comments, :parent_cascade_patterns, :child_cascade_patterns).find(params[:id])
-      @related_errors = @error.related_errors(limit: 5, application_id: @current_application_id)
+      # Eagerly load the comments: the audit trail (workflow comments from
+      # snooze/mute/status changes), which the discussion card lists. The
+      # cascade patterns are not preloaded: the cascades card reads them
+      # through Queries::ErrorCascades, and nothing read the preloaded ones
+      # (hardening-1-0-rc2/REQ-96).
+      @error = ErrorLog.includes(:comments).find(params[:id])
+      # An array: the formatter and two partials each ask whether there are
+      # any, which on a relation is a query apiece.
+      @related_errors = @error.related_errors(limit: 5, application_id: @current_application_id).to_a
       @error_markdown = Services::MarkdownErrorFormatter.call(@error, related_errors: @related_errors)
 
       # ?occurrence=ID: the context cards show that occurrence's stored context
@@ -283,8 +295,8 @@ module RailsErrorDashboard
         return
       end
 
-      error = ErrorLog.includes(:comments, :parent_cascade_patterns, :child_cascade_patterns).find(params[:id])
-      related_errors = error.related_errors(limit: 5, application_id: @current_application_id)
+      error = ErrorLog.find(params[:id])
+      related_errors = error.related_errors(limit: 5, application_id: @current_application_id).to_a
       context = Services::MarkdownErrorFormatter.call(error, related_errors: related_errors)
 
       response.headers["Content-Type"] = "text/event-stream"
@@ -420,7 +432,8 @@ module RailsErrorDashboard
       @errors_by_version = correlation.errors_by_version
       @errors_by_git_sha = correlation.errors_by_git_sha
       @problematic_releases = correlation.problematic_releases
-      @multi_error_users = correlation.multi_error_users(min_error_types: 2)
+      # The page lists the first 20 and counts the rest (correlation.html.erb).
+      @multi_error_users = correlation.multi_error_users(min_error_types: 2, emails_for: 20)
       @time_correlated_errors = correlation.time_correlated_errors
       @period_comparison = correlation.period_comparison
       @platform_specific_errors = correlation.platform_specific_errors
@@ -908,6 +921,15 @@ module RailsErrorDashboard
       @current_application_id = params[:application_id].presence
       @applications = Application.ordered_by_name.pluck(:name, :id)
     end
+
+    # The error list has an Application column when there is more than one
+    # application to tell apart and the list isn't already filtered to one.
+    # The view draws the column by it and the action preloads by it, so the
+    # two cannot disagree.
+    def show_application_column?
+      @applications.size > 1 && params[:application_id].blank?
+    end
+    helper_method :show_application_column?
 
     # True when a brand-new error cannot simply be put on top of this list: any
     # filter other than the application is active (the row may not match it), a
