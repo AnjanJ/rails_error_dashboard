@@ -458,8 +458,11 @@ RSpec.describe "Batch query growth" do
       expect(find_application).to have_received(:call).once
 
       crash_files(9, "B")
-      crash_capture.import!
+      large = QueryGrowth.measure { crash_capture.import! }
       expect(find_application).to have_received(:call).twice
+      # And it is not read again for any file: each new group is validated
+      # against the application the import holds (REQ-99).
+      expect(large.lookups.grep(/FROM \W?#{RailsErrorDashboard::Application.table_name}\W? WHERE/).size).to eq(1)
 
       expect(logs.where("error_type LIKE ?", "Crash%").count).to eq(12)
       expect(Dir.children(@dir)).to be_empty
