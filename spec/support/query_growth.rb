@@ -14,19 +14,33 @@
 # number of times from one call site, which still raises in a host that runs
 # Prosopite in raise mode; Prosopite sees that.
 module QueryGrowth
-  # What one measured block ran. `catalog_count` is how many of the statements
-  # asked the database about its own tables, which Prosopite never records.
+  # What one measured block ran. `catalog` is the statements that asked the
+  # database about its own tables, which Prosopite never records.
   class Measurement
-    attr_reader :statements, :catalog_count, :n_plus_ones
+    attr_reader :statements, :catalog, :lookups, :n_plus_ones
 
-    def initialize(statements, catalog_count, n_plus_ones)
+    # `lookups` is what the block ASKED the database, as opposed to what it
+    # wrote: its SELECTs and its catalog queries, each as often as it ran. A
+    # job that works through N entries may write once for each, where the code
+    # says why; what it asks must not grow with N (hardening-1-0-rc2/REQ-98).
+    def initialize(statements, catalog, lookups, n_plus_ones)
       @statements = statements
-      @catalog_count = catalog_count
+      @catalog = catalog
+      @lookups = lookups
       @n_plus_ones = n_plus_ones
     end
 
     def count
       statements.size
+    end
+
+    def catalog_count
+      catalog.size
+    end
+
+    # { lookup shape => times it ran }
+    def lookups_by_shape
+      @lookups_by_shape ||= lookups.map { |sql| QueryGrowth.shape(sql) }.tally
     end
 
     # { statement shape => times it ran }
@@ -51,7 +65,8 @@ module QueryGrowth
     prime_schema_cache
 
     statements = []
-    catalog_count = 0
+    catalog = []
+    lookups = []
     recorder = lambda do |_name, _start, _finish, _id, payload|
       next if payload[:cached] || payload[:name] == "TRANSACTION"
 
@@ -59,7 +74,8 @@ module QueryGrowth
       next if sql.match?(TRANSACTION_CONTROL)
 
       statements << sql
-      catalog_count += 1 if payload[:name] == "SCHEMA"
+      catalog << sql if payload[:name] == "SCHEMA"
+      lookups << sql if payload[:name] == "SCHEMA" || sql.match?(/\A\s*SELECT\b/i)
     end
 
     n_plus_ones = with_whole_call_stacks do
@@ -68,11 +84,11 @@ module QueryGrowth
       end
     end
 
-    Measurement.new(statements, catalog_count, n_plus_ones)
+    Measurement.new(statements, catalog, lookups, n_plus_ones)
   end
 
-  # ActiveRecord asks the database for a table's existence, columns and
-  # primary key once per process and keeps the answers. Left alone, the first
+  # ActiveRecord asks the database for a table's existence, columns, primary
+  # key and attribute names once per process and keeps the answers. Left alone, the first
   # measurement to touch a table includes those queries and a later one
   # doesn't, so two measurements of the same code differ by which examples
   # happened to run earlier: a spec that passes in the suite and fails alone.
@@ -85,6 +101,11 @@ module QueryGrowth
 
       model.columns_hash
       model.primary_key
+      # The first record a process builds of a model defines its attribute
+      # methods, which asks whether the table exists. EventCount answers that
+      # from the database every time, on purpose, so it shows as a query.
+      model.attribute_names
+      model.define_attribute_methods
     end
   end
 
@@ -109,6 +130,17 @@ module QueryGrowth
       before = small.shapes.fetch(shape, 0)
       after = large.shapes.fetch(shape, 0)
       "#{before} -> #{after}  #{shape.truncate(220)}" unless before == after
+    end
+  end
+
+  # The same comparison for the lookups alone: the SELECTs and catalog queries
+  # that ran a different number of times. For a job or a flush, whose writes
+  # may be one per entry.
+  def lookup_difference(small, large)
+    before = small.lookups_by_shape
+    after = large.lookups_by_shape
+    (before.keys | after.keys).filter_map do |shape|
+      "#{before.fetch(shape, 0)} -> #{after.fetch(shape, 0)}  #{shape.truncate(220)}" unless before[shape] == after[shape]
     end
   end
 

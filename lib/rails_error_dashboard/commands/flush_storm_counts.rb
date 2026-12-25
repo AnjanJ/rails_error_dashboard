@@ -257,11 +257,24 @@ module RailsErrorDashboard
           #                 turning a missing time bucket into a lost count,
           #                 which is strictly worse. Record it instead, so the
           #                 result can say the timing evidence is incomplete.
-          case EventCount.accumulate(error_log_id: error_log_id, bucket_at: bucket_at, count: n)
+          case accumulate_bucket(error_log_id, bucket_at, n)
           when :written then next
           else @buckets_incomplete = true
           end
         end
+      end
+
+      # One bucket write. Whether the rollup table is there is asked once for
+      # the flush, at its first bucket, not once a bucket: EventCount answers
+      # that from the database every time, so a flush of a thousand
+      # fingerprints asked more than a thousand times
+      # (hardening-1-0-rc2/REQ-98). A transient failure of that question
+      # raises, and the caller aborts and replays the batch, as for a write.
+      def accumulate_bucket(error_log_id, bucket_at, count)
+        @bucket_table_usable = EventCount.table_exists? unless defined?(@bucket_table_usable)
+        return :unavailable unless @bucket_table_usable
+
+        EventCount.accumulate(error_log_id: error_log_id, bucket_at: bucket_at, count: count, table_checked: true)
       end
 
       def reconcile_entry_count(entry, application)

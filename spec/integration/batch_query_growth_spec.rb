@@ -1,0 +1,103 @@
+# frozen_string_literal: true
+
+require "rails_helper"
+
+# hardening-1-0-rc2/REQ-98: while a job, a flush command or a batch action
+# works through N entries, what it ASKS the database (its SELECTs and catalog
+# queries) does not grow with N. A write per entry stays where the code says
+# why it needs one.
+#
+# Each operation runs once on few entries and once on more, and the lookups of
+# the two runs are compared (QueryGrowth.lookup_difference). The second run
+# works on entries of its own, since most of these operations consume theirs.
+RSpec.describe "Batch query growth" do
+  let(:config) { RailsErrorDashboard.configuration }
+  let(:event_counts) { RailsErrorDashboard::EventCount }
+  let(:occurrences) { RailsErrorDashboard::ErrorOccurrence }
+
+  before { config.async_logging = false }
+
+  after { RailsErrorDashboard.reset_configuration! }
+
+  # The catalog queries of a run that ask about one table.
+  def catalog_queries_about(run, model)
+    run.catalog.grep(/#{model.table_name}/)
+  end
+
+  describe "occurrence retention" do
+    let(:job) { RailsErrorDashboard::RetentionCleanupJob }
+    let(:cutoff) { 30.days.ago }
+
+    # `count` live groups, each with two occurrences in one 15-minute bucket 40
+    # days ago and one from yesterday: `count` (group, bucket) pairs to write.
+    def groups_with_old_occurrences(count)
+      Array.new(count) do
+        group = create(:error_log, occurred_at: 60.days.ago, last_seen_at: 1.day.ago, occurrence_count: 3)
+        old = 40.days.ago.beginning_of_hour
+        [ old, old + 2.minutes, 1.day.ago ].each { |at| occurrences.create!(error_log: group, occurred_at: at) }
+        group
+      end
+    end
+
+    it "asks the same of the database for 3 and for 9 (group, bucket) pairs" do
+      few = groups_with_old_occurrences(3)
+      small = QueryGrowth.measure { expect(job.delete_old_occurrences(cutoff)).to eq(6) }
+      many = groups_with_old_occurrences(9)
+      large = QueryGrowth.measure { expect(job.delete_old_occurrences(cutoff)).to eq(18) }
+
+      expect(QueryGrowth.lookup_difference(small, large)).to eq([])
+      expect(catalog_queries_about(large, event_counts).size).to eq(1)
+      # Every pair's two events are in its bucket, and each group keeps its recent occurrence.
+      expect(event_counts.where(error_log_id: (few + many).map(&:id)).pluck(:count)).to eq([ 2 ] * 12)
+      expect(occurrences.where(error_log_id: (few + many).map(&:id)).count).to eq(12)
+    end
+
+    it "deletes nothing, and writes no bucket, when the bucket table is not there" do
+      groups = groups_with_old_occurrences(2)
+      allow(event_counts).to receive(:table_exists?).and_return(false)
+      allow(RailsErrorDashboard::Logger).to receive(:error)
+
+      expect(job.delete_old_occurrences(cutoff)).to eq(0)
+
+      expect(occurrences.where(error_log_id: groups.map(&:id)).count).to eq(6)
+      expect(RailsErrorDashboard::Logger).to have_received(:error).with(/Occurrence retention/)
+    end
+
+    it "raises when the bucket table can't be asked about, as each write did" do
+      groups_with_old_occurrences(1)
+      allow(event_counts).to receive(:table_exists?).and_raise(ActiveRecord::ConnectionNotEstablished, "gone")
+
+      expect { job.delete_old_occurrences(cutoff) }.to raise_error(ActiveRecord::ConnectionNotEstablished)
+      expect(occurrences.count).to eq(3)
+    end
+  end
+
+  describe "the storm flush" do
+    let(:flush) { RailsErrorDashboard::Commands::FlushStormCounts }
+
+    # `count` buffered fingerprints RED has no group for yet, five events each
+    # in two 15-minute buckets.
+    def storm_entries(count, tag)
+      now = Time.current
+      Array.new(count) do |index|
+        {
+          "error_class" => "Storm#{tag}Error#{index}", "message" => "storm #{tag} #{index}",
+          "first_app_frame" => "app/models/s#{tag}#{index}.rb", "controller_name" => "c", "action_name" => "a",
+          "count" => 5, "first_seen_at" => (now - 20.minutes).iso8601, "last_seen_at" => now.iso8601,
+          "buckets" => { (now - 20.minutes).to_i.to_s => 2, now.to_i.to_s => 3 }
+        }
+      end
+    end
+
+    it "asks the catalog about the bucket table once a flush, for 3 fingerprints and for 9" do
+      create(:application, name: Rails.application.class.module_parent_name)
+
+      small = QueryGrowth.measure { expect(flush.call(entries: storm_entries(3, "A"))[:success]).to be(true) }
+      large = QueryGrowth.measure { expect(flush.call(entries: storm_entries(9, "B"))[:success]).to be(true) }
+
+      expect(catalog_queries_about(small, event_counts).size).to eq(1)
+      expect(catalog_queries_about(large, event_counts).size).to eq(1)
+      expect(event_counts.sum(:count)).to eq(60)
+    end
+  end
+end

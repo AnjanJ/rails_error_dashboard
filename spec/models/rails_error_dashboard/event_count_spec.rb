@@ -95,6 +95,61 @@ RSpec.describe RailsErrorDashboard::EventCount do
           .to eq(:unavailable)
       }.not_to raise_error
     end
+
+    # hardening-1-0-rc2/REQ-98. table_exists? goes to the database every
+    # time, so a caller writing many buckets asks once and says so.
+    describe "for a caller that has checked the table for its batch" do
+      it "writes without asking the catalog again, where it asks once a write otherwise" do
+        at = Time.utc(2026, 9, 19, 13, 0)
+
+        asked = QueryGrowth.measure { described_class.accumulate(error_log_id: group.id, bucket_at: at, count: 2) }
+        told = QueryGrowth.measure do
+          expect(described_class.accumulate(error_log_id: group.id, bucket_at: at, count: 3, table_checked: true)).to eq(:written)
+        end
+
+        expect(asked.catalog_count).to eq(1)
+        expect(told.catalog_count).to eq(0)
+        expect(described_class.find_by(error_log_id: group.id).count).to eq(5)
+      end
+
+      it "still re-raises a transient failure and degrades on a permanent one" do
+        allow(described_class).to receive(:where).and_raise(ActiveRecord::StatementInvalid, "gone")
+        expect {
+          described_class.accumulate(error_log_id: group.id, bucket_at: Time.current, count: 5, table_checked: true)
+        }.to raise_error(ActiveRecord::StatementInvalid)
+
+        allow(described_class).to receive(:where).and_raise(ArgumentError, "malformed")
+        expect(described_class.accumulate(error_log_id: group.id, bucket_at: Time.current, count: 5, table_checked: true))
+          .to eq(:unavailable)
+      end
+
+      it "still refuses a write with no group or no events" do
+        expect(described_class.accumulate(error_log_id: nil, bucket_at: Time.current, count: 5, table_checked: true)).to eq(:unavailable)
+        expect(described_class.accumulate(error_log_id: group.id, bucket_at: Time.current, count: 0, table_checked: true)).to eq(:unavailable)
+      end
+    end
+  end
+
+  # hardening-1-0-rc2/REQ-98. Why the callers above check for themselves: this
+  # answer is never taken from ActiveRecord's schema cache.
+  describe ".table_exists?" do
+    it "asks the database every time" do
+      run = QueryGrowth.measure { 3.times { expect(described_class.table_exists?).to be(true) } }
+
+      expect(run.catalog_count).to eq(3)
+    end
+
+    it "raises on a transient failure, so a caller retries instead of reading it as no table" do
+      allow(described_class.connection).to receive(:table_exists?).and_raise(ActiveRecord::ConnectionNotEstablished, "gone")
+
+      expect { described_class.table_exists? }.to raise_error(ActiveRecord::ConnectionNotEstablished)
+    end
+
+    it "answers false when the question fails for good" do
+      allow(described_class.connection).to receive(:table_exists?).and_raise(ArgumentError, "malformed")
+
+      expect(described_class.table_exists?).to be(false)
+    end
   end
 
   describe "a storm flush" do
