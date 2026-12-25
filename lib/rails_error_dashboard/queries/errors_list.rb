@@ -17,12 +17,12 @@ module RailsErrorDashboard
       end
 
       def call
-        # Each row shows its application's name when more than one application
-        # is listed; without the preload that was a query per row
-        # (hardening-1-0-rc2/REQ-96). The list reads a row's user_id, never
-        # its user, so the user is not preloaded: that was a query on the
+        # No preload here: the caller preloads what it reads and nothing else
+        # (hardening-1-0-rc2/REQ-96). The list preloads each row's application
+        # while it has an Application column. This used to preload the user,
+        # which the list never reads (a row shows its user_id): a query on the
         # host's table for every page, read by nothing.
-        query = ErrorLog.includes(:application)
+        query = ErrorLog.all
         query = apply_filters(query)
         query = apply_sorting(query)
         query

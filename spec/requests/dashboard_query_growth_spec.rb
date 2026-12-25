@@ -189,6 +189,7 @@ RSpec.describe "Dashboard query growth", type: :request do
     end
 
     it "hands the error list its page of errors already loaded, each with its application" do
+      # Three applications and no filter, so the Application column is shown.
       DashboardSeed.new.grow_to(3)
 
       get "/error_dashboard/errors"
@@ -201,6 +202,34 @@ RSpec.describe "Dashboard query growth", type: :request do
       # probe left is the layout's, for the retention banner.
       probes = statements_on("error_logs", "/errors").grep(/\ASELECT 1 AS one/i).grep_v(/last_seen_at/)
       expect(probes).to eq([])
+    end
+
+    # A preload nothing reads is what Bullet calls unused eager loading. The
+    # list has an Application column only when there is more than one
+    # application and it isn't filtered to one of them.
+    it "preloads the rows' applications for the Application column, and not when the list has none" do
+      seed = DashboardSeed.new.grow_to(2)
+      preloads = lambda do |path|
+        get "/error_dashboard#{path}"
+        [ controller.view_assigns.fetch("errors").includes_values, response.body.include?(">App</th>") ]
+      end
+
+      expect(preloads.call("/errors")).to eq([ [ :application ], true ])
+      expect(preloads.call("/errors?search=seed")).to eq([ [ :application ], true ])
+      expect(preloads.call("/errors?application_id=#{seed.applications.first.id}")).to eq([ [], false ])
+      # And no row reads its application there: the rows follow the same rule as the column.
+      expect(statements_on("applications", "/errors?application_id=#{seed.applications.first.id}").grep(/WHERE/)).to eq([])
+    end
+
+    it "preloads no application for a dashboard with one application" do
+      application = create(:application)
+      3.times { |index| create(:error_log, application: application, error_type: "OnlyApp#{index}") }
+
+      get "/error_dashboard/errors"
+
+      expect(controller.view_assigns.fetch("errors").includes_values).to eq([])
+      expect(statements_on("applications", "/errors").grep(/WHERE/)).to eq([])
+      expect(response.body).not_to include(">App</th>")
     end
 
     it "hands the overview its critical alerts already loaded" do

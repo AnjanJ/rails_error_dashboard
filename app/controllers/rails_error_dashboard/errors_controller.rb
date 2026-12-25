@@ -86,8 +86,11 @@ module RailsErrorDashboard
     end
 
     def index
-      # Use Query to get filtered errors
+      # Use Query to get filtered errors. Each row's application is preloaded
+      # exactly when the list has a column for it: a preload the page doesn't
+      # read is as much a finding for a host's Bullet as a load per row.
       errors_query = Queries::ErrorsList.call(filter_params)
+      errors_query = errors_query.includes(:application) if show_application_column?
 
       # Paginate with Pagy. raise_range_error makes pagy 43.x raise Pagy::RangeError
       # on out-of-range pages (e.g. ?page=999999) so application_controller.rb's
@@ -918,6 +921,15 @@ module RailsErrorDashboard
       @current_application_id = params[:application_id].presence
       @applications = Application.ordered_by_name.pluck(:name, :id)
     end
+
+    # The error list has an Application column when there is more than one
+    # application to tell apart and the list isn't already filtered to one.
+    # The view draws the column by it and the action preloads by it, so the
+    # two cannot disagree.
+    def show_application_column?
+      @applications.size > 1 && params[:application_id].blank?
+    end
+    helper_method :show_application_column?
 
     # True when a brand-new error cannot simply be put on top of this list: any
     # filter other than the application is active (the row may not match it), a
