@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require "rails_helper"
+# Loaded on first use by the helper; one example here names it before that.
+require "prosopite"
 
 # The helper the query-growth specs measure with (hardening-1-0-rc2/REQ-95,
 # REQ-96). Its own examples, because a measurement that depends on what ran
@@ -55,7 +57,7 @@ RSpec.describe QueryGrowth do
       model.where(error_log_id: group.id).update_all(count: 2)
     end
 
-    expect(run.count).to eq(7)
+    expect(run.count).to eq(7), run.statements.map { |sql| sql.truncate(140) }.join("\n")
     expect(run.lookups.size).to eq(5)
     expect(run.catalog_count).to eq(2)
     expect(run.lookups_by_shape.values.sort).to eq([ 2, 3 ])
@@ -73,6 +75,23 @@ RSpec.describe QueryGrowth do
 
     expect(described_class.lookup_difference(work.call(1, 1), work.call(4, 2))).to eq([])
     expect(described_class.lookup_difference(probing.call(1), probing.call(4)).size).to eq(1)
+  end
+
+  # Prosopite inspects the models the first time in a process it has an N+1 to
+  # describe, which asks the catalog. Simulated here by a query of our own at
+  # the point where it builds each report.
+  it "records the block's statements, not what Prosopite asks while it builds its report" do
+    allow(Prosopite).to receive(:fixes).and_wrap_original do |original, *arguments|
+      model.table_exists?
+      original.call(*arguments)
+    end
+
+    run = described_class.measure { [ 1, 2, 3 ].each { |count| model.where(count: count).to_a } }
+
+    expect(described_class.n_plus_one_report(run).size).to eq(1)
+    expect(Prosopite).to have_received(:fixes).at_least(:once)
+    expect(run.count).to eq(3)
+    expect(run.catalog_count).to eq(0)
   end
 
   it "leaves query-cache hits and transaction control out" do

@@ -78,9 +78,15 @@ module QueryGrowth
       lookups << sql if payload[:name] == "SCHEMA" || sql.match?(/\A\s*SELECT\b/i)
     end
 
+    # The recorder listens inside Prosopite's scan, not around it: only the
+    # block's own statements are recorded. Around it, the recorder also heard
+    # what Prosopite asks the database while it builds a report (it inspects
+    # the models, once per process), so the first measurement in a process to
+    # have something for Prosopite ran one statement more than the same code
+    # measured later.
     n_plus_ones = with_whole_call_stacks do
-      ActiveSupport::Notifications.subscribed(recorder, "sql.active_record") do
-        Prosopite.n_plus_one_queries { yield }
+      Prosopite.n_plus_one_queries do
+        ActiveSupport::Notifications.subscribed(recorder, "sql.active_record") { yield }
       end
     end
 
