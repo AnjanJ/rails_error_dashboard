@@ -12,10 +12,9 @@ module RailsErrorDashboard
     belongs_to :error_log, class_name: "RailsErrorDashboard::ErrorLog"
     has_one :context, class_name: "RailsErrorDashboard::ErrorOccurrenceContext", dependent: :delete
 
-    # Only define user association if User model exists
-    if defined?(::User)
-      belongs_to :user, optional: true
-    end
+    # The host's user model, or a `user` that answers nil where it has none
+    # (ErrorLogsRecord.belongs_to_host_user).
+    belongs_to_host_user
 
     validates :occurred_at, presence: true
     validates :error_log_id, presence: true

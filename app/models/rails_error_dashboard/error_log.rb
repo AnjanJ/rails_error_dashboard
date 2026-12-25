@@ -34,10 +34,9 @@ module RailsErrorDashboard
     # User association - works with both single and separate database
     # When using separate database, joins are not possible, but Rails
     # will automatically fetch users in a separate query when using includes()
-    # Only define association if User model exists
-    if defined?(::User)
-      belongs_to :user, optional: true
-    end
+    # The host's user model, or a `user` that answers nil where it has none
+    # (ErrorLogsRecord.belongs_to_host_user).
+    belongs_to_host_user
 
     # Association for tracking individual error occurrences
     has_many :error_occurrences, class_name: "RailsErrorDashboard::ErrorOccurrence", dependent: :destroy
@@ -497,16 +496,19 @@ module RailsErrorDashboard
       false
     end
 
-    private
-
-    # Override user association to use configured user model
-    def self.belongs_to(*args, **options)
-      if args.first == :user
-        user_model = RailsErrorDashboard.configuration.user_model
-        options[:class_name] = user_model if user_model.present?
-      end
-      super
+    # The e-mail of the host's user for this error, or nil: no user model, no
+    # such user, a model without an e-mail. Never raises. The host's model is
+    # the host's code, and this is read while an alert is built and while the
+    # error page is drawn (hardening-1-0-rc2/REQ-104).
+    # @return [String, nil]
+    def user_email
+      host_user = user
+      host_user.email.presence if host_user.respond_to?(:email)
+    rescue StandardError
+      nil
     end
+
+    private
 
     # Public method: Get user impact percentage
     def user_impact_percentage

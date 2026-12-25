@@ -67,6 +67,38 @@ module RailsErrorDashboard
       reflection
     end
 
+    # `belongs_to :user` for the host's user model (hardening-1-0-rc2/REQ-104):
+    # the model named in config.user_model, whatever it is called, or ::User
+    # when the setting is unset. Where there is no such Active Record model,
+    # `user` is defined to answer nil, so asking a row for its user never
+    # raises: a host need not have a class called User, and RED's Slack alert
+    # for an error with a user id once failed in every host that didn't.
+    #
+    # Called from a model's class body, so it reads what the host has set by
+    # the time RED's models load: its initializer has run by then (the engine
+    # touches no model before after_initialize).
+    def self.belongs_to_host_user
+      model = host_user_class_name
+      if model
+        belongs_to :user, class_name: "::#{model}", optional: true
+      else
+        define_method(:user) { nil }
+      end
+    end
+
+    # The host's user model, by name, or nil when the host has none RED can
+    # read rows of. RED's guess at a model when the setting is unset (Account,
+    # Member, Person) is deliberately not used: a user_id is not an account's
+    # id, and a guessed model would show another record's e-mail.
+    # @return [String, nil]
+    def self.host_user_class_name
+      name = RailsErrorDashboard.configuration.user_model.to_s.delete_prefix("::").presence || "User"
+      model = name.safe_constantize
+      name if model.is_a?(Class) && model < ActiveRecord::Base
+    rescue StandardError, LoadError
+      nil
+    end
+
     # Read-side half of the invalid-bytes defence. Capture scrubs what it
     # writes, but SQLite and MySQL will happily hold a row written before that
     # (or by anything else), and one such string takes down every page that

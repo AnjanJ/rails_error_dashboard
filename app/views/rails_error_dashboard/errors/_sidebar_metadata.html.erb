@@ -73,9 +73,9 @@
 
           <div class="mb-3">
             <small class="metadata-label d-block mb-1"><%= red_t("red.errors.sidebar.user") %></small>
-            <% if error.respond_to?(:user) && error.user %>
+            <% if (user_email = error.user_email) %>
               <%= link_to errors_path(user_id: error.user_id, unresolved: '0'), class: "text-decoration-none", title: red_t("red.errors.sidebar.view_user_errors") do %>
-                <strong><%= error.user.email %></strong><br>
+                <strong><%= user_email %></strong><br>
                 <small class="text-muted"><%= red_t("red.errors.sidebar.user_id", id: error.user_id) %></small>
               <% end %>
             <% elsif error.user_id %>

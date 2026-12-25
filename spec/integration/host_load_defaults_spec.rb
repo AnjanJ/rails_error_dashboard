@@ -97,7 +97,12 @@ RSpec.describe "A host on older load_defaults" do
       required.each { |model, names| names.each { |name| expect(presence.call(model, name).size).to eq(1), "#{model}##{name}" } }
       optional.each { |model, names| names.each { |name| expect(presence.call(model, name)).to eq([]), "#{model}##{name}" } }
       # And none is left out of the two lists.
-      named = RailsErrorDashboard::ErrorLogsRecord.descendants.flat_map do |model|
+      # RED's own models only: `descendants` also holds any subclass another
+      # example made of one, for as long as Ruby keeps it.
+      models = RailsErrorDashboard::ErrorLogsRecord.descendants.select do |model|
+        model.name.to_s.start_with?("RailsErrorDashboard::") && model.name.safe_constantize.equal?(model)
+      end
+      named = models.flat_map do |model|
         model.reflect_on_all_associations(:belongs_to).reject { |association| association.name == :user }.map { |association| [ model, association.name ] }
       end
       expect(named).to match_array((required.to_a + optional.to_a).flat_map { |model, names| names.map { |name| [ model, name ] } })
