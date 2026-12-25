@@ -301,4 +301,188 @@ RSpec.describe "Batch query growth" do
       expect(event_counts.sum(:count)).to eq(60)
     end
   end
+
+  describe "the batch actions" do
+    let(:commands) { RailsErrorDashboard::Commands }
+    let(:logs) { RailsErrorDashboard::ErrorLog }
+    let(:broadcaster) { RailsErrorDashboard::Services::ErrorBroadcaster }
+    let(:applications) { [ create(:application, name: "Billing"), create(:application, name: "Storefront") ] }
+    # The row every update broadcast sent, as HTML.
+    let(:broadcast_rows) { [] }
+
+    # The costliest shape of a batch: live updates on, so every row a batch
+    # changes is rendered and broadcast, and two applications, so the row has
+    # an Application cell with the application's name in it.
+    before do
+      config.enable_live_updates = true
+      allow(broadcaster).to receive(:available?).and_return(true)
+      allow(Turbo::StreamsChannel).to receive(:broadcast_prepend_to)
+      allow(Turbo::StreamsChannel).to receive(:broadcast_replace_to) { |_stream, html:, **| broadcast_rows << html }
+    end
+
+    def error_ids(count, tag, among: applications)
+      Array.new(count) do |index|
+        create(:error_log, application: among[index % among.size], error_type: "Batch#{tag}Error#{index}", message: "batch #{tag} #{index}").id
+      end
+    end
+
+    # Runs the action on 3 errors and on 9, and returns the two measurements.
+    def measured_on_3_and_9(tag)
+      [ [ 3, "#{tag}A" ], [ 9, "#{tag}B" ] ].map do |count, name|
+        ids = error_ids(count, name)
+        yield ids, :prepare
+        QueryGrowth.measure { expect(yield(ids, :act)).to include(success: true, count: count) }
+      end
+    end
+
+    it "resolves 3 errors and 9 with the same lookups" do
+      small, large = measured_on_3_and_9("Resolve") do |ids, step|
+        commands::BatchResolveErrors.call(ids, resolved_by_name: "Ada", resolution_comment: "fixed") if step == :act
+      end
+
+      expect(QueryGrowth.lookup_difference(small, large)).to eq([])
+      expect(logs.where(status: "resolved").count).to eq(12)
+      # Each row went out twice (the global table, its application's own),
+      # with the application's name in the global one.
+      expect(broadcast_rows.size).to eq(24)
+      expect(broadcast_rows.count { |html| html.include?("Billing") || html.include?("Storefront") }).to eq(12)
+    end
+
+    it "mutes 3 errors and 9, with a reason, with the same lookups" do
+      small, large = measured_on_3_and_9("Mute") do |ids, step|
+        commands::BatchMuteErrors.call(ids, muted_by: "Ada", reason: "known noise") if step == :act
+      end
+
+      expect(QueryGrowth.lookup_difference(small, large)).to eq([])
+      expect(logs.where(muted: true).count).to eq(12)
+      expect(RailsErrorDashboard::ErrorComment.where(body: "Muted notifications: known noise").count).to eq(12)
+      expect(broadcast_rows.size).to eq(24)
+    end
+
+    it "unmutes 3 errors and 9 with the same lookups" do
+      small, large = measured_on_3_and_9("Unmute") do |ids, step|
+        step == :prepare ? commands::BatchMuteErrors.call(ids, muted_by: "Ada") : commands::BatchUnmuteErrors.call(ids)
+      end
+
+      expect(QueryGrowth.lookup_difference(small, large)).to eq([])
+      expect(logs.where(muted: true).count).to eq(0)
+    end
+
+    it "deletes 3 errors and 9 with the same lookups" do
+      small, large = measured_on_3_and_9("Delete") do |ids, step|
+        commands::BatchDeleteErrors.call(ids) if step == :act
+      end
+
+      expect(QueryGrowth.lookup_difference(small, large)).to eq([])
+      expect(logs.count).to eq(0)
+    end
+
+    # The other side of loading the applications for the broadcast: a batch
+    # that broadcasts no Application cell must not load them.
+    it "reads its rows and nothing else when live updates are off" do
+      config.enable_live_updates = false
+      allow(broadcaster).to receive(:available?).and_call_original
+      ids = error_ids(9, "Quiet")
+
+      run = QueryGrowth.measure { commands::BatchResolveErrors.call(ids, resolved_by_name: "Ada") }
+
+      expect(run.lookups.size).to eq(1), run.lookups.join("\n")
+      expect(broadcast_rows).to be_empty
+    end
+
+    it "loads no application when the table has no Application column: one application" do
+      only = [ create(:application, name: "Only") ]
+      ids = error_ids(9, "Single", among: only)
+
+      run = QueryGrowth.measure { commands::BatchResolveErrors.call(ids, resolved_by_name: "Ada") }
+
+      expect(run.lookups.grep(/FROM \W?#{RailsErrorDashboard::Application.table_name}\W? WHERE/)).to eq([])
+      expect(broadcast_rows.size).to eq(18)
+    end
+
+    it "loads no application during a storm, when no row is broadcast" do
+      ids = error_ids(9, "Storm")
+      allow(broadcaster).to receive(:calm?).and_return(false)
+
+      run = QueryGrowth.measure { commands::BatchResolveErrors.call(ids, resolved_by_name: "Ada") }
+
+      expect(run.lookups.size).to eq(1), run.lookups.join("\n")
+      expect(broadcast_rows).to be_empty
+    end
+
+    it "still resolves every row when the applications can't be loaded for the broadcast" do
+      ids = error_ids(3, "Preload")
+      allow(broadcaster).to receive(:column_visibility).and_call_original
+      allow(broadcaster).to receive(:column_visibility).with(nil).and_raise(ActiveRecord::StatementInvalid, "cache down")
+
+      result = commands::BatchResolveErrors.call(ids, resolved_by_name: "Ada")
+
+      expect(result).to include(success: true, count: 3)
+    end
+  end
+
+  describe "the crash import" do
+    let(:crash_capture) { RailsErrorDashboard::Services::CrashCapture }
+    let(:find_application) { RailsErrorDashboard::Commands::FindOrCreateApplication }
+    let(:logs) { RailsErrorDashboard::ErrorLog }
+
+    around do |example|
+      Dir.mktmpdir("red_crash_growth") do |dir|
+        @dir = dir
+        example.run
+      end
+    end
+
+    before do
+      config.enable_crash_capture = true
+      config.crash_capture_path = @dir
+    end
+
+    def crash_files(count, tag)
+      Array.new(count) do |index|
+        path = File.join(@dir, "red_crash_#{tag}#{index}.json")
+        File.write(path, JSON.generate(
+          exception_class: "Crash#{tag}Error#{index}", message: "crash #{tag} #{index}",
+          backtrace: [ "app/models/user.rb:#{index + 1}:in 'save!'" ], timestamp: Time.now.utc.iso8601,
+          pid: 4000 + index, ruby_version: RUBY_VERSION, cause_chain: []
+        ))
+        path
+      end
+    end
+
+    it "resolves the application once for 3 crash files and once for 9" do
+      allow(find_application).to receive(:call).and_call_original
+
+      crash_files(3, "A")
+      crash_capture.import!
+      expect(find_application).to have_received(:call).once
+
+      crash_files(9, "B")
+      crash_capture.import!
+      expect(find_application).to have_received(:call).twice
+
+      expect(logs.where("error_type LIKE ?", "Crash%").count).to eq(12)
+      expect(Dir.children(@dir)).to be_empty
+    end
+
+    # As before: a file whose application can't be found is set aside, and the
+    # next file asks again, so one failure doesn't set every file aside.
+    it "sets aside only the file whose application lookup failed" do
+      calls = 0
+      allow(find_application).to receive(:call).and_wrap_original do |original, name|
+        calls += 1
+        raise ActiveRecord::ConnectionNotEstablished, "store down" if calls == 1
+
+        original.call(name)
+      end
+      crash_files(3, "C")
+
+      crash_capture.import!
+
+      expect(Dir.children(@dir).grep(/\.failed\z/).size).to eq(1)
+      expect(Dir.children(@dir).size).to eq(1)
+      expect(logs.where("error_type LIKE ?", "Crash%").count).to eq(2)
+      expect(calls).to eq(2)
+    end
+  end
 end

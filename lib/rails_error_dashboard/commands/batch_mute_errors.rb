@@ -20,7 +20,9 @@ module RailsErrorDashboard
       def call
         return { success: false, count: 0, errors: [ red_t("red.commands.no_error_ids") ] } if @error_ids.empty?
 
-        errors = ErrorLog.where(id: @error_ids)
+        # Each row's update is broadcast when live updates are on, so what the
+        # broadcasts read is loaded here for all the rows.
+        errors = Services::ErrorBroadcaster.rows_for_broadcast(ErrorLog.where(id: @error_ids))
         # Skipped on an app that updated the gem but hasn't migrated.
         mark = ErrorLog.column_names.include?("muted_by_verified") ? { muted_by_verified: @muted_by_verified } : {}
 
