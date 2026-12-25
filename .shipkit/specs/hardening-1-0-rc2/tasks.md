@@ -1139,7 +1139,7 @@ Rules for these tasks, on top of the ones above:
     A file overlap only (`find_or_increment_error.rb`).
   - Done when: the spec, `rspec spec/commands` and `bin/pre-release-test all` → 0 failures; a capture-path
     task, so `bin/benchmark`'s capture median is recorded against rc.2's
-    Done 2026-12-26 (`901cab4b`): a new error 4 SELECTs (5 with a user id), a recurrence 3, and a context
+    Done 2026-12-26 (`3e40d270`): a new error 4 SELECTs (5 with a user id), a recurrence 3, and a context
     one read where it took three. The application travels to the grouping command as `_application`, and
     the crash import passes its own. Both rows are still inserted with `create!` (block form): the first
     version used `new` and `save!`, and ten existing examples that stub `create!` failed.
@@ -1154,7 +1154,7 @@ Rules for these tasks, on top of the ones above:
     with that note and this task closes with no code.
   - After: T79
   - Done when: the spec → 0 failures on the Rails 7.2, 8.0 and 8.1 rows, or the requirement is dropped
-    Done 2026-12-26 (`f6bf1b1b`). Measured first, and REQ-102 stands: under the old setting a recurring
+    Done 2026-12-26 (`59ad7345`). Measured first, and REQ-102 stands: under the old setting a recurring
     capture read the application twice against once, a batch action once a row against never, a storm
     flush once for each group it reopened. `ErrorLogsRecord.belongs_to` now validates a required parent
     as current defaults do, for every host. Whether an association is required is still Rails' rule
@@ -1168,12 +1168,37 @@ Rules for these tasks, on top of the ones above:
     the installed gem has.
   - After: T71, T78, T79
   - Done when: the spec and `rspec spec/docs` → 0 failures
-    Done 2026-12-26 (`c4d51e44`). The spec also runs what the guide says: one capture gives Prosopite
+    Done 2026-12-26 (`eab0ecce`). The spec also runs what the guide says: one capture gives Prosopite
     nothing, two from one line give it statements from four of the five allowed files, and the allow list
     silences them. The guide tells a host not to allow `rails_error_dashboard` as a whole: RED's
     middleware is a frame of every request, so that entry would silence Prosopite for the host's own app.
     Bullet was checked by hand on captures, jobs, flushes and batch actions as well as pages: nothing at
-    `f6bf1b1b`, and the same probe on main reports the batch actions.
+    `59ad7345`, and the same probe on main reports the batch actions.
+
+- [x] **T82** An error's user is the host's user, whatever the model is called → REQ-104
+  - Files: app/models/rails_error_dashboard/error_logs_record.rb, error_log.rb, error_occurrence.rb,
+    lib/rails_error_dashboard/services/slack_payload_builder.rb,
+    app/views/rails_error_dashboard/errors/_sidebar_metadata.html.erb,
+    spec/integration/host_user_model_spec.rb, spec/fixtures/host_user_model_probe.rb
+  - Test: spec/integration/host_user_model_spec.rb boots the dummy app, each time in a process of its own,
+    as a host whose user model is named in `config.user_model` and is not called User, as one with a
+    `::User` and the setting unset, and as one whose setting names a class that isn't there: `user` is
+    that host's row, that host's row, and nil. In process: the Slack payload for an error with a user id
+    is built in a host with no user model (today NoMethodError) and reads "User #id"; a user model with
+    no `email` gives no e-mail and raises nothing; the error page shows the id.
+    Agreed 2026-12-26 ("yes to all", item 4).
+  - After: T80
+    A file overlap only (`error_logs_record.rb`).
+  - Done when: the spec, `rspec spec/models spec/lib spec/requests` → 0 failures on SQLite, PostgreSQL and
+    MySQL
+    Done 2026-12-26 (`aec643d4`). The Slack alert's NoMethodError was reproduced first, in the dummy app.
+    `ErrorLog#user_email` is new, and the only way the Slack payload and the error page read an e-mail.
+    Not changed, and still the maintainer's to decide: `Queries::UserEmails` reads `config.user_model`
+    only, so the pages that list users show no e-mails in a host that left the setting unset.
+    Found beside it and left: `ErrorLog#user_impact_percentage` and `#estimate_total_users` are private
+    and nothing calls them.
+    T80's list of every `belongs_to` walked `descendants` and failed under one seed once this task's spec
+    made subclasses; it takes RED's own models only now.
 
 ## After the gate
 Release steps, not tasks: each needs the maintainer's yes.

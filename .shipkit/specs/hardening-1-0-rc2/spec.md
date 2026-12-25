@@ -542,6 +542,21 @@ specs that scan every page keep them out".
   stands.
 - **REQ-103.** The guides shall say what a host that runs Prosopite or Bullet can expect on RED's pages and
   jobs, and name every statement RED repeats on purpose.
+- **REQ-104.** An error's `user`, and an occurrence's, shall be the host's user for its `user_id`: a row of
+  the model named in `config.user_model`, whatever that model is called, or of `::User` when the setting
+  is left unset. Where the host has no such model, where the name set can't be found, or where the class
+  is not an Active Record model, `user` shall be nil. Asking an error for its user or its user's e-mail
+  shall never raise.
+
+  Added under the No Known Gaps rule, 2026-12-26. `ErrorLog` overrides `belongs_to` to give `:user` the
+  class in `config.user_model`, but the override is defined at the end of the class, after
+  `belongs_to :user` has run, so it never applies; and the association is defined only where a `::User`
+  constant exists. Reproduced: in a host with no `::User` (the dummy app is one),
+  `SlackPayloadBuilder` calls `error_log.user` and raises NoMethodError for every error that has a user
+  id. The job rescues it and logs one line, so the Slack alert for that error is never sent.
+
+  RED's guess at a model when the setting is unset (`Account`, `Member`, `Person`) is not used here: a
+  `user_id` is not an account's id, and a guessed model would show another record's e-mail.
 
 ## Spikes (they decide requirements; no product code)
 - **S1, host conditions.** Which mechanism stores a capture through a host rollback, through prevented
