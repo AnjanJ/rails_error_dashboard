@@ -1,13 +1,15 @@
 # Handoff
 
-> Written 2026-12-25 at commit `749f8b00` on fix/query-loops. Not pushed.
+> Written 2026-12-25 on fix/query-loops, pushed as PR #405.
 
 ## In flight
 - PR 14 of rc.3's query-loop work (discussion #402) is complete on this branch, from main `1111de1d`: T63
   to T71, one commit each, plus `ba349ff6` (the growth helper no longer depends on test order) and
-  `749f8b00` (the list preloads applications only while it shows them). **Not pushed, no pull request.**
-- Before the push: the shipkit reviewer and spec-check, which need a session started in
-  rails_error_dashboard/ (this one was started in the parent folder). Then the maintainer's yes to push.
+  `749f8b00` (the list preloads applications only while it shows them). Pushed as **PR #405** with the
+  maintainer's yes (2026-12-25); not merged.
+- Still owed on #405: the shipkit reviewer and spec-check, which need a session started in
+  rails_error_dashboard/ (this one was started in the parent folder), and its CI read job by job. MySQL
+  8.0, MariaDB and the Rails 7.2 and 8.0 rows run there for the first time.
 - PR 15 (T72 to T78) and PR 16 (T79 to T81) are not started. Open tasks: T58, T62, T72 to T81.
 - #404, release-please's "release 1.0.1-rc.2": wrong version for rc.3, do not merge. rc.3 is cut with a
   `Release-As: 1.0.0-rc.3` commit.
@@ -15,13 +17,15 @@
   `red_test` databases on PostgreSQL 19 and MySQL: kept for the next two pull requests' cross-checks.
 
 ## Done this session
-- "yes to all" (2026-12-24). #399 merged as `1111de1d`; smoke test 16 of 16; replies posted on #368 and #402.
+- "yes to all" (2026-12-24), and again on 2026-12-25: push and open the pull request, keep the two
+  orders T66 and T67 define, leave #404 alone.
+- From the first: #399 merged as `1111de1d`; smoke test 16 of 16; replies posted on #368 and #402.
 - T63 `f0cc9762`, T64 `3ea336bf`, T65 `f3af5845`, T66 `56e89523`, T67 `06a448c2`, T68 `8a9c552b`, T69
   `6442d8a0`, T70 `7fc5e964`, T71 `22ad7f67`.
 - Every GET route (26) is requested at two data sizes; none grows and none gives Prosopite anything to
   report. Before, at size 5: Overview 138 statements, Platform Comparison 113, Correlation 80, Analytics
   79, User Impact 20. After, at either size: 54, 26, 28, 42, 11.
-- Full suite at `22ad7f67`: 7,960 examples, 0 failures, 29 pending. Every task's specs on SQLite,
+- Full suite at `62038f55`: 7,962 examples, 0 failures, 29 pending. Every task's specs on SQLite,
   PostgreSQL 19 and MySQL. Chaos tests (7 apps, 1,742 assertions) on every commit.
 - By hand, in the scratch worktree at `749f8b00`: 28 page requests, 0 Prosopite reports, 0 Bullet notes
   at both sizes. Whole-suite Prosopite scan: 978 notifications in 227 examples before, 603 in 169 after;
@@ -32,12 +36,10 @@
   pagy, action_text-trix, crass (2026-12-24) and simplecov (2026-12-25).
 
 ## Next step
-In a session started in rails_error_dashboard/: run the shipkit reviewer for REQ-95, REQ-96, REQ-97 and
-REQ-100 and spec-check, then ask to push and open PR 14. Then T72.
+Read #405's CI. In a session started in rails_error_dashboard/: the shipkit reviewer for REQ-95, REQ-96,
+REQ-97 and REQ-100, and spec-check. Merging #405 needs its own yes. T72 starts from main after the merge.
 
 ## Open questions
-- Two orders are now defined that were the database's: a version's platforms and a SHA's versions sorted
-  without regard to case (T66), and a tie between platforms going to the one that sorts first (T67).
 - Merge #371, #372, #397, #401, #403 after reading their changelogs: each its own yes.
 - T58's "Done when" still names #380, closed unmerged. Drop #380?
 - New dates for rc.3 and 1.0.0.

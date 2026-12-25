@@ -923,8 +923,8 @@ Rules for these tasks, on top of the ones above:
     spec/queries/correlation_recurring_event_volume_spec.rb` → 0 failures
     Done 2026-12-25 (`56e89523`): 43 and 82 statements before on Correlation, 67 and 79 on Overview; flat
     after. `multi_error_users` takes `emails_for:` and Queries::UserEmails looks the users up in one query.
-    **For the maintainer to confirm:** a version's platforms and a SHA's versions are now sorted without
-    regard to case. They came out in the database's scan order, which changed when the queries became one.
+    A version's platforms and a SHA's versions are now sorted without regard to case. They came out in the
+    database's scan order, which changed when the queries became one. Confirmed 2026-12-25.
 - [x] **T67** Analytics asks once for its top types and users → REQ-95, REQ-96
   - Files: lib/rails_error_dashboard/queries/analytics_stats.rb,
     lib/rails_error_dashboard/queries/recurring_issues.rb, spec/requests/dashboard_query_growth_spec.rb,
@@ -936,8 +936,8 @@ Rules for these tasks, on top of the ones above:
   - After: T66
   - Done when: the page spec and `rspec spec/queries` → 0 failures
     Done 2026-12-25 (`06a448c2`): 64 and 79 statements before, 43 at both sizes after.
-    **For the maintainer to confirm:** when two platforms have as many groups of a type, the pattern
-    insight reads the one that sorts first. It was whichever the database returned first.
+    When two platforms have as many groups of a type, the pattern insight reads the one that sorts first.
+    It was whichever the database returned first. Confirmed 2026-12-25.
 - [x] **T68** User Impact and the digest read their sample rows in one query → REQ-95, REQ-96, REQ-98
   - Files: lib/rails_error_dashboard/queries/user_impact_summary.rb,
     lib/rails_error_dashboard/services/digest_builder.rb, spec/requests/dashboard_query_growth_spec.rb,
