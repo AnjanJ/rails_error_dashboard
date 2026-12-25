@@ -25,7 +25,8 @@ RSpec.describe "Dashboard query growth", type: :request do
   ]
 
   # `shows_seed: false` is for a page that lists no stored rows. A path that
-  # needs a row's id is a lambda, called with the seed.
+  # needs a row's id is a lambda, called with the seed. `prepare` runs in the
+  # example before the page is requested.
   pages = {
     "Settings" => { path: "/settings", shows_seed: false },
     "Health" => { path: "/health", shows_seed: false },
@@ -56,6 +57,11 @@ RSpec.describe "Dashboard query growth", type: :request do
     "Error page" => { path: ->(seed) { "/errors/#{seed.first_error.id}" } },
     "Error page, one occurrence" => {
       path: ->(seed) { "/errors/#{seed.first_error.id}?occurrence=#{seed.first_occurrence.id}" }
+    },
+    # What an open error list renews its live-update tokens with: JSON, no rows.
+    "Live-update tokens" => {
+      path: "/errors/live_streams", shows_seed: false,
+      prepare: -> { allow(RailsErrorDashboard::Services::ErrorBroadcaster).to receive(:available?).and_return(true) }
     }
   }
 
@@ -81,6 +87,7 @@ RSpec.describe "Dashboard query growth", type: :request do
 
   pages.each do |name, page|
     it "#{name} runs the same statements with #{small} and with #{large} of everything" do
+      instance_exec(&page[:prepare]) if page[:prepare]
       seed = DashboardSeed.new.grow_to(small)
       path = page[:path].respond_to?(:call) ? page[:path].call(seed) : page[:path]
       small_run, small_status, small_bytes = measure_page(path)
@@ -98,6 +105,40 @@ RSpec.describe "Dashboard query growth", type: :request do
       reported = QueryGrowth.n_plus_one_report(small_run) | QueryGrowth.n_plus_one_report(large_run)
       expect(reported).to be_empty,
         "Prosopite would report #{reported.size} N+1 on #{path}:\n  #{reported.join("\n  ")}"
+    end
+  end
+
+  # hardening-1-0-rc2/REQ-97: every GET route the engine draws is requested
+  # above, so a new page cannot ship without these checks. A route is matched
+  # to a page by the controller and action its path leads to.
+  describe "the routes it covers" do
+    # [controller, action] of the GET routes that none of the given pages requests.
+    def unrequested_routes(pages)
+      routes = RailsErrorDashboard::Engine.routes
+      row = Struct.new(:id).new(1)
+      seed = Struct.new(:applications, :first_error, :first_occurrence).new([ row ], row, row)
+      requested = pages.values.map do |page|
+        path = page[:path].respond_to?(:call) ? page[:path].call(seed) : page[:path]
+        routes.recognize_path(path.split("?").first, method: :get).values_at(:controller, :action)
+      end
+      drawn = routes.routes.select { |route| route.verb == "GET" }.map { |route| route.defaults.values_at(:controller, :action) }
+
+      drawn.uniq - requested
+    end
+
+    it "are every GET route the engine draws" do
+      expect(RailsErrorDashboard::Engine.routes.routes.count { |route| route.verb == "GET" }).to be >= 26
+      expect(unrequested_routes(pages)).to eq([]),
+        "These GET routes are not in the `pages` list of #{__FILE__}, so nothing checks that their " \
+        "statements stay flat: #{unrequested_routes(pages).map { |route| route.join('#') }.join(', ')}"
+    end
+
+    it "would name a route that no page requests" do
+      without_storms = pages.reject { |_name, page| page[:path] == "/errors/storms" }
+      without_the_error_page = pages.reject { |name, _page| name.start_with?("Error page") }
+
+      expect(unrequested_routes(without_storms)).to eq([ %w[rails_error_dashboard/errors storms] ])
+      expect(unrequested_routes(without_the_error_page)).to eq([ %w[rails_error_dashboard/errors show] ])
     end
   end
 
