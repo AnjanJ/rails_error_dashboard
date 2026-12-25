@@ -72,6 +72,34 @@ RSpec.describe "Batch query growth" do
     end
   end
 
+  describe "the baseline calculation" do
+    let(:calculator) { RailsErrorDashboard::Services::BaselineCalculator }
+    let(:baselines) { RailsErrorDashboard::ErrorBaseline }
+
+    around { |example| travel_to(Time.utc(2026, 11, 5, 17, 30, 0)) { example.run } }
+
+    # `count` more (error type, platform) pairs, each with events in every lookback.
+    def pairs_with_events(count, tag)
+      count.times do |index|
+        group = create(:error_log, error_type: "Baseline#{tag}Error#{index}", platform: "P#{tag}#{index}", occurred_at: 30.days.ago)
+        [ 3.hours.ago, 2.days.ago, 10.days.ago ].each { |at| occurrences.create!(error_log: group, occurred_at: at) }
+        event_counts.create!(error_log_id: group.id, bucket_at: event_counts.bucket_for(4.days.ago), count: 2)
+      end
+    end
+
+    it "asks the same of the database for 3 and for 9 (error type, platform) pairs" do
+      pairs_with_events(3, "A")
+      small = QueryGrowth.measure { expect(calculator.calculate_all_baselines).to eq(calculated: 9) }
+      pairs_with_events(6, "B")
+      large = QueryGrowth.measure { expect(calculator.calculate_all_baselines).to eq(calculated: 27) }
+
+      expect(QueryGrowth.lookup_difference(small, large)).to eq([])
+      expect(QueryGrowth.n_plus_one_report(large)).to eq([])
+      expect(catalog_queries_about(large, event_counts).size).to eq(1)
+      expect(baselines.count).to eq(27)
+    end
+  end
+
   describe "the storm flush" do
     let(:flush) { RailsErrorDashboard::Commands::FlushStormCounts }
 
