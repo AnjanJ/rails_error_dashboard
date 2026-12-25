@@ -906,7 +906,7 @@ Rules for these tasks, on top of the ones above:
     caught. On the seed four resolution times move by 0.01 and nothing else the class returns changes.
     `platform_stability_scores` has no memo of its own: what it reads is memoized, so reading it again
     runs no query.
-- [ ] **T66** Correlation asks once for all versions, SHAs, platforms and users → REQ-95, REQ-96
+- [x] **T66** Correlation asks once for all versions, SHAs, platforms and users → REQ-95, REQ-96
   - Files: lib/rails_error_dashboard/queries/error_correlation.rb,
     app/controllers/rails_error_dashboard/errors_controller.rb, spec/requests/dashboard_query_growth_spec.rb,
     spec/lib/rails_error_dashboard/queries/error_correlation_spec.rb
@@ -921,7 +921,11 @@ Rules for these tasks, on top of the ones above:
     A file overlap only (the page spec, and `platform_specific_errors` uses T64's breakdown).
   - Done when: the page spec and `rspec spec/lib/rails_error_dashboard/queries/error_correlation_spec.rb
     spec/queries/correlation_recurring_event_volume_spec.rb` → 0 failures
-- [ ] **T67** Analytics asks once for its top types and users → REQ-95, REQ-96
+    Done 2026-12-25 (`56e89523`): 43 and 82 statements before on Correlation, 67 and 79 on Overview; flat
+    after. `multi_error_users` takes `emails_for:` and Queries::UserEmails looks the users up in one query.
+    **For the maintainer to confirm:** a version's platforms and a SHA's versions are now sorted without
+    regard to case. They came out in the database's scan order, which changed when the queries became one.
+- [x] **T67** Analytics asks once for its top types and users → REQ-95, REQ-96
   - Files: lib/rails_error_dashboard/queries/analytics_stats.rb,
     lib/rails_error_dashboard/queries/recurring_issues.rb, spec/requests/dashboard_query_growth_spec.rb,
     spec/queries/analytics_page_counting_spec.rb
@@ -931,7 +935,10 @@ Rules for these tasks, on top of the ones above:
     request.
   - After: T66
   - Done when: the page spec and `rspec spec/queries` → 0 failures
-- [ ] **T68** User Impact and the digest read their sample rows in one query → REQ-95, REQ-96, REQ-98
+    Done 2026-12-25 (`06a448c2`): 64 and 79 statements before, 43 at both sizes after.
+    **For the maintainer to confirm:** when two platforms have as many groups of a type, the pattern
+    insight reads the one that sorts first. It was whichever the database returned first.
+- [x] **T68** User Impact and the digest read their sample rows in one query → REQ-95, REQ-96, REQ-98
   - Files: lib/rails_error_dashboard/queries/user_impact_summary.rb,
     lib/rails_error_dashboard/services/digest_builder.rb, spec/requests/dashboard_query_growth_spec.rb,
     spec/queries/user_impact_summary_spec.rb, spec/services/digest_builder_spec.rb
@@ -940,7 +947,9 @@ Rules for these tasks, on top of the ones above:
     runs the same statements with 3 and with 9 error types, and counts its current period once.
   - After: T63
   - Done when: the page spec and the two specs → 0 failures on every database row in CI
-- [ ] **T69** The error list and the error page load each thing once → REQ-95, REQ-96
+    Done 2026-12-25 (`8a9c552b`): Queries::LatestGroupByType, a join on each type's latest instant (no
+    window function). Run here on SQLite, PostgreSQL 19 and MySQL; MySQL 8.0 and MariaDB run in CI.
+- [x] **T69** The error list and the error page load each thing once → REQ-95, REQ-96
   - Files: lib/rails_error_dashboard/queries/errors_list.rb,
     lib/rails_error_dashboard/queries/critical_alerts.rb, lib/rails_error_dashboard/queries/baseline_stats.rb,
     app/models/rails_error_dashboard/error_log.rb, app/controllers/rails_error_dashboard/errors_controller.rb,
@@ -955,20 +964,33 @@ Rules for these tasks, on top of the ones above:
     other reader of `ErrorsList` uses it.
   - After: T63
   - Done when: the page spec and `rspec spec/requests` → 0 failures
-- [ ] **T70** A comment created through its error doesn't load the error again → REQ-100
+    Done 2026-12-25 (`6442d8a0`, corrected by `749f8b00`): comments 3 statements to 1, cascade patterns 4
+    to 2, related errors, the list's page and the critical alerts loaded before the view. The first commit
+    preloaded `application` for every list; the Bullet probe reported that as unused on a list with no
+    Application column, so the second ties the preload to the column. `ErrorsList` no longer preloads the
+    user. Left as they are, each one statement asking a different question whatever the data (measured in
+    tasks/scratch/query-loops/list-and-show.txt): the three baseline reads, which the query cache already
+    serves the second time; the error looked up again by `SimilarErrors` and `CoOccurringErrors`; the two
+    reads of occurrence timestamps. So `baseline_stats.rb`, `error_log.rb`, `critical_alerts.rb` and the
+    `_timeline`, `_similar_errors`, `_error_cascades` and `overview` views in Files were not changed.
+- [x] **T70** A comment created through its error doesn't load the error again → REQ-100
   - Files: app/models/rails_error_dashboard/error_log.rb, spec/models/error_log_comments_inverse_spec.rb
   - Test: `error.comments.create!` runs no SELECT on `error_logs`, and neither do `MuteError`,
     `SnoozeError`, `UpdateErrorStatus`, `AddErrorComment` or a `BatchMuteErrors` of five errors with a
     reason, beyond the load of the errors themselves. Fails on today's code with one SELECT per comment.
   - After: none
   - Done when: the spec → 0 failures on the Rails 7.2, 8.0 and 8.1 rows
-- [ ] **T71** Every GET route is in the page spec → REQ-97
+    Done 2026-12-25 (`7fc5e964`) on Rails 8.1 and three databases; the 7.2 and 8.0 rows run in CI.
+- [x] **T71** Every GET route is in the page spec → REQ-97
   - Files: spec/requests/dashboard_query_growth_spec.rb
   - Test: the spec reads `RailsErrorDashboard::Engine.routes` and fails, naming the route, for a GET route
     it doesn't request. The live-updates stream is requested with its token and read to its first event.
     Break: a GET route drawn in the example fails it.
   - After: T65, T66, T67, T68, T69
   - Done when: the spec → 0 failures, and `spec-check` finds a test for REQ-95, REQ-96 and REQ-97
+    Done 2026-12-25 (`22ad7f67`): all 26 GET routes. `live_streams` is not an event stream: it answers the
+    list's token renewal with JSON, so it is requested like any page. `spec-check` has not run (no shipkit
+    in the session that did this).
 
 - [ ] **T72** One catalog check a batch, and occurrence retention writes its buckets a batch at a time → REQ-98
   - Files: app/models/rails_error_dashboard/event_count.rb, app/jobs/rails_error_dashboard/retention_cleanup_job.rb,
