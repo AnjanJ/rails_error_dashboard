@@ -1056,6 +1056,9 @@ Rules for these tasks, on top of the ones above:
     "retries once as an update when another writer created the row first" wrapped `find_by`, the per-key
     read this task removes. It makes the other writer's row appear at the flush's first read now, and
     asserts the same outcome.
+    Missed at the time, repaired in `10c5214a`: three more existing examples stubbed
+    `find_or_initialize_by`, which this task stopped calling, and passed without their failure ever
+    happening (two in flush_swallowed_exceptions_spec.rb, one in rack_attack_tracker_spec.rb).
 - [x] **T76** The storm flush reads its candidate groups once → REQ-98
   - Files: lib/rails_error_dashboard/commands/flush_storm_counts.rb,
     spec/integration/batch_query_growth_spec.rb, spec/commands/flush_storm_counts_spec.rb
@@ -1079,6 +1082,10 @@ Rules for these tasks, on top of the ones above:
     no claim when one entry hits a transient store failure" failed the second call of
     `ErrorLog.unresolved`, the per-entry lookup this task removes. It fails the second bucket write now
     and asserts the same outcome.
+    Missed at the time, repaired in `10c5214a`: flush_storm_counts_concurrency_spec.rb's INSERT race
+    stubbed the per-entry lookups and `ErrorLog.create!`; the batch's read found the row first and the
+    race was never run. The command calls `create!` again (block form), and the race also has an example
+    with nothing stubbed.
     `bin/benchmark`, 2026-12-26: storm check 3.39 µs calm, 4.83 µs shedding, 4.67 µs with the breaker open
     (rc.2's changelog: 3.39 and 4.57). As expected: the task changes the flush, which runs in a job, not
     the check.
