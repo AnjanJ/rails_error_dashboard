@@ -834,7 +834,7 @@ Added under the No Known Gaps rule; the maintainer is told. Due before 1.0.0.
   - Done when: the spec → 0 failures, and the same dispatched `smoke-test-demo.yml` run as T60's passes
     Done 2026-12-24: run 51637643815, as T60.
   - Added 2026-12-11 under the No Known Gaps rule, found while building T60; the maintainer is told.
-- [ ] **T62** REQ-50's chaos phase cites it the way every other test does → REQ-50
+- [x] **T62** REQ-50's chaos phase cites it the way every other test does → REQ-50
   - Files: test/pre_release/chaos/phase_q_host_conditions.rb
   - Test: `git grep -F "hardening-1-0-rc2/REQ-50"` finds `phase_q_host_conditions.rb`; its header says
     `(hardening-1-0-rc2, REQ-50)`, which a search for `<feature>/REQ-N` (spec-check, the reviewer) misses.
@@ -842,6 +842,8 @@ Added under the No Known Gaps rule; the maintainer is told. Due before 1.0.0.
   - Done when: that grep finds the file and `bin/pre-release-test full_host_conditions` passes
   - Added 2026-12-11 under the No Known Gaps rule, found by the shipkit reviewer on T60's branch; outside
     that branch's area, so a task due before the next release. The maintainer is told.
+    Done 2026-12-26, with the maintainer's yes: the header reads `(hardening-1-0-rc2/REQ-50)`, the grep
+    finds the file, and `bin/pre-release-test full_host_conditions` passes (23 assertions).
 
 ## Query loops (rc.3, from discussion #402, 2026-12-24)
 **Confirmed by the maintainer on 2026-12-24**, with Prosopite as a development and test gem and the three
@@ -1199,6 +1201,20 @@ Rules for these tasks, on top of the ones above:
     and nothing calls them.
     T80's list of every `belongs_to` walked `descendants` and failed under one seed once this task's spec
     made subclasses; it takes RED's own models only now.
+- [x] **T83** The pages that list users read e-mails from the model an error's user is a row of → REQ-104
+  - Files: lib/rails_error_dashboard/queries/user_emails.rb, app/models/rails_error_dashboard/error_log.rb,
+    spec/queries/user_emails_spec.rb, docs/guides/CONFIGURATION.md and its Jekyll copy
+  - Test: spec/queries/user_emails_spec.rb: with the setting unset and a `::User`, the lists show that
+    user's e-mail (today "User #7"); the setting wins where the host has both; a class given for the
+    setting, a missing class, a class that can't be asked for rows and a model that raises all label by
+    id and raise nothing; no users, no lookup.
+    Agreed 2026-12-26 ("yes to all", items 2 and 3).
+  - After: T82
+  - Done when: the spec and `rspec spec/queries spec/lib spec/requests` → 0 failures on SQLite, PostgreSQL
+    and MySQL
+    Done 2026-12-26. `Queries::UserEmails` had no spec of its own; it has one now. With it, as agreed,
+    `ErrorLog#user_impact_percentage` and `#estimate_total_users` are removed: private, and nothing called
+    them.
 
 ## After the gate
 Release steps, not tasks: each needs the maintainer's yes.
