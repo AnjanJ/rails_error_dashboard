@@ -1,6 +1,6 @@
 # Handoff
 
-> Written 2026-12-26 on fix/query-loops-capture, as PR 16 was opened from it.
+> Written 2026-12-26 on fix/query-loops-capture, after PR 16 (#407) went green on `b58bb067`.
 
 ## In flight
 - rc.3's query-loop work (discussion #402) is three pull requests. All 20 tasks, T63 to T82, are done.
@@ -8,9 +8,10 @@
   - PR 15, jobs, flushes, batch actions and rake tasks (T72 to T78): merged as `d167e1ea` (#406) on
     2026-12-25, with the maintainer's yes, after both its runs were green (29 pass, 1 skipped by its
     path filter).
-  - PR 16, the capture path, host defaults, the guide and the user model (T79 to T82): branch
-    fix/query-loops-capture, rebased onto main `d167e1ea` and pushed with the maintainer's yes. **Not
-    merged, and not to be merged without another yes.**
+  - PR 16, the capture path, host defaults, the guide and the user model (T79 to T82): #407, from
+    fix/query-loops-capture, rebased onto main `d167e1ea` and pushed with the maintainer's yes. Both
+    runs on `b58bb067` are green (29 pass, 1 skipped by its path filter). **Not merged, and not to be
+    merged without another yes.**
 - The shipkit reviewer and spec-check ran on none of the three: the sessions that did the work were
   started in the parent folder.
 - Open tasks: T58, T62.
@@ -38,6 +39,13 @@
 - Deliberate breaks, all caught: 8, 6 and 9. Each task on SQLite, PostgreSQL 19 and MySQL.
 - Full suite at `aec643d4`: 8,086 examples, 0 failures, 29 pending (main's 29). Main's four runs on
   `d167e1ea` are green.
+- **#407's first CI run was red, 14 of 30 jobs, and it was not this branch.** It started at 00:01 UTC,
+  and two existing examples fail in the first hour of the UTC day: one puts an error "1 hour ago" and
+  reads today's total (analytics_cache_manager_spec.rb, every unit row), one puts 20 errors "i minutes
+  ago" and expects today's spike (query_integration_spec.rb, system tests). Each of the 14 jobs failed
+  on exactly one of the two. Reproduced locally in the same hour, and fixed in `b58bb067` by running
+  both groups at midday; the assertions are unchanged. The next CI run and a local full suite (8,086
+  examples, 0 failures) both ran inside that hour and passed.
 - `bin/benchmark`: sync capture 1.19 ms before T79 and 0.93 ms after, async 108 and 98 µs; the storm
   check, untouched, 3.39 and 3.11 µs in the same two runs.
 - By hand at the tip, in the worktree: the whole suite under Prosopite, 499 notifications (978 before
@@ -95,3 +103,10 @@ Read PR 16's runs. With a yes: squash-merge it and read main's runs. Then the rc
 - The worktree's batch probe counts one-time schema loads as catalog queries: run sizes `3,3,9` in
   defined order and compare the second and third.
 - Send a Write and the commit that stages its file in separate steps.
+- A fixture "N minutes ago" with an assertion about today fails for the first N minutes of the UTC day.
+  CI seldom runs then, so such an example can sit for months. Only the first two minutes of the day are
+  still untested for the rest of the suite: the red run executed everything between 00:02 and 00:06.
+- A scratch harness that shifted the clock for every example (a global around hook with travel_to) ran
+  inside the examples' own around hooks and overrode their time travel, so its failures meant nothing.
+  It also left red records, cleared by the full suite and by one honest rerun. To test a time of day,
+  run at that time of day, or travel inside the example.
