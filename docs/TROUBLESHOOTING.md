@@ -1231,6 +1231,20 @@ blame, repository links, links that 404, slow error pages, and clearing the cach
 
 ---
 
+### Prosopite or Bullet Reports a Query From RED
+
+**Problem**: Prosopite raises or logs an N+1 whose call stack is in `rails_error_dashboard`, usually in a
+test or a job that reports several errors.
+
+**Solution**: a capture repeats a few lookups on purpose, and two captures in one request or job
+look like an N+1 to Prosopite.
+[Running Prosopite or Bullet in Your App](guides/DATABASE_OPTIMIZATION.md#running-prosopite-or-bullet-in-your-app)
+lists them and shows the `Prosopite.allow_stack_paths` entries for them. Don't allow
+`rails_error_dashboard` as a whole: RED's middleware is in the call stack of every request, so
+that entry would silence Prosopite for your whole app.
+
+---
+
 ## Multi-App Setup Problems
 
 ### Errors from Wrong Application Appearing

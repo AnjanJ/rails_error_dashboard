@@ -96,6 +96,12 @@ RSpec.describe RailsErrorDashboard::Services::AnalyticsCacheManager do
   end
 
   describe "what invalidates the dashboard caches" do
+    # At midday. These examples put an error "an hour ago" and read today's
+    # total, and for the first hour of the UTC day an hour ago is yesterday:
+    # "recomputes DashboardStats after clear" failed on every CI row of a run
+    # that started at 00:01 UTC (2026-12-26).
+    around { |example| travel_to(Time.current.noon) { example.run } }
+
     let(:cache) { with_cache(ActiveSupport::Cache::MemoryStore.new) }
     let!(:application) { create(:application) }
 

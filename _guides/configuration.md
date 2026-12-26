@@ -48,7 +48,7 @@ Reference for the configuration options, with their defaults.
 | `dashboard_password` | String | `"youshallnotpass"` | Password for HTTP Basic Auth (ENV: `ERROR_DASHBOARD_PASSWORD`) |
 | `authenticate_with` | Lambda/Proc/Callable | `nil` | Custom auth lambda executed in controller context. When set, replaces HTTP Basic Auth. Return truthy to allow, falsy to deny (403). |
 | `dashboard_actor` | Lambda/Proc/Callable | `nil` | Who resolves or mutes an error, from your app's own login: a lambda run in controller context, as `authenticate_with` is, returning a name or `nil`, for example `-> { current_user&.email }`. The name it returns is recorded, and the resolve and mute forms say so instead of asking for a name. When it is `nil`, returns `nil` or blank, or raises (logged as "dashboard_actor raised"), the name typed in the form is recorded, and the error page marks it unverified. Assigning isn't affected: the assignee is who should investigate, not who acted |
-| `user_model` | String | `nil` (auto-detected) | Model name for user associations. The generated initializer sets `"User"` |
+| `user_model` | String | `nil` (auto-detected) | The model an error's `user` is a row of, whatever it is called: `"Account"`, `"Admin::Member"`. Left unset, an error's `user` is a `User` when your app has that model and `nil` when it doesn't; only the user count behind impact figures is auto-detected. Read when RED's models load, so set it in the initializer. The generated initializer sets `"User"` |
 
 ### Multi-App Support
 
