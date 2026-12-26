@@ -99,7 +99,7 @@ module RailsErrorDashboard
       def self.user_block(error_log, locale)
         return nil unless error_log.user_id.present?
 
-        user_email = error_log.user&.email ||
+        user_email = error_log.user_email ||
           NotificationHelpers.t("red.notifications.error_alert.user_fallback", locale, id: error_log.user_id)
 
         {

@@ -819,10 +819,15 @@ module RailsErrorDashboard
         # The size net runs last, on everything the row and its occurrence
         # context will hold: MySQL rejects the whole INSERT for one TEXT value
         # over 65,535 bytes, and that used to lose the error.
+        #
+        # _application is the application found above. A new group is
+        # validated against it, so the capture doesn't read the row it has just
+        # read (hardening-1-0-rc2/REQ-99).
         attributes = ErrorLog.clamp_text_attributes(attributes)
         error_log = ErrorLog.find_or_increment_by_hash(
           error_hash,
-          attributes.merge(error_hash: error_hash, _error_hash_v1: error_hash_v1, _context_fidelity: storm_lite ? "lite" : nil)
+          attributes.merge(error_hash: error_hash, _error_hash_v1: error_hash_v1, _context_fidelity: storm_lite ? "lite" : nil,
+                           _application: application)
         )
 
         # OTel: now that the error_log exists, attach its id + dedup flag + severity
