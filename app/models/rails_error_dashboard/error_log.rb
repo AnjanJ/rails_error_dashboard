@@ -507,30 +507,5 @@ module RailsErrorDashboard
     rescue StandardError
       nil
     end
-
-    private
-
-    # Public method: Get user impact percentage
-    def user_impact_percentage
-      return 0 unless user_id.present?
-
-      affected_users = Services::PriorityScoreCalculator.unique_users_affected(error_type)
-      return 0 if affected_users.zero?
-
-      # Get total active users from config or estimate
-      total_users = RailsErrorDashboard.configuration.total_users_for_impact || estimate_total_users
-      return 0 if total_users.zero?
-
-      ((affected_users.to_f / total_users) * 100).round(1)
-    end
-
-    def estimate_total_users
-      # Estimate based on users who had any activity in last 30 days
-      if defined?(::User)
-        ::User.where("created_at >= ?", 30.days.ago).count
-      else
-        100 # Default fallback
-      end
-    end
   end
 end
