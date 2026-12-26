@@ -547,6 +547,9 @@ specs that scan every page keep them out".
   is left unset. Where the host has no such model, where the name set can't be found, or where the class
   is not an Active Record model, `user` shall be nil. Asking an error for its user or its user's e-mail
   shall never raise.
+  The pages that list users shall read their e-mails from the same model: the one named in the setting,
+  or `::User` when it is unset (added 2026-12-26: they read the setting only, so a host that left it unset
+  saw "User #7" on the lists while the error page showed that user's e-mail).
 
   Added under the No Known Gaps rule, 2026-12-26. `ErrorLog` overrides `belongs_to` to give `:user` the
   class in `config.user_model`, but the override is defined at the end of the class, after
