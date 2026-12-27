@@ -1310,7 +1310,7 @@ Rules for these tasks, on top of the ones above:
     `travel` calls in the suite were read: each has a margin of a minute or more, runs inside a frozen
     clock, or asserts something a later clock only makes truer.
 
-- [ ] **T91** Find why Chrome did not start within 30 seconds in the system tests, and fix that → REQ-106
+- [x] **T91** Find why Chrome did not start within 30 seconds in the system tests, and fix that → REQ-106
   - Files: to be found (.github/workflows/test.yml, spec/support/capybara.rb)
   - Test: first measure. Record how long Chrome takes to print its websocket URL on every CI system-test
     run, and on which launch of the job, then decide from the figures. `Ferrum::ProcessTimeoutError`
@@ -1321,6 +1321,19 @@ Rules for these tasks, on top of the ones above:
   - Done when: the cause is named with evidence from the measurements, the fix addresses it, and the
     system tests pass on CI
     Agreed 2026-12-27 ("yes to all", item 3). Blocks the rc.3 release.
+    Done 2026-12-27. Two causes. (1) A cold disk: on 24 fresh ubuntu-latest runners (probe run
+    52123363917) reading Chrome's 457 MB took 3.1 to 12.1 s; a cold first start took up to 10.5 s and
+    its first page up to 2.9 s; after the read a start took 0.3 to 1.8 s. All three failures were the
+    job's first launch. `bin/read-chrome` now reads Chrome in a timed step before the system specs
+    (test.yml) and before the pre-publish run (release.yml). (2) `driven_by :cuprite` had registered
+    Rails' own driver over RED's since February 2026, so none of capybara.rb's options reached Chrome;
+    the driver is `:red_cuprite`, spec/system/browser_options_spec.rb checks its options (it fails on
+    main), `process_timeout: 15` and `timeout: 5` are set from the measurements, and
+    FERRUM_PROCESS_TIMEOUT is gone. With the real 1400x900 window, nine keyboard examples clicked an
+    error row through `find("body").send_keys`; they and the search example press keys on the focused
+    element now, and breaking the modifier guard or the / shortcut fails them. System specs 173, 0
+    failures under three seeds; full suite 8,104, 0 failures; CI System Tests green, with read-chrome
+    reading 456 MB in 7.6 s (run 52125386596).
 
 - [ ] **T92** The collision benchmark example runs on MySQL now that MySQL has the unique index
   - Files: spec/benchmark/scenarios_spec.rb
