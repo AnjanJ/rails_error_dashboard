@@ -1259,6 +1259,16 @@ Rules for these tasks, on top of the ones above:
     (macOS's bash 3.2 can't parse the script). Full suite: 8,103 examples, 0 failures, 29 pending. A
     plain `bin/pre-release-test all` under the global Ruby 4.1.0: 7 apps, 1,742 assertions, 0 failed.
 
+- [ ] **T87** The chaos tests stop where `rails new` fails, with its error → REQ-105
+  - Files: bin/pre-release-test, a spec beside spec/integration/chaos_pinned_ruby_spec.rb
+  - Test: with a `rails` that fails, `create_app` stops the app at once, prints what `rails new` printed,
+    and the run fails; nothing reports "App created". Today nothing checks the subshell's status and
+    `| tail -1` keeps one line, so on 2026-12-27 every app carried on, printed "✓ App created" and
+    failed later at the db:migrate guard. The run was red, so nothing passed falsely, but the message
+    named the wrong step. Agreed 2026-12-27 ("yes to all"), after rc.3; due before 1.0.0.
+  - After: T86
+  - Done when: the spec and `bin/pre-release-test all` → 0 failures; deliberate breaks caught
+
 ## After the gate
 Release steps, not tasks: each needs the maintainer's yes.
 
