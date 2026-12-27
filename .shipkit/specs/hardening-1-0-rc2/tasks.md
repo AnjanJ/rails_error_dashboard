@@ -1269,6 +1269,97 @@ Rules for these tasks, on top of the ones above:
   - After: T86
   - Done when: the spec and `bin/pre-release-test all` → 0 failures; deliberate breaks caught
 
+- [x] **T88** The token expiry example issues at a pinned second → REQ-106
+  - Files: spec/services/live_stream_token_spec.rb
+  - Test: issue at a fixed instant, verify one second before the lifetime ends (accepted) and at the
+    exact second it ends (rejected), with `travel_to` from the issue instant. The old example issued on
+    the real clock and failed on main when the second turned before its first `travel` (run
+    41114542069); a probe issuing at x.999 s reproduced it.
+  - After: T86
+  - Done when: the spec alone and under several seeds, and the full suite → 0 failures; the exact-second
+    check fails with both expiry guards loosened (the verifier's `expires_at` and the payload's `<`)
+    Agreed 2026-12-27 ("yes to all", item 1).
+    Done 2026-12-27. Seeds 11, 22, 33, 44 and alone: 0 failures; full suite 8,103 examples, 0 failures.
+    Either expiry guard loosened alone changes nothing a caller sees (the other still rejects); both
+    loosened fail the exact-second check, which the old example (+1 s) would have missed.
+
+- [x] **T89** The nested-inspect example checks the flag, not the wall clock → REQ-106
+  - Files: spec/services/variable_serializer_spec.rb
+  - Test: the flag set by any call to the nested object's `inspect` is the check. The 25 ms limit beside
+    it failed on a slow runner with the flag unset (run 42094206785), and its message said the inspect
+    ran.
+  - After: T86
+  - Done when: the spec and the full suite → 0 failures; the example fails when `serialize_struct` calls
+    the Struct's own `inspect`
+    Agreed 2026-12-27 ("yes to all", item 2).
+    Done 2026-12-27. The example fails when `serialize_struct` calls `value.inspect`; 0 failures
+    otherwise. The other wall-clock assertions outside spec/benchmark were read and kept: the bounded
+    waits and `host_conditions_spec.rb:481` follow REQ-89's halfway rule (0.05 s is half the 0.1 s
+    bounded wait an immediate enqueue must be told from), the ReDoS guard takes the best of three
+    under 50 ms against seconds of backtracking, and the migration and backtrace limits are 5 to 15 s.
+
+- [x] **T90** The throttler's minutes examples record at a pinned second → REQ-106
+  - Files: spec/lib/rails_error_dashboard/services/baseline_alert_throttler_spec.rb
+  - Test: record at a fixed instant; 45 minutes on reads exactly 45 (it allowed 44 or 45, fitted to the
+    fraction `travel` drops), 90 and 119 seconds read 1, and every travel is a block, so a failing
+    example leaves no clock moved for the next.
+  - After: T86
+  - Done when: the spec and the full suite → 0 failures; the examples fail with minutes rounded instead
+    of truncated
+    Done 2026-12-27. With `.round` the 119-second check fails; 0 failures otherwise. The other relative
+    `travel` calls in the suite were read: each has a margin of a minute or more, runs inside a frozen
+    clock, or asserts something a later clock only makes truer.
+
+- [ ] **T91** Find why Chrome did not start within 30 seconds in the system tests, and fix that → REQ-106
+  - Files: to be found (.github/workflows/test.yml, spec/support/capybara.rb)
+  - Test: first measure. Record how long Chrome takes to print its websocket URL on every CI system-test
+    run, and on which launch of the job, then decide from the figures. `Ferrum::ProcessTimeoutError`
+    failed 40005664940 (attempt 1, 2026-10-23), 42090330102 and 42097876566 (main) on 2026-11-05; all
+    went green later with nothing changed, and the limit has been 30 s since. Raising the limit again is
+    not a fix unless the measurements show the start itself is that slow and why.
+  - After: none
+  - Done when: the cause is named with evidence from the measurements, the fix addresses it, and the
+    system tests pass on CI
+    Agreed 2026-12-27 ("yes to all", item 3). Blocks the rc.3 release.
+
+- [ ] **T92** The collision benchmark example runs on MySQL now that MySQL has the unique index
+  - Files: spec/benchmark/scenarios_spec.rb
+  - Test: `scenarios_spec.rb:188` skips on MySQL because "MySQL has no partial indexes", but #387 gave
+    MySQL the unique index. Find whether a reopen can collide on MySQL now: if it can, run the example
+    there; if it can't, say why in the skip.
+  - After: none
+  - Done when: the example passes on MySQL, or its skip names the true reason
+    Agreed 2026-12-27 ("yes to all", item 5); due before 1.0.0.
+
+- [ ] **T93** A failed download of actionlint doesn't turn the audit job red
+  - Files: .github/workflows/ci.yml
+  - Test: the download retries on a 5xx or a dropped connection, and still fails on a checksum mismatch.
+    A 504 (42454763206) and a `curl: (56)` (42471968271) turned `audit` red with nothing wrong in RED.
+  - After: none
+  - Done when: actionlint passes on the workflow and the audit job is green
+    Agreed 2026-12-27 ("yes to all", item 5); due before 1.0.0.
+
+- [ ] **T94** Decide how CI resolves gems, so a gem release can't turn main red unseen
+  - Files: .github/workflows/test.yml, .github/workflows/ci.yml, .gitignore
+  - Test: `Gemfile.lock` is git-ignored, so every run resolves the newest gems; Cuprite 0.21 turned main
+    red with no commit (45803437179). Resolving fresh is how a host gets RED, so it has value. Bring the
+    maintainer the options (a committed lock for the main rows plus one row that resolves fresh, or a
+    scheduled fresh run), with what each catches, and do the one chosen.
+  - After: none
+  - Done when: the maintainer has chosen and the change is in, with CI green
+    Agreed 2026-12-27 ("yes to all", item 5); due before 1.0.0.
+
+- [ ] **T95** Find every example that fails at some time of day, and fix each → REQ-106
+  - Files: to be found
+  - Test: run the suite in a process whose clock starts at 00:00:30 UTC, at 00:59:59 UTC and at 23:59:59
+    UTC (libfaketime or the like, so the clock still runs and examples' own time travel still works; not
+    a global hook, which overrode it before), and fix each example that fails at its cause. #407 fixed
+    two that failed in the first hour of the UTC day (51867963890); no search for others was made.
+  - After: none
+  - Done when: the suite passes at each of those times
+    Agreed 2026-12-27 ("yes to all", item 5); due before 1.0.0.
+
+||||||| de511728
 ## After the gate
 Release steps, not tasks: each needs the maintainer's yes.
 

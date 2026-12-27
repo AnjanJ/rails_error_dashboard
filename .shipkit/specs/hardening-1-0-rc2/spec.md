@@ -568,6 +568,15 @@ specs that scan every page keep them out".
   waited 5 more, looked, and reported "Server failed to start". On rc.3's release head, with the machine
   under other work (load average over 100), one app of seven failed that way; its server log ended at
   "application starting in production".
+- **REQ-106.** No example's result shall depend on when in a second, an hour or a day it runs, or on how
+  fast the machine running it is, unless speed is what the example tests and its bound is set by what it
+  must tell apart (REQ-89's rule), not by a guess at the runner.
+
+  Added under the No Known Gaps rule, 2026-12-27, after a read of every CI failure since 2026-10-15. Two
+  failures went green later with no fix: `live_stream_token_spec.rb:54` on main (run 41114542069), whose
+  token expired 599 seconds on when the second turned between issue and travel, and
+  `variable_serializer_spec.rb:738` (run 42094206785), a 25 ms limit beside the flag that was the real
+  check. The same read found the throttler's "44 or 45 minutes", loosened to fit the same truncation.
 
 ## Spikes (they decide requirements; no product code)
 - **S1, host conditions.** Which mechanism stores a capture through a host rollback, through prevented
