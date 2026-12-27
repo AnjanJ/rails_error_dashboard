@@ -1359,6 +1359,7 @@ Rules for these tasks, on top of the ones above:
   - Done when: the suite passes at each of those times
     Agreed 2026-12-27 ("yes to all", item 5); due before 1.0.0.
 
+||||||| de511728
 ## After the gate
 Release steps, not tasks: each needs the maintainer's yes.
 
