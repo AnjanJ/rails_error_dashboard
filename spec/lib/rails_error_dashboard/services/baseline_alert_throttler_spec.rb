@@ -5,6 +5,7 @@ require "rails_helper"
 RSpec.describe RailsErrorDashboard::Services::BaselineAlertThrottler do
   let(:error_type) { "NoMethodError" }
   let(:platform) { "ios" }
+  let(:recorded_at) { Time.utc(2026, 12, 27, 12, 0, 0) }
 
   before do
     # Clear the in-memory cache before each test
@@ -74,11 +75,12 @@ RSpec.describe RailsErrorDashboard::Services::BaselineAlertThrottler do
     end
 
     it "updates existing alert timestamp" do
-      described_class.record_alert(error_type, platform)
-      travel 30.minutes
-      described_class.record_alert(error_type, platform)
-      expect(described_class.minutes_since_last_alert(error_type, platform)).to eq(0)
-      travel_back
+      travel_to(recorded_at) { described_class.record_alert(error_type, platform) }
+
+      travel_to(recorded_at + 30.minutes) do
+        described_class.record_alert(error_type, platform)
+        expect(described_class.minutes_since_last_alert(error_type, platform)).to eq(0)
+      end
     end
   end
 
@@ -95,19 +97,26 @@ RSpec.describe RailsErrorDashboard::Services::BaselineAlertThrottler do
         expect(described_class.minutes_since_last_alert(error_type, platform)).to eq(0)
       end
 
+      # Recorded at a pinned second (hardening-1-0-rc2/REQ-106). Recorded on
+      # the real clock, travel dropped the fraction of a second, so 45 minutes
+      # read as 44.98 and the example allowed 44 or 45.
       it "returns correct minutes elapsed" do
-        described_class.record_alert(error_type, platform)
-        travel 45.minutes
-        # Allow for tiny floating point rounding (44-45 minutes is fine)
-        expect(described_class.minutes_since_last_alert(error_type, platform)).to be_between(44, 45)
-        travel_back
+        travel_to(recorded_at) { described_class.record_alert(error_type, platform) }
+
+        travel_to(recorded_at + 45.minutes) do
+          expect(described_class.minutes_since_last_alert(error_type, platform)).to eq(45)
+        end
       end
 
-      it "handles fractional minutes" do
-        described_class.record_alert(error_type, platform)
-        travel 90.seconds
-        expect(described_class.minutes_since_last_alert(error_type, platform)).to eq(1)
-        travel_back
+      it "counts whole minutes, dropping the rest" do
+        travel_to(recorded_at) { described_class.record_alert(error_type, platform) }
+
+        travel_to(recorded_at + 90.seconds) do
+          expect(described_class.minutes_since_last_alert(error_type, platform)).to eq(1)
+        end
+        travel_to(recorded_at + 119.seconds) do
+          expect(described_class.minutes_since_last_alert(error_type, platform)).to eq(1)
+        end
       end
     end
   end
