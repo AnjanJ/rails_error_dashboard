@@ -1228,7 +1228,7 @@ Rules for these tasks, on top of the ones above:
     assertions, 0 failed, where the run before it, on the release head, had failed one app at the fixed
     wait. Other fixed waits in the chaos phases were not looked for: the one that failed is fixed.
 
-- [ ] **T85** The wait for a server never gives up before its deadline → REQ-105
+- [x] **T85** The wait for a server never gives up before its deadline → REQ-105
   - Files: bin/pre-release-test, spec/integration/chaos_server_wait_spec.rb
   - Test: the deadline example requires at least the deadline (2 seconds), where it allowed 1.5.
     `wait_for_server` compared bash's `SECONDS`, which counts whole seconds, with `-ge`, so it gave up as
@@ -1238,6 +1238,10 @@ Rules for these tasks, on top of the ones above:
   - After: T84
   - Done when: the spec under several seeds, the full suite and `bin/pre-release-test all` → 0 failures,
     and the stricter example fails on `-ge`
+    Done 2026-12-27. On `-ge` the example failed (1.61 seconds); on `-gt` it passed under seeds 1 to 4.
+    Full suite: 8,101 examples, 0 failures, 29 pending. `bin/with-ruby bin/pre-release-test all`: 7
+    apps, 1,742 assertions, 0 failed. Run it through `bin/with-ruby`, as lefthook does: the apps are
+    built in /tmp, where mise uses the global Ruby, and a global Ruby without rails fails `rails new`.
 
 ## After the gate
 Release steps, not tasks: each needs the maintainer's yes.
