@@ -54,7 +54,7 @@ RSpec.describe "Keyboard shortcuts", type: :system do
       it "#{name}+A stays on the page" do
         open_error_list
 
-        find("body").send_keys([ modifier, "a" ])
+        press_keys([ modifier, "a" ])
 
         keydown = recorded_keys.find { |k| k["key"].casecmp?("a") }
         expect(keydown).to include(flag => true, "prevented" => false)
@@ -65,7 +65,7 @@ RSpec.describe "Keyboard shortcuts", type: :system do
         open_error_list
         before = sidebar_collapsed?
 
-        find("body").send_keys([ modifier, "s" ])
+        press_keys([ modifier, "s" ])
 
         keydown = recorded_keys.find { |k| k["key"].casecmp?("s") }
         expect(keydown).to include(flag => true, "prevented" => false)
@@ -76,7 +76,7 @@ RSpec.describe "Keyboard shortcuts", type: :system do
     it "Ctrl+/ leaves focus where it was" do
       open_error_list
 
-      find("body").send_keys([ :control, "/" ])
+      press_keys([ :control, "/" ])
 
       expect(recorded_keys.find { |k| k["key"] == "/" }).to include("ctrl" => true, "prevented" => false)
       expect(page.evaluate_script("document.activeElement.id")).not_to eq("globalSearch")
@@ -115,7 +115,7 @@ RSpec.describe "Keyboard shortcuts", type: :system do
       it "/ with #{name} focuses the search" do
         open_error_list
 
-        find("body").send_keys([ *modifiers, "/" ])
+        press_keys([ *modifiers, "/" ])
 
         expect(recorded_keys.find { |k| k["key"] == "/" }).to include("alt" => true)
         expect(page.evaluate_script("document.activeElement.id")).to eq("globalSearch")
@@ -124,7 +124,7 @@ RSpec.describe "Keyboard shortcuts", type: :system do
       it "? with #{name} opens the shortcuts list" do
         open_error_list
 
-        find("body").send_keys([ *modifiers, "?" ])
+        press_keys([ *modifiers, "?" ])
 
         expect(page).to have_css("#keyboardShortcutsModal.show")
       end
@@ -135,7 +135,7 @@ RSpec.describe "Keyboard shortcuts", type: :system do
     it "a goes to Analytics" do
       open_error_list
 
-      find("body").send_keys("a")
+      press_keys("a")
 
       expect(page).to have_current_path(%r{/error_dashboard/errors/analytics})
     end
@@ -144,7 +144,7 @@ RSpec.describe "Keyboard shortcuts", type: :system do
       open_error_list
       before = sidebar_collapsed?
 
-      find("body").send_keys("s")
+      press_keys("s")
 
       expect(sidebar_collapsed?).to eq(!before)
     end

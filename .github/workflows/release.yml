@@ -93,12 +93,14 @@ jobs:
       - name: Install dependencies
         run: bundle install --jobs 4 --retry 3
 
+      # Same as test.yml: a fresh runner hasn't read Chrome's files from disk,
+      # and a cold start can pass the driver's limit; the 0.11.1 release run
+      # failed on exactly this (Ferrum::ProcessTimeoutError) with nothing wrong
+      # in the gem. Pay for the disk first, timed (hardening-1-0-rc2/T91).
+      - name: Read Chrome from disk
+        run: bundle exec bin/read-chrome
+
       - name: Run tests before publishing
-        env:
-          # Same as test.yml: Ferrum defaults to 10s waiting for Chrome's websocket
-          # URL and a cold runner can exceed it. The 0.11.1 release run failed on
-          # exactly this (Ferrum::ProcessTimeoutError) with nothing wrong in the gem.
-          FERRUM_PROCESS_TIMEOUT: 30
         run: bundle exec rspec
 
       - name: Run RuboCop before publishing
