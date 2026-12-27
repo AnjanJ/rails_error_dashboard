@@ -1228,6 +1228,17 @@ Rules for these tasks, on top of the ones above:
     assertions, 0 failed, where the run before it, on the release head, had failed one app at the fixed
     wait. Other fixed waits in the chaos phases were not looked for: the one that failed is fixed.
 
+- [ ] **T85** The wait for a server never gives up before its deadline → REQ-105
+  - Files: bin/pre-release-test, spec/integration/chaos_server_wait_spec.rb
+  - Test: the deadline example requires at least the deadline (2 seconds), where it allowed 1.5.
+    `wait_for_server` compared bash's `SECONDS`, which counts whole seconds, with `-ge`, so it gave up as
+    much as a second early: a 2-second deadline ended after 1.6 seconds every time on bash 5.3, and after
+    1.1 seconds in the full suite on rc.3's release head (`aef612e6`), which failed it. Found under the No
+    Known Gaps rule, 2026-12-27.
+  - After: T84
+  - Done when: the spec under several seeds, the full suite and `bin/pre-release-test all` → 0 failures,
+    and the stricter example fails on `-ge`
+
 ## After the gate
 Release steps, not tasks: each needs the maintainer's yes.
 

@@ -350,7 +350,10 @@ wait_for_server() {
       return 0
     fi
     kill -0 "$pid" 2>/dev/null || return 1
-    [ $((SECONDS - started)) -ge "$deadline" ] && return 1
+    # SECONDS counts whole seconds, so it can tick within moments of
+    # `started`: -ge gave up as much as a second before the deadline. -gt
+    # waits at least the deadline, and at most about a second more.
+    [ $((SECONDS - started)) -gt "$deadline" ] && return 1
     sleep 0.5
   done
 }
