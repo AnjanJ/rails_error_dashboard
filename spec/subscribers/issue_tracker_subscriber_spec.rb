@@ -122,8 +122,7 @@ RSpec.describe RailsErrorDashboard::Subscribers::IssueTrackerSubscriber do
     end
 
     it "still links when the repo column has not been migrated yet" do
-      columns = RailsErrorDashboard::ErrorLog.column_names - [ "external_issue_repo" ]
-      allow(RailsErrorDashboard::ErrorLog).to receive(:column_names).and_return(columns)
+      stub_column_names(RailsErrorDashboard::ErrorLog, without: %w[external_issue_repo])
 
       expect { described_class.on_error_logged(duplicate) }.not_to raise_error
       expect(duplicate.reload.external_issue_number).to eq(42)

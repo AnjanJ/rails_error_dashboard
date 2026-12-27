@@ -327,8 +327,7 @@ RSpec.describe RailsErrorDashboard::Queries::AnalyticsStats do
     end
 
     it "returns an empty hash when the column is not migrated yet" do
-      without = RailsErrorDashboard::ErrorLog.column_names - [ "environment" ]
-      allow(RailsErrorDashboard::ErrorLog).to receive(:column_names).and_return(without)
+      stub_column_names(RailsErrorDashboard::ErrorLog, without: %w[environment])
       Rails.cache.clear
 
       expect(described_class.call[:errors_by_environment]).to eq({})

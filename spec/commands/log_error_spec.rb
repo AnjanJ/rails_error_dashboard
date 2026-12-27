@@ -668,8 +668,7 @@ RSpec.describe RailsErrorDashboard::Commands::LogError do
       end
 
       it "handles missing local_variables column gracefully" do
-        allow(RailsErrorDashboard::ErrorLog).to receive(:column_names)
-          .and_return(RailsErrorDashboard::ErrorLog.column_names - [ "local_variables" ])
+        stub_column_names(RailsErrorDashboard::ErrorLog, without: %w[local_variables])
 
         exc = StandardError.new("test")
         exc.instance_variable_set(:@_red_locals, { data: "test" })
@@ -802,8 +801,7 @@ RSpec.describe RailsErrorDashboard::Commands::LogError do
       end
 
       it "handles missing instance_variables column gracefully" do
-        allow(RailsErrorDashboard::ErrorLog).to receive(:column_names)
-          .and_return(RailsErrorDashboard::ErrorLog.column_names - [ "instance_variables" ])
+        stub_column_names(RailsErrorDashboard::ErrorLog, without: %w[instance_variables])
 
         exc = StandardError.new("test")
         exc.instance_variable_set(:@_red_instance_vars, { _self_class: "Foo", :@data => "test" })
@@ -1208,8 +1206,7 @@ RSpec.describe RailsErrorDashboard::Commands::LogError do
     end
 
     it "captures normally when the environment column does not exist yet" do
-      without = RailsErrorDashboard::ErrorLog.column_names - [ "environment" ]
-      allow(RailsErrorDashboard::ErrorLog).to receive(:column_names).and_return(without)
+      stub_column_names(RailsErrorDashboard::ErrorLog, without: %w[environment])
       expect(RailsErrorDashboard::Logger).not_to receive(:error)
 
       log = described_class.call(env_exception)
