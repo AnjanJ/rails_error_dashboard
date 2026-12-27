@@ -560,6 +560,14 @@ specs that scan every page keep them out".
 
   RED's guess at a model when the setting is unset (`Account`, `Member`, `Person`) is not used here: a
   `user_id` is not an account's id, and a guessed model would show another record's e-mail.
+- **REQ-105.** The chaos tests shall wait for a server they start until it answers, its process has
+  exited, or a deadline long enough for a production boot on a loaded machine has passed. They shall not
+  fail an app because a fixed wait ran out while the server was still booting.
+
+  Added under the No Known Gaps rule, 2026-12-27. `bin/pre-release-test` waited 3 seconds, looked,
+  waited 5 more, looked, and reported "Server failed to start". On rc.3's release head, with the machine
+  under other work (load average over 100), one app of seven failed that way; its server log ended at
+  "application starting in production".
 
 ## Spikes (they decide requirements; no product code)
 - **S1, host conditions.** Which mechanism stores a capture through a host rollback, through prevented

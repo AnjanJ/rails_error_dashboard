@@ -328,6 +328,34 @@ run_chaos_tests() {
 }
 
 # ---------------------------------------------------------------------------
+# Wait for a server this script started until it answers /up.
+# Args: port pid [seconds]
+#
+# Returns 0 once it answers, 1 when its process has exited or the deadline
+# has passed. The deadline is SERVER_BOOT_TIMEOUT seconds, 120 unless set.
+#
+# This was a fixed wait: 3 seconds, a look, 5 more, a look, and then "Server
+# failed to start". A production boot on a loaded machine takes longer than 8
+# seconds, and a server that was still booting failed its whole app
+# (hardening-1-0-rc2/REQ-105). A server that dies is still reported at once.
+# ---------------------------------------------------------------------------
+wait_for_server() {
+  local port=$1
+  local pid=$2
+  local deadline=${3:-${SERVER_BOOT_TIMEOUT:-120}}
+  local started=$SECONDS
+
+  while true; do
+    if curl -s -o /dev/null --max-time 5 "http://localhost:$port/up" 2>/dev/null; then
+      return 0
+    fi
+    kill -0 "$pid" 2>/dev/null || return 1
+    [ $((SECONDS - started)) -ge "$deadline" ] && return 1
+    sleep 0.5
+  done
+}
+
+# ---------------------------------------------------------------------------
 # Run HTTP tests against a running server
 # Args: app_dir port
 # ---------------------------------------------------------------------------
@@ -348,19 +376,15 @@ run_http_tests() {
   (cd "$app_dir" && exec bin/rails server -p "$port" >> "$app_dir/log/server.log" 2>&1) &
   local server_pid=$!
   STARTED_PORTS+=("$port")
-  sleep 3
 
   # Check if server started
-  if ! curl -s -o /dev/null "http://localhost:$port/up" 2>/dev/null; then
-    sleep 5
-    if ! curl -s -o /dev/null "http://localhost:$port/up" 2>/dev/null; then
-      log_error "Server failed to start on port $port"
-      log_error "Server log:"
-      tail -20 "$app_dir/log/server.log" 2>/dev/null || true
-      echo "0:1:ERR" >> "$RESULTS_FILE"
-      kill "$server_pid" 2>/dev/null || true
-      return 1
-    fi
+  if ! wait_for_server "$port" "$server_pid"; then
+    log_error "Server failed to start on port $port"
+    log_error "Server log:"
+    tail -20 "$app_dir/log/server.log" 2>/dev/null || true
+    echo "0:1:ERR" >> "$RESULTS_FILE"
+    kill "$server_pid" 2>/dev/null || true
+    return 1
   fi
   log_success "Server running on port $port (pid: $server_pid)"
 
@@ -658,19 +682,15 @@ run_http_error_tests() {
   (cd "$app_dir" && exec bin/rails server -p "$port" >> "$app_dir/log/server.log" 2>&1) &
   local server_pid=$!
   STARTED_PORTS+=("$port")
-  sleep 3
 
   # Check if server started
-  if ! curl -s -o /dev/null "http://localhost:$port/up" 2>/dev/null; then
-    sleep 5
-    if ! curl -s -o /dev/null "http://localhost:$port/up" 2>/dev/null; then
-      log_error "Server failed to start on port $port"
-      log_error "Server log:"
-      tail -20 "$app_dir/log/server.log" 2>/dev/null || true
-      echo "0:1:ERR" >> "$RESULTS_FILE"
-      kill "$server_pid" 2>/dev/null || true
-      return 1
-    fi
+  if ! wait_for_server "$port" "$server_pid"; then
+    log_error "Server failed to start on port $port"
+    log_error "Server log:"
+    tail -20 "$app_dir/log/server.log" 2>/dev/null || true
+    echo "0:1:ERR" >> "$RESULTS_FILE"
+    kill "$server_pid" 2>/dev/null || true
+    return 1
   fi
   log_success "Server running on port $port (pid: $server_pid)"
 

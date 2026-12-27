@@ -1216,6 +1216,18 @@ Rules for these tasks, on top of the ones above:
     `ErrorLog#user_impact_percentage` and `#estimate_total_users` are removed: private, and nothing called
     them.
 
+- [x] **T84** The chaos tests wait for their server, not for eight seconds → REQ-105
+  - Files: bin/pre-release-test, spec/integration/chaos_server_wait_spec.rb
+  - Test: the spec takes `wait_for_server` out of the script and runs it: it returns once a server that
+    is slow to boot answers, gives up at once when the server's process has exited, and gives up at its
+    deadline when a live server never answers; both servers the harness starts go through it; the
+    default deadline is at least 120 seconds.
+  - After: none
+  - Done when: the spec and `bin/pre-release-test all` → 0 failures
+    Done 2026-12-27. Six deliberate breaks, all caught. `bin/pre-release-test all`: 7 apps, 1,742
+    assertions, 0 failed, where the run before it, on the release head, had failed one app at the fixed
+    wait. Other fixed waits in the chaos phases were not looked for: the one that failed is fixed.
+
 ## After the gate
 Release steps, not tasks: each needs the maintainer's yes.
 
