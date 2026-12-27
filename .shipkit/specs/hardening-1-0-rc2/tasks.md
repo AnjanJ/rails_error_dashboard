@@ -1269,7 +1269,7 @@ Rules for these tasks, on top of the ones above:
   - After: T86
   - Done when: the spec and `bin/pre-release-test all` → 0 failures; deliberate breaks caught
 
-- [ ] **T88** The token expiry example issues at a pinned second → REQ-106
+- [x] **T88** The token expiry example issues at a pinned second → REQ-106
   - Files: spec/services/live_stream_token_spec.rb
   - Test: issue at a fixed instant, verify one second before the lifetime ends (accepted) and at the
     exact second it ends (rejected), with `travel_to` from the issue instant. The old example issued on
@@ -1279,8 +1279,11 @@ Rules for these tasks, on top of the ones above:
   - Done when: the spec alone and under several seeds, and the full suite → 0 failures; the exact-second
     check fails with both expiry guards loosened (the verifier's `expires_at` and the payload's `<`)
     Agreed 2026-12-27 ("yes to all", item 1).
+    Done 2026-12-27. Seeds 11, 22, 33, 44 and alone: 0 failures; full suite 8,103 examples, 0 failures.
+    Either expiry guard loosened alone changes nothing a caller sees (the other still rejects); both
+    loosened fail the exact-second check, which the old example (+1 s) would have missed.
 
-- [ ] **T89** The nested-inspect example checks the flag, not the wall clock → REQ-106
+- [x] **T89** The nested-inspect example checks the flag, not the wall clock → REQ-106
   - Files: spec/services/variable_serializer_spec.rb
   - Test: the flag set by any call to the nested object's `inspect` is the check. The 25 ms limit beside
     it failed on a slow runner with the flag unset (run 42094206785), and its message said the inspect
@@ -1289,8 +1292,13 @@ Rules for these tasks, on top of the ones above:
   - Done when: the spec and the full suite → 0 failures; the example fails when `serialize_struct` calls
     the Struct's own `inspect`
     Agreed 2026-12-27 ("yes to all", item 2).
+    Done 2026-12-27. The example fails when `serialize_struct` calls `value.inspect`; 0 failures
+    otherwise. The other wall-clock assertions outside spec/benchmark were read and kept: the bounded
+    waits and `host_conditions_spec.rb:481` follow REQ-89's halfway rule (0.05 s is half the 0.1 s
+    bounded wait an immediate enqueue must be told from), the ReDoS guard takes the best of three
+    under 50 ms against seconds of backtracking, and the migration and backtrace limits are 5 to 15 s.
 
-- [ ] **T90** The throttler's minutes examples record at a pinned second → REQ-106
+- [x] **T90** The throttler's minutes examples record at a pinned second → REQ-106
   - Files: spec/lib/rails_error_dashboard/services/baseline_alert_throttler_spec.rb
   - Test: record at a fixed instant; 45 minutes on reads exactly 45 (it allowed 44 or 45, fitted to the
     fraction `travel` drops), 90 and 119 seconds read 1, and every travel is a block, so a failing
@@ -1298,6 +1306,9 @@ Rules for these tasks, on top of the ones above:
   - After: T86
   - Done when: the spec and the full suite → 0 failures; the examples fail with minutes rounded instead
     of truncated
+    Done 2026-12-27. With `.round` the 119-second check fails; 0 failures otherwise. The other relative
+    `travel` calls in the suite were read: each has a margin of a minute or more, runs inside a frozen
+    clock, or asserts something a later clock only makes truer.
 
 - [ ] **T91** Find why Chrome did not start within 30 seconds in the system tests, and fix that → REQ-106
   - Files: to be found (.github/workflows/test.yml, spec/support/capybara.rb)
