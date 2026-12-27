@@ -1243,6 +1243,18 @@ Rules for these tasks, on top of the ones above:
     apps, 1,742 assertions, 0 failed. Run it through `bin/with-ruby`, as lefthook does: the apps are
     built in /tmp, where mise uses the global Ruby, and a global Ruby without rails fails `rails new`.
 
+- [ ] **T86** The chaos tests run under the pinned Ruby however they are started → REQ-105
+  - Files: bin/pre-release-test, spec/integration/chaos_pinned_ruby_spec.rb
+  - Test: the spec starts the script from an empty directory with a `ruby` that reports a version the
+    repo doesn't pin and a `mise` that records its calls: the script starts itself again once, through
+    `mise exec`, from the gem's directory, and not at all when it is already under `bin/with-ruby`.
+    On 2026-12-27 the machine's global Ruby became 4.1.0, with no rails gem, and a plain
+    `bin/pre-release-test all` failed at `rails new` in every app before any test ran; lefthook passed
+    because it goes through `bin/with-ruby`. Agreed 2026-12-27 ("yes to all").
+  - After: T85
+  - Done when: the spec under several seeds, the full suite and a plain `bin/pre-release-test all` under
+    the global Ruby → 0 failures; deliberate breaks caught
+
 ## After the gate
 Release steps, not tasks: each needs the maintainer's yes.
 
