@@ -84,7 +84,10 @@ RSpec.describe "The chaos tests' wait for a server they started" do
     status, seconds = wait_for_server(free_port, Process.pid, 2)
 
     expect(status).to eq(1)
-    expect(seconds).to be_between(1.5, 20)
+    # Never before the deadline: bash's SECONDS counts whole seconds, and
+    # comparing it with -ge gave up as much as a second early (a 2-second
+    # deadline ended after 1.1 seconds on rc.3's release head).
+    expect(seconds).to be_between(2, 20)
   end
 
   it "waits long enough for a production boot on a loaded machine" do

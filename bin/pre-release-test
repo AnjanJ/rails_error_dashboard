@@ -43,6 +43,18 @@ set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 GEM_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+
+# Run under the Ruby the gem pins, however this script was started. The apps
+# are built in /tmp, where a version manager reads no .ruby-version and uses
+# the machine's global Ruby; a global Ruby without rails failed `rails new`
+# before any test ran (hardening-1-0-rc2/REQ-105). bin/with-ruby resolves the
+# pin from the gem's directory and changes nothing where no manager is
+# installed, as on CI. $BASH keeps this shell rather than the first bash on
+# the new PATH.
+if [ -z "${RED_CHAOS_PINNED_RUBY:-}" ]; then
+  export RED_CHAOS_PINNED_RUBY=1
+  cd "$GEM_DIR" && exec "$GEM_DIR/bin/with-ruby" "$BASH" "$SCRIPT_DIR/$(basename "${BASH_SOURCE[0]}")" "$@"
+fi
 TEMPLATES_DIR="$GEM_DIR/test/pre_release/templates"
 
 # Ports this run started a server on. However the run ends, interrupted
@@ -350,7 +362,10 @@ wait_for_server() {
       return 0
     fi
     kill -0 "$pid" 2>/dev/null || return 1
-    [ $((SECONDS - started)) -ge "$deadline" ] && return 1
+    # SECONDS counts whole seconds, so it can tick within moments of
+    # `started`: -ge gave up as much as a second before the deadline. -gt
+    # waits at least the deadline, and at most about a second more.
+    [ $((SECONDS - started)) -gt "$deadline" ] && return 1
     sleep 0.5
   done
 }

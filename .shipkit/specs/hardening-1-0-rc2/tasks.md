@@ -1228,6 +1228,47 @@ Rules for these tasks, on top of the ones above:
     assertions, 0 failed, where the run before it, on the release head, had failed one app at the fixed
     wait. Other fixed waits in the chaos phases were not looked for: the one that failed is fixed.
 
+- [x] **T85** The wait for a server never gives up before its deadline → REQ-105
+  - Files: bin/pre-release-test, spec/integration/chaos_server_wait_spec.rb
+  - Test: the deadline example requires at least the deadline (2 seconds), where it allowed 1.5.
+    `wait_for_server` compared bash's `SECONDS`, which counts whole seconds, with `-ge`, so it gave up as
+    much as a second early: a 2-second deadline ended after 1.6 seconds every time on bash 5.3, and after
+    1.1 seconds in the full suite on rc.3's release head (`aef612e6`), which failed it. Found under the No
+    Known Gaps rule, 2026-12-27.
+  - After: T84
+  - Done when: the spec under several seeds, the full suite and `bin/pre-release-test all` → 0 failures,
+    and the stricter example fails on `-ge`
+    Done 2026-12-27. On `-ge` the example failed (1.61 seconds); on `-gt` it passed under seeds 1 to 4.
+    Full suite: 8,101 examples, 0 failures, 29 pending. `bin/with-ruby bin/pre-release-test all`: 7
+    apps, 1,742 assertions, 0 failed. Run it through `bin/with-ruby`, as lefthook does: the apps are
+    built in /tmp, where mise uses the global Ruby, and a global Ruby without rails fails `rails new`.
+
+- [x] **T86** The chaos tests run under the pinned Ruby however they are started → REQ-105
+  - Files: bin/pre-release-test, spec/integration/chaos_pinned_ruby_spec.rb
+  - Test: the spec starts the script from an empty directory with a `ruby` that reports a version the
+    repo doesn't pin and a `mise` that records its calls: the script starts itself again once, through
+    `mise exec`, from the gem's directory, and not at all when it is already under `bin/with-ruby`.
+    On 2026-12-27 the machine's global Ruby became 4.1.0, with no rails gem, and a plain
+    `bin/pre-release-test all` failed at `rails new` in every app before any test ran; lefthook passed
+    because it goes through `bin/with-ruby`. Agreed 2026-12-27 ("yes to all").
+  - After: T85
+  - Done when: the spec under several seeds, the full suite and a plain `bin/pre-release-test all` under
+    the global Ruby → 0 failures; deliberate breaks caught
+    Done 2026-12-27. Before the change the spec failed (mise never called); after it, 0 failures under
+    seeds 1 to 3. Two breaks caught: no `cd` to the gem's directory, and starting again without `$BASH`
+    (macOS's bash 3.2 can't parse the script). Full suite: 8,103 examples, 0 failures, 29 pending. A
+    plain `bin/pre-release-test all` under the global Ruby 4.1.0: 7 apps, 1,742 assertions, 0 failed.
+
+- [ ] **T87** The chaos tests stop where `rails new` fails, with its error → REQ-105
+  - Files: bin/pre-release-test, a spec beside spec/integration/chaos_pinned_ruby_spec.rb
+  - Test: with a `rails` that fails, `create_app` stops the app at once, prints what `rails new` printed,
+    and the run fails; nothing reports "App created". Today nothing checks the subshell's status and
+    `| tail -1` keeps one line, so on 2026-12-27 every app carried on, printed "✓ App created" and
+    failed later at the db:migrate guard. The run was red, so nothing passed falsely, but the message
+    named the wrong step. Agreed 2026-12-27 ("yes to all"), after rc.3; due before 1.0.0.
+  - After: T86
+  - Done when: the spec and `bin/pre-release-test all` → 0 failures; deliberate breaks caught
+
 ## After the gate
 Release steps, not tasks: each needs the maintainer's yes.
 
