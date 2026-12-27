@@ -1359,7 +1359,7 @@ Rules for these tasks, on top of the ones above:
   - Done when: the suite passes at each of those times
     Agreed 2026-12-27 ("yes to all", item 5); due before 1.0.0.
 
-- [ ] **T96** A stub of a model's columns leaves nothing behind → REQ-107
+- [x] **T96** A stub of a model's columns leaves nothing behind → REQ-107
   - Files: spec/support/column_stubs.rb, spec/integration/column_stub_cleanup_spec.rb, and the eleven spec
     files that stubbed column_names
   - Test: one example loads a record while two columns are hidden; the next, in defined order, loads a
@@ -1370,6 +1370,9 @@ Rules for these tasks, on top of the ones above:
     full suite → 0 failures; removing the cleanup fails the second example
     Found 2026-12-27 when main went red after #412. The minimal reproduction fails the same way on
     `7f7022b4`, before #412: #412's examples changed the order, not the cause.
+    Done 2026-12-27. Without the reset the second example gets the two hidden columns back, as on main;
+    with it, 0 failures. Minimal reproduction 2 examples, 0 failures; seeds 63752 and 50647 7,934
+    examples, 0 failures; full suite 8,106 examples, 0 failures, 29 pending.
 
 ## After the gate
 Release steps, not tasks: each needs the maintainer's yes.
