@@ -381,8 +381,7 @@ RSpec.describe RailsErrorDashboard::Queries::ErrorsList do
     end
 
     it "ignores the filter when the column is not migrated yet" do
-      without = RailsErrorDashboard::ErrorLog.column_names - [ "environment" ]
-      allow(RailsErrorDashboard::ErrorLog).to receive(:column_names).and_return(without)
+      stub_column_names(RailsErrorDashboard::ErrorLog, without: %w[environment])
 
       expect(described_class.call(environment: "staging")).to include(staging, production)
     end

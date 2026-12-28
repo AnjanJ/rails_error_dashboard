@@ -577,6 +577,15 @@ specs that scan every page keep them out".
   token expired 599 seconds on when the second turned between issue and travel, and
   `variable_serializer_spec.rb:738` (run 42094206785), a 25 ms limit beside the flag that was the real
   check. The same read found the throttler's "44 or 45 minutes", loosened to fit the same truncation.
+- **REQ-107.** No example shall leave state behind that changes another example's result. An example that
+  pretends a column isn't migrated shall throw away, once it is over, what Rails built from that pretence.
+
+  Added under the No Known Gaps rule, 2026-12-27. `latest_group_by_type_spec.rb:93` failed on main
+  (`57198e59`, seed 63752) and on #413 (seed 50647): two columns it never selected appeared on its
+  records. `audit_actor_spec.rb`'s pre-migration example stubbed `ErrorLog.column_names`, and when it was
+  the first to load a record after a column reset, ActiveRecord's memoized `attributes_builder` kept the
+  two hidden columns as defaults for every record loaded after it. Twelve examples stubbed column_names
+  the same way.
 
 ## Spikes (they decide requirements; no product code)
 - **S1, host conditions.** Which mechanism stores a capture through a host rollback, through prevented
