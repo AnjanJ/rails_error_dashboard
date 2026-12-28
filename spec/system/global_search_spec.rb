@@ -13,7 +13,7 @@ RSpec.describe "Global search", type: :system do
     visit_dashboard("/errors/analytics")
     wait_for_page_load
 
-    find("body").send_keys("/")
+    press_keys("/")
     expect(page.evaluate_script("document.activeElement.id")).to eq("globalSearch")
 
     find("#globalSearch").send_keys("needle", :enter)
