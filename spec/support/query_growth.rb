@@ -67,7 +67,14 @@ module QueryGrowth
     statements = []
     catalog = []
     lookups = []
+    # A subscriber hears every thread's statements, and is called on the thread
+    # that ran each one. Only the measuring thread's are the block's: Prosopite
+    # scans that thread alone, and Rails 8.1's pool reaper reconnects idle
+    # connections on its own thread every 20 seconds, which on PostgreSQL is
+    # nine statements (hardening-1-0-rc2/REQ-106).
+    measuring = Thread.current
     recorder = lambda do |_name, _start, _finish, _id, payload|
+      next unless Thread.current.equal?(measuring)
       next if payload[:cached] || payload[:name] == "TRANSACTION"
 
       sql = payload[:sql].to_s
