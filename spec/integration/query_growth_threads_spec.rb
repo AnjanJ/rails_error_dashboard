@@ -43,9 +43,12 @@ RSpec.describe "QueryGrowth.measure and other threads" do
     run = ActiveSupport::Notifications.subscribed(heard, "sql.active_record") do
       QueryGrowth.measure do
         ActiveRecord::Base.connection.select_value("SELECT 7 AS own_statement")
+        # Reconnects the idle connection on another thread, as Rails 8.1's
+        # reaper does with ConnectionPool#preconnect (which Rails 7.2 and 8.0
+        # don't have): its setup statements on PostgreSQL and MySQL, none on
+        # SQLite. Then one statement of its own, on every adapter.
         Thread.new do
           Thread.current[:query_growth_other] = true
-          @other_pool.preconnect # what the reaper does; SQL on PostgreSQL and MySQL, none on SQLite
           @other_pool.with_connection { |connection| connection.select_value("SELECT 9 AS other_thread") }
         end.join
       end
