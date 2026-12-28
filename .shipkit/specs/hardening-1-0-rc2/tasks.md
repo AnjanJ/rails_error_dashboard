@@ -1387,7 +1387,7 @@ Rules for these tasks, on top of the ones above:
     with it, 0 failures. Minimal reproduction 2 examples, 0 failures; seeds 63752 and 50647 7,934
     examples, 0 failures; full suite 8,106 examples, 0 failures, 29 pending.
 
-- [ ] **T97** A query count hears only the thread it measures → REQ-106
+- [x] **T97** A query count hears only the thread it measures → REQ-106
   - Files: spec/support/query_growth.rb, spec/integration/query_growth_threads_spec.rb
   - Test: while a block is measured, another thread reconnects an idle connection of a second pool, as
     Rails 8.1's reaper does every 20 seconds, and runs a statement; the measurement holds only the
@@ -1401,6 +1401,10 @@ Rules for these tasks, on top of the ones above:
     locally on PostgreSQL. Not caused by #401 (webmock is not in that path): a reaper tick landed
     inside one measurement. The subscriber heard every thread; Prosopite, which the count sits beside,
     scans one.
+    Done 2026-12-28. Without the fix the first example counts the other thread's statement on SQLite and
+    the nine setup statements too on PostgreSQL; with it, 0 failures. The 306 examples that use
+    QueryGrowth.measure → 0 failures on both; full suite on SQLite 8,109 examples, 0 failures, 29 pending;
+    on PostgreSQL with seed 13009, 7,933 examples, 0 failures, 29 pending.
 
 ## After the gate
 Release steps, not tasks: each needs the maintainer's yes.
