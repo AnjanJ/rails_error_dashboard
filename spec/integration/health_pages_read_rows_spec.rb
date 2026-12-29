@@ -215,6 +215,34 @@ RSpec.describe "What the breadcrumb and system-health pages read" do
       end
     end
 
+    # LLM Health reads two categories. Every trail in the window without either
+    # is searched once, for what both begin with, not once for each; a category
+    # that only begins the same is still told apart.
+    it "are searched once by LlmHealthSummary for what its categories begin with, and a look-alike is not read" do
+      llm_categories = collector::LLM_CATEGORIES
+      expect(llm_categories).to eq(%w[llm llm_tool])
+      %i[llm llm_tool].each { |kind| capture(kind.to_s, kind) }
+      %w[llms llm_tools llm_cache llmXtool xllm].each do |category|
+        collector.init_buffer
+        collector.add(category, "not RED's")
+        log_error.call(boom(category))
+      end
+
+      statements = []
+      shown = nil
+      listen = ->(*, payload) { statements << payload[:sql] if payload[:sql].include?("breadcrumbs LIKE") }
+      read = rows_read do
+        ActiveSupport::Notifications.subscribed(listen, "sql.active_record") do
+          shown = pages.fetch(queries::LlmHealthSummary).call(queries::LlmHealthSummary.call(30))
+        end
+      end
+
+      expect(shown.uniq).to match_array(llm_categories.map { |name| stored(name).id })
+      expect(read).to eq(2)
+      # The shared pattern has to hold before either category is looked for.
+      expect(statements.map { |sql| sql.split(" OR ").map { |part| part.scan("breadcrumbs LIKE").size } }).to all(eq([ 2, 1 ]))
+    end
+
     it "are not read by JobHealthSummary when no queue was measured" do
       measured = capture("measured")
       config.system_health_queue_stats = false

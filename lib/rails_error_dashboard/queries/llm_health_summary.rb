@@ -49,8 +49,12 @@ module RailsErrorDashboard
 
       private
 
+      # Both categories begin with "llm", so a trail with neither, nearly every
+      # one, is ruled out by the first pattern alone. LIKE can't say "llm or
+      # llm_tool and nothing longer", so what is left is matched by category.
       def base_query
         scope = ErrorLog.where("occurred_at >= ?", @start_date)
+                        .where("breadcrumbs LIKE ?", '%"c":"llm%')
                         .with_breadcrumb("llm", "llm_tool")
         scope = scope.where(application_id: @application_id) if @application_id.present?
         scope
