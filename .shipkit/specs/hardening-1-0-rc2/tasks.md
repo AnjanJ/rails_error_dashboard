@@ -1478,6 +1478,9 @@ designs ("yes to all"); T109 and T110 are new the same day. Each is test-first: 
 passes with the fix, and fails again with the fix deliberately broken, on SQLite and PostgreSQL (MySQL where
 the code is adapter-specific). No migration.
 
+T87, T92, T93, T94 and T95 also go in before rc.3 (maintainer, 2026-12-29, "yes to all"), after the
+tasks below. T94 waits for the maintainer's choice of how CI resolves gems.
+
 - [ ] **T110** Two processes creating one application both get the stored row → REQ-112
   - Files: lib/rails_error_dashboard/commands/find_or_create_application.rb, its spec,
     spec/integration (a concurrency spec on PostgreSQL)
