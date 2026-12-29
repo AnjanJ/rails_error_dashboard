@@ -183,9 +183,9 @@ end
   end
 
   it "times a reopen that collides and falls back to the row the index names (overhead-benchmark/REQ-3)" do
-    # Keyed on the adapter, not the index: a renamed index has to fail here on
-    # SQLite and PostgreSQL, not skip.
-    skip "MySQL has no partial indexes, so a reopen cannot collide" if RailsErrorDashboard::ErrorLog.connection.adapter_name.match?(/mysql|trilogy/i)
+    # On every adapter: since #387 MySQL has the group-identity index too, as a
+    # generated column, so a reopen collides there as well (hardening-1-0-rc2/T92).
+    # A renamed index fails here rather than skipping.
 
     claimed = 0
     allow_any_instance_of(RailsErrorDashboard::Commands::FindOrIncrementError)
