@@ -1439,7 +1439,7 @@ Rules for these tasks, on top of the ones above:
     guide's 18 paths, nothing. Taking one path out fails two examples. Docs specs 212 examples, 0
     failures; full suite on SQLite 8,114 examples and on PostgreSQL 7,938, 0 failures, 29 pending.
 
-- [ ] **T100** The baseline calculation works through error types in slices → REQ-109
+- [x] **T100** The baseline calculation works through error types in slices → REQ-109
   - Files: lib/rails_error_dashboard/services/baseline_calculator.rb, its spec
   - Test: with the slice size made small, the buckets held at once stay within one slice while the number
     of pairs grows, and every baseline equals what one pass over all pairs gives; it fails on main
@@ -1447,7 +1447,10 @@ Rules for these tasks, on top of the ones above:
   - Done when: the spec on SQLite and PostgreSQL, the baseline and query-growth specs, and a 1M-occurrence
     run on PostgreSQL whose peak is far below main's +1,107 MB → 0 failures
     Found 2026-12-29 by the pre-release performance test; agreed the same day ("yes to all", item 1).
-- [ ] **T101** Storm flushes take their groups in one order, and a failed drain says what it lost → REQ-110
+    Done 2026-12-29 (`91dd13b2`): 50 error types a time. At 1M occurrences and 3,000 pairs on PostgreSQL,
+    peak +1,164 MB before and +57 MB after, the same 9,000 baselines; 7 SELECTs per slice. The guide lists
+    the calculator's reads. The memory example failed before (70 buckets held against 20).
+- [x] **T101** Storm flushes take their groups in one order, and a failed drain says what it lost → REQ-110
   - Files: lib/rails_error_dashboard/commands/flush_storm_counts.rb,
     lib/rails_error_dashboard/services/storm_protection/gate.rb, their specs
   - Test: two flushes of the same groups in opposite buffer order, run at once on PostgreSQL, both finish
@@ -1455,7 +1458,10 @@ Rules for these tasks, on top of the ones above:
   - After: none
   - Done when: the specs on PostgreSQL and SQLite, the storm and capture specs → 0 failures
     Found 2026-12-29 by the pre-release performance test; agreed the same day ("yes to all", item 2).
-- [ ] **T102** Releases and co-occurring errors load only the rows they show → REQ-111
+    Done 2026-12-29 (`154e0000`): entries sorted by the stored group's hash, then environment. The five
+    lock-order cases deadlocked on main (`PG::TRDeadlockDetected`) and pass; a drain that loses counts
+    logs how many. Cases read but not reproduced are T108.
+- [x] **T102** Releases and co-occurring errors load only the rows they show → REQ-111
   - Files: lib/rails_error_dashboard/queries/release_timeline.rb,
     lib/rails_error_dashboard/queries/co_occurring_errors.rb, their specs
   - Test: each returns what it returns on main, and the ErrorLog records it builds don't grow with the
@@ -1463,6 +1469,9 @@ Rules for these tasks, on top of the ones above:
   - After: none
   - Done when: the specs and the dashboard query-growth spec on SQLite and PostgreSQL → 0 failures
     Found 2026-12-29 by the pre-release performance test; agreed the same day ("yes to all", item 3).
+    Done 2026-12-29 (`ae4169bf`, `0f746e90`): Releases at 365 days and 50,000 groups 1,417 ms and +402 MB
+    before, 153 ms and +28 MB after; co-occurring with 3,000 neighbours +84 MB before, +9 MB after; same
+    answers. Found on the way and fixed (`f9f3d5f8`): a release stored with invalid bytes listed no SHAs.
 - [ ] **T103** Decide how cascade patterns stay bounded → (new requirement once decided)
   - Files: to be decided
   - Test: to be decided
@@ -1500,6 +1509,18 @@ Rules for these tasks, on top of the ones above:
   - After: none
   - Done when: the retention specs → 0 failures and the 100,000-row time measured
     Found 2026-12-29 (35 s for 100,000 rows, about 4 statements per occurrence). Also in rc.2. Due before 1.0.0.
+
+- [ ] **T108** Storm flushes keep one lock order through an upgrade and a dashboard change mid-flush → REQ-110
+  - Files: lib/rails_error_dashboard/commands/flush_storm_counts.rb, and any code that locks several groups
+    in one transaction
+  - Test: a flush whose group moves from its v1 to its v2 hash, or is resolved or deleted on the dashboard,
+    between another flush's read and its lock, still takes shared rows in one order; and a read of every
+    other place that locks more than one group in one transaction
+  - After: none
+  - Done when: the cases reproduced or shown impossible, each fixed with its test, on PostgreSQL
+    Found 2026-12-29 by reading the code during T101, not reproduced. A deadlock in a job rolls back and
+    retries; at exit the loss is logged (T101). Due before 1.0.0, not rc.3 (maintainer's rule: a gap found
+    during work is a task due before the next release; told 2026-12-29).
 
 ## After the gate
 Release steps, not tasks: each needs the maintainer's yes.
