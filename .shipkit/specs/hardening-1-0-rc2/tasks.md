@@ -1472,55 +1472,91 @@ Rules for these tasks, on top of the ones above:
     Done 2026-12-29 (`ae4169bf`, `0f746e90`): Releases at 365 days and 50,000 groups 1,417 ms and +402 MB
     before, 153 ms and +28 MB after; co-occurring with 3,000 neighbours +84 MB before, +9 MB after; same
     answers. Found on the way and fixed (`f9f3d5f8`): a release stored with invalid bytes listed no SHAs.
-- [ ] **T103** Decide how cascade patterns stay bounded → (new requirement once decided)
-  - Files: to be decided
-  - Test: to be decided
-  - After: the maintainer's decision
-  - Done when: decided, and the change is in with its test
-    The performance test found every pair seen 3 or more times stored (64,535 patterns from one heavy
-    hour) and `CascadeDetector::MIN_CASCADE_PROBABILITY` read by nothing. Applying it at detection would hide
-    the 0.5 to 0.7 cascades the error page shows (`ErrorCascades` defaults to 0.5), and probability is only
-    known once a pattern is stored. Brought to the maintainer 2026-12-29.
-    Decided 2026-12-29 ("yes"): due before 1.0.0, not rc.3; likely retention of patterns below the display
-    threshold not detected for some days, options to the maintainer first. For rc.3 only the model's two
-    copies of 0.7 and 3 read the detector's constants (`43e5bc2f`), so nothing shown changes.
-- [ ] **T104** A sync capture doesn't wait out a long storm flush's row lock
-  - Files: to be found (flush transaction size, or a lock timeout on the capture's write)
-  - Test: a sync capture behind a flush holding its group's lock returns within the capture budget
-  - After: none
-  - Done when: the test on PostgreSQL → 0 failures
-    Found 2026-12-29 by the pre-release performance test (1.51 s behind a 1.5 s lock). Also in rc.2.
-    Agreed 2026-12-29: due before 1.0.0, not rc.3.
-- [ ] **T105** Searching for a common word doesn't rescan the table to count it
-  - Files: to be found (a stored search column, or a capped count)
-  - Test: the count's plan on PostgreSQL uses an index at 50,000 groups, or the count is capped
-  - After: none
-  - Done when: the error list search specs → 0 failures and the 50,000-group time measured
-    Found 2026-12-29 (1.5 to 2.4 s at 50,000 groups). Also in rc.2. Due before 1.0.0, not rc.3.
-- [ ] **T106** The breadcrumb and system-health pages aggregate without parsing every row in Ruby
-  - Files: the eight queries of T99
-  - Test: to be designed per adapter
-  - After: none
-  - Done when: their specs pass on SQLite, PostgreSQL and MySQL, and the 50,000-group time is measured
-    Found 2026-12-29 (0.5 to 1.2 s at 50,000 groups, 2.3 s over 365 days). Also in rc.2. Due before 1.0.0.
-- [ ] **T107** Occurrence retention writes its buckets a batch at a time
-  - Files: app/jobs/rails_error_dashboard/retention_cleanup_job.rb
-  - Test: statements per 1,000 occurrences don't grow with the buckets they fall in
-  - After: none
-  - Done when: the retention specs → 0 failures and the 100,000-row time measured
-    Found 2026-12-29 (35 s for 100,000 rows, about 4 statements per occurrence). Also in rc.2. Due before 1.0.0.
+## Before rc.3 (the pre-release performance test's findings, 2026-12-29)
+The maintainer moved T103 to T108 before rc.3 on 2026-12-29 ("fix everything before rc 3") and agreed the
+designs ("yes to all"); T109 and T110 are new the same day. Each is test-first: the test fails on main,
+passes with the fix, and fails again with the fix deliberately broken, on SQLite and PostgreSQL (MySQL where
+the code is adapter-specific). No migration.
 
-- [ ] **T108** Storm flushes keep one lock order through an upgrade and a dashboard change mid-flush → REQ-110
-  - Files: lib/rails_error_dashboard/commands/flush_storm_counts.rb, and any code that locks several groups
-    in one transaction
-  - Test: a flush whose group moves from its v1 to its v2 hash, or is resolved or deleted on the dashboard,
-    between another flush's read and its lock, still takes shared rows in one order; and a read of every
-    other place that locks more than one group in one transaction
+- [ ] **T110** Two processes creating one application both get the stored row → REQ-112
+  - Files: lib/rails_error_dashboard/commands/find_or_create_application.rb, its spec,
+    spec/integration (a concurrency spec on PostgreSQL)
+  - Test: two first storm flushes at once on PostgreSQL (two threads, two connections, a barrier before the
+    INSERT) both store every count; two first sync captures at once with a second application in the
+    database both land under their own application; the lookup inside an outer transaction on MySQL returns
+    the other process's row; each fails on main
   - After: none
-  - Done when: the cases reproduced or shown impossible, each fixed with its test, on PostgreSQL
-    Found 2026-12-29 by reading the code during T101, not reproduced. A deadlock in a job rolls back and
-    retries; at exit the loss is logged (T101). Due before 1.0.0, not rc.3 (maintainer's rule: a gap found
-    during work is a task due before the next release; told 2026-12-29).
+  - Done when: the specs on SQLite, PostgreSQL and MySQL, the storm and capture specs → 0 failures
+- [ ] **T109** The window counts' untracked remainder is filtered in SQL → REQ-113
+  - Files: lib/rails_error_dashboard/queries/event_volume.rb, its spec
+  - Test: the same answers as main for every window method; the rows the query returns stay at the
+    untracked groups while the tracked groups in the window grow (fails on main)
+  - After: none
+  - Done when: the EventVolume, dashboard query-growth and analytics specs on SQLite, PostgreSQL and MySQL →
+    0 failures, and Overview's memory at 50,000 groups measured
+- [ ] **T103** Cascade patterns below the shown probability are deleted after 30 days undetected, and
+  detection reads its window in slices → REQ-114, REQ-115
+  - Files: app/jobs/rails_error_dashboard/retention_cleanup_job.rb,
+    lib/rails_error_dashboard/services/cascade_detector.rb, lib/rails_error_dashboard/queries/error_cascades.rb
+    (the 0.5 becomes a named constant), their specs
+  - Test: (a) retention deletes a pattern under 0.5 or with no probability last detected 31 days ago, and
+    keeps one at 0.5, one under 0.5 detected 29 days ago, and the page's patterns; (b) with the slice made
+    small, detection finds the same patterns, counts and average delays as one pass (pairs across a slice
+    boundary included, once), and the rows and delays it holds stay within one slice while the window grows
+    (fails on main)
+  - After: none
+  - Done when: the specs on SQLite and PostgreSQL → 0 failures; detection at 20,000 occurrences an hour
+    measured against main's +290 MB
+    History: found 2026-12-29 (64,535 patterns from one heavy hour; `MIN_CASCADE_PROBABILITY` read by
+    nothing). For rc.3 the model's two copies of 0.7 and 3 already read the detector's constants
+    (`43e5bc2f`).
+- [ ] **T104** A storm flush commits in chunks of about 100 groups, each applied exactly once → REQ-116,
+  REQ-110
+  - Files: lib/rails_error_dashboard/commands/flush_storm_counts.rb,
+    app/models/rails_error_dashboard/storm_flush_batch.rb, their specs
+  - Test: on PostgreSQL a sync capture of a group in a 1,000-group flush returns within one chunk's time
+    (fails on main, about 2 s); a flush that fails in its third chunk and is retried stores every count
+    once; a replayed flush stores nothing; a batch applied whole under rc.2's one-row digest is skipped;
+    two flushes in opposite order still don't deadlock (REQ-110's examples)
+  - After: none
+  - Done when: the storm, ledger, lock-order and capture specs on SQLite and PostgreSQL → 0 failures, and
+    the capture's wait behind a 1,000-group flush measured
+- [ ] **T105** The search count stops at 1,001 and paging goes on past it → REQ-117
+  - Files: app/controllers/rails_error_dashboard/errors_controller.rb, lib/rails_error_dashboard/queries/errors_list.rb,
+    the list view and its eleven locales, their specs
+  - Test: 1,001 matches show "1,000+" and page 41 shows rows 1,001 on; 999 matches show the exact count and
+    page numbers; the count statement has a LIMIT 1001 (fails on main)
+  - After: none
+  - Done when: the error list and search specs and a system spec on SQLite and PostgreSQL → 0 failures, and
+    the all-matching search at 50,000 groups measured against main's 1,133 ms
+- [ ] **T106** The breadcrumb and system-health pages read only rows that can hold what they show → REQ-118
+  - Files: the eight queries of T99, docs/guides/DATABASE_OPTIMIZATION.md and `_guides/database-optimization.md`
+    if their table changes, their specs
+  - Test: each page shows what it shows on main for rows written by the sync and async capture paths, and
+    reads none of the rows without its category or key (fails on main)
+  - After: none
+  - Done when: their specs and query_loops_docs_spec on SQLite, PostgreSQL and MySQL → 0 failures; each page
+    measured at 50,000 groups; a page still over 1 s goes to the maintainer with options before more code
+- [ ] **T107** Occurrence retention writes a batch's buckets in one statement → REQ-119
+  - Files: app/jobs/rails_error_dashboard/retention_cleanup_job.rb, its spec
+  - Test: the statements per batch are the same for 1 bucket and for 1,000 (fails on main); the window
+    totals before and after retention are equal, with buckets that already hold counts; a failed write
+    rolls the batch back and stops the pass, as now
+  - After: none
+  - Done when: the retention and EventVolume specs on SQLite, PostgreSQL and MySQL → 0 failures, and
+    100,000 rows timed against main's 35 s
+- [ ] **T108** Storm flushes keep one lock order through an upgrade and a dashboard change mid-flush → REQ-110
+  - Files: lib/rails_error_dashboard/commands/flush_storm_counts.rb, and any code that writes several groups
+    in one transaction
+  - Test: on PostgreSQL, with T104's chunks: a group moving from its v1 to its v2 hash between another
+    flush's read and its lock; a group resolved, or deleted, on the dashboard mid-flush; and the audit's
+    candidates (batch resolve, assign, mute and delete in errors_controller, merges, retention's
+    delete_with_dependents, the backfill commands) each run against a flush of the same groups
+  - After: T104
+  - Done when: each case reproduced and fixed test-first, or shown impossible with the reason written here
+    → 0 failures on PostgreSQL
+    History: found 2026-12-29 by reading the code during T101, not reproduced. A deadlock in a job rolls
+    back and retries; at exit the loss is logged (T101).
 
 ## After the gate
 Release steps, not tasks: each needs the maintainer's yes.

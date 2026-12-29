@@ -639,6 +639,63 @@ specs that scan every page keep them out".
   50,000 groups), and `CoOccurringErrors` loaded every frequent neighbour with its backtrace (3,341 rows,
   +68 MB) to show 10.
 
+Requirements REQ-112 to REQ-119 were added 2026-12-29 for the defects the pre-release performance test
+found, all due before 1.0.0-rc.3 (maintainer: "fix everything before rc 3", designs agreed "yes to all" the
+same day). rc.3 still adds no migration.
+
+- **REQ-112.** When two processes look up an application that doesn't exist yet at the same time, both shall
+  get the one row that ends up stored, on every adapter: no lookup shall fail, and no capture shall be filed
+  under another application.
+
+  `Commands::FindOrCreateApplication#create_new` calls `Application.create!` with no rescue. Two first storm
+  flushes at once: one failed `RecordNotUnique` on `applications.name` in 30 of 30 rounds (300 groups);
+  `StormFlushJob` retries, but `Gate.drain!` at process exit loses those counts. The same race on the sync
+  capture lands in `LogError#find_or_create_application`'s fallback, `Application.first`, which in a shared
+  database with several applications files the error under the wrong one.
+- **REQ-113.** The window counts' remainder for untracked groups shall be filtered in the database: the rows
+  returned to Ruby shall be only the groups whose count exceeds their tracked events, whatever the number
+  of groups in the window.
+
+  `EventVolume#untracked_groups` returned one row per group in the window and Ruby discarded most of them:
+  11 to 40 MB a call on Overview, Analytics and Correlation at 50,000 groups; Overview calls it 6 times.
+- **REQ-114.** A cascade pattern whose probability is below the lowest the dashboard shows (0.5), or not yet
+  calculated, and that hasn't been detected for 30 days, shall be deleted by retention; every other pattern
+  shall be kept.
+
+  Every pair seen 3 or more times is stored: 64,535 patterns from one heavy hour, kept for ever. Rejected:
+  filtering at 0.7 when detected (hides the 0.5 to 0.7 cascades `Queries::ErrorCascades` shows; probability
+  is only known once a pattern is stored), and a cap per error (drops real ones).
+- **REQ-115.** Cascade detection's memory shall not grow with the number of occurrences in its window or with
+  how many times a pair repeats: it shall hold one time slice of occurrences, and per pair only its count and
+  total delay.
+
+  Detection took +290 MB at 20,000 occurrences an hour: it plucks the whole window, and keeps every delay of
+  every pair in an array to average at the end.
+- **REQ-116.** A storm flush shall hold any group's row lock for at most one chunk of about 100 groups, so a
+  sync capture of a group in a flush waits at most one chunk's time; each chunk shall be applied exactly once
+  across retries, replays and an upgrade from rc.2.
+
+  A 1,000-group flush is one transaction holding its rows 0.7 to 2.1 s; a sync capture (`async_logging` off)
+  of one of those groups waited 2.03 s behind a 2 s lock. `capture_connection_timeout` bounds only the pool
+  checkout. Also in rc.2.
+- **REQ-117.** The error list's search shall count at most 1,001 matching rows; above 1,000 it shall show
+  "1,000+" and still page forward to every result.
+
+  On PostgreSQL the pagination COUNT for a word in every row rescans `to_tsvector` per row: 1.1 to 2.4 s at
+  50,000 groups, where a selective word takes 0.13 ms on `index_error_logs_on_searchable_text`. Rejected: a
+  stored tsvector column (a migration on the host's largest table, PostgreSQL only, a week before 1.0).
+- **REQ-118.** The breadcrumb and system-health pages shall read only the rows that can hold what they show
+  (by breadcrumb category, or by system-health key), keep their 500-row paging, and show what they show today.
+
+  Each of the eight pages parsed every row's JSON in Ruby: n_plus_one 1.75 s at 50,000 groups over 30 days,
+  2.7 s over 365; the rest 0.5 to 0.9 s.
+- **REQ-119.** Occurrence retention shall write a batch's event buckets in one statement that adds to the
+  counts already stored, so its statements per batch don't grow with the buckets the batch falls in, and the
+  window totals stay what they were.
+
+  `RetentionCleanupJob.delete_old_occurrences` writes each bucket through `EventCount.accumulate` (UPDATE,
+  then SAVEPOINT, INSERT, RELEASE): about 4 statements an occurrence, 35 s per 100,000 rows.
+
 ## Spikes (they decide requirements; no product code)
 - **S1, host conditions.** Which mechanism stores a capture through a host rollback, through prevented
   writes and past a starved pool, on SQLite, PostgreSQL and MySQL, under Rails 7.2, 8.0 and 8.1; what it

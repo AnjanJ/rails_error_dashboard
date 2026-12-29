@@ -1604,6 +1604,142 @@ the example-wide executor unconditional, or if a bug reaches a user that only th
 would have shown.
 **Fired-if.** manual
 
+## Decision: A storm flush commits in chunks, each with its own ledger row   (→ REQ-116, REQ-110)
+
+**Agreed by the maintainer 2026-12-29 ("yes to all"); the ledger detail below is new and waits for their yes.**
+
+**Context.** `FlushStormCounts#call` applies a whole batch in one transaction, so every group it touches stays
+locked until the last one is written: 0.7 to 2.1 s for 1,000 groups. A sync capture of one of them waits that
+long (`capture_connection_timeout` bounds only the pool checkout). Exactly-once rests on one
+`StormFlushBatch` row per batch (`batch:<batch_id>`, or a content digest), inserted in the same transaction as
+the counts. Committing in chunks with that one row breaks it: a retry after chunk 2 fails replays chunk 1.
+
+**Alternatives.**
+1. Chunks of about 100 groups, each its own transaction with its own ledger row,
+   `batch:<batch_id>:<chunk digest>` (content digest of the chunk's entries for a batch with no id).
+   Chunks are cut from the payload alone, sorted by the entry's own hash and environment, so a retry cuts the
+   same chunks whatever the database holds; within a chunk the groups are still taken in `#in_lock_order`.
+   The batch's old one-row digest is checked too, so a batch rc.2 applied and a queue redelivers after the
+   upgrade is still skipped.
+2. One transaction, and a short lock timeout on the sync capture's write (it gives up, as on a starved pool).
+3. Both.
+
+**Case for 1.** The lock is held for one chunk, so the wait is bounded at the source for every writer, sync
+capture, dashboard action and another flush alike, and no capture is given up. Exactly-once holds per chunk
+by the same rule as today (claim and counts in one transaction), and lock order holds: each transaction takes
+its own groups in the global order, so no cycle can form across chunks. Entries with the same hash are in
+the same chunk, so the rule that keeps them together (T101) still holds.
+
+**Case against 1.** A flush that fails halfway leaves some chunks applied: the counts are in, and a retry
+applies only the rest, which is correct but visible as a partly-counted storm for the time between. The
+ledger gains one row per 100 groups instead of one per batch (retention already deletes it by age). The
+storm episode and the timing gap are recorded once per flush, after the last chunk.
+
+**Why not 2.** A capture that times out is a lost error, the thing RED exists to keep; and it leaves every
+other writer waiting the full flush. Kept as the fallback the maintainer accepted in principle if 1 measures
+over budget.
+
+**Decision.** Option 1, at 100 groups a chunk.
+
+**Falsifiability.** I would reverse this if a sync capture behind a 100-group chunk waits more than 250 ms
+on PostgreSQL in the test, or if any retry, replay or upgrade case applies a count twice.
+**Fired-if.** manual
+
+## Decision: Cascade patterns kept bounded by retention, and detection read in slices   (→ REQ-114, REQ-115)
+
+**Agreed by the maintainer 2026-12-29 ("yes to all"); the running sum in (b) is new and waits for their yes.**
+
+**Context.** 64,535 patterns came from one heavy hour, and none is ever deleted. Probability is only known
+once a pattern is stored (`CalculateCascadeProbability`), and the error page shows cascades from 0.5
+(`Queries::ErrorCascades`). Detection took +290 MB at 20,000 occurrences an hour: it plucks the whole window,
+and `patterns_found` keeps an array holding every delay of every pair. At about 5.5 occurrences a second a
+parent has around 330 children within 60 s, so the arrays, not the plucked rows, are most of it. Slicing the
+read alone leaves them, since `patterns_found` lives across slices.
+
+**Alternatives.**
+1. (a) Retention deletes patterns below 0.5, or with no probability, not detected for 30 days; (b) detection
+   reads its window an hour at a time, with the 60 s window's overlap so a pair across a slice boundary is
+   counted once, and keeps per pair a count and a delay total.
+2. Filter at 0.7 when a pattern is detected.
+3. Cap the patterns kept per error.
+
+**Case for 1.** Nothing the dashboard shows is deleted, and a pattern shown again comes back the next time
+it is detected. Memory is bounded by one slice of rows plus the distinct pairs; the average is the same
+number (total / count).
+
+**Case against 1.** Between deletions the table still grows with 30 days of distinct pairs. The 0.5 is the
+page's default, so it becomes a named constant both read.
+
+**Why not 2 or 3.** 2 hides the 0.5 to 0.7 cascades the page shows; 3 drops real ones by an arbitrary rank.
+
+**Decision.** Option 1.
+
+**Falsifiability.** I would reverse this if, after retention, a host's pattern table still grows past
+100,000 rows in 30 days in a measured run, or if detection at 20,000 occurrences an hour still peaks over
++50 MB.
+**Fired-if.** manual
+
+## Decision: The search count stops at 1,001, and paging goes on without a count   (→ REQ-117)
+
+**Agreed by the maintainer 2026-12-29 ("yes to all"); paging past 1,000 is new and waits for their yes.**
+
+**Context.** On PostgreSQL a word in every row makes the pagination COUNT recompute `to_tsvector` per row (1.1
+to 2.4 s at 50,000 groups). A COUNT over `LIMIT 1001` stops at the 1,001st match. With a capped count alone,
+Pagy shows 40 pages and a result past the 1,000th can't be reached.
+
+**Alternatives.**
+1. Count at most 1,001; at 1,000 or fewer paginate as now; above, show "1,000+" and paginate with Pagy's
+   `:countless` (it reads one row past the page to know there is a next).
+2. Capped count only.
+3. A stored tsvector column (rejected by the maintainer: a migration on the largest table, PostgreSQL only).
+
+**Case for 1.** Every result stays reachable, the count is bounded on every adapter (LIKE on SQLite and MySQL
+also scans), and a selective search is unchanged.
+
+**Case against 1.** Above 1,000 there are no page numbers past the current one, only next and previous.
+
+**Decision.** Option 1.
+
+**Falsifiability.** I would reverse this if the capped count of an all-matching word on PostgreSQL at 50,000
+groups still takes more than 100 ms.
+**Fired-if.** manual
+
+## Decision: The breadcrumb and system-health pages narrow their rows in SQL   (→ REQ-118)
+
+**Agreed by the maintainer 2026-12-29 ("yes to all").**
+
+**Context.** Each of the eight pages reads every row with breadcrumbs or a health snapshot in the window, 500 at
+a time, and parses its JSON in Ruby. Both columns are `text`, written by `to_json`, compact, with the
+category under `"c"` (`BreadcrumbCollector`) and the snapshot's keys at the top level.
+
+**Alternatives.**
+1. Add a LIKE on the category or key (`breadcrumbs LIKE '%"c":"deprecation"%'`, `system_health LIKE
+   '%"job_queue":{%'`), keep the 500-row paging and the guide's allow-list.
+2. Aggregate the JSON in SQL, per adapter.
+
+**Case for 1.** Portable, the same parsing code, and rare categories (deprecation, action_cable,
+active_storage, llm) skip almost every row.
+
+**Case against 1.** Read before coding: N+1 and cache health need `sql` and `cache` crumbs, which nearly every
+trail has, and every snapshot has `connection_pool`, so those pages narrow little. N+1 (1.75 s) is the page
+over 1 s, and its detector normalises SQL in Ruby, which SQL JSON functions can't do.
+
+**Decision.** Option 1 for all eight, then measure at 50,000 groups. A page still over 1 s goes back to the
+maintainer with options before more code (as agreed).
+
+**Falsifiability.** I would reverse this if a row RED writes holds the category in a form the LIKE misses
+(the test writes rows through the real capture path, sync and async, to prove it can't).
+**Fired-if.** manual
+
+### Smaller changes for rc.3 (one obvious way each)
+- **REQ-112.** `FindOrCreateApplication#create_new` creates in a savepoint (`transaction(requires_new: true)`)
+  and on `RecordNotUnique` reads the row the other process made. On MySQL the re-read uses a locking read, so a
+  caller's REPEATABLE READ snapshot can't hide the row.
+- **REQ-113.** `untracked_sql` becomes a derived table filtered on `occurrence_count > tracked`.
+- **REQ-119.** One `upsert_all` per batch on `index_red_event_counts_on_group_and_bucket`, adding to the
+  stored count (`count + excluded.count` on PostgreSQL and SQLite, `count + VALUES(count)` on MySQL and
+  MariaDB). The batch's rollback on a failed write stays.
+
 ## Data / interface changes
 - **Config, new and frozen at 1.0:**
   - `occurrence_retention_days` (nil) → REQ-23, REQ-24
