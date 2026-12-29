@@ -1568,6 +1568,42 @@ PostgreSQL and MySQL on the same page (its fingerprint differs by adapter), or f
 reason that isn't a query loop.
 **Fired-if.** manual
 
+## Decision: Examples run outside the Rails executor   (→ REQ-108)
+
+**Confirmed by the maintainer 2026-12-29 ("yes to all").**
+
+**Context.** rspec-rails 8.1.1 (2026-12-23, rspec/rspec-rails#2935) wraps every example in
+`Rails.application.executor.perform` when `config.active_support.executor_around_test_case` is true, and the
+dummy app's `load_defaults` makes it true. Under the wrap the query cache stays on for the whole example, and
+a request's own executor does nothing because one is already running: two requests in one example share a
+query cache, which no two requests in a host ever do. #372 (rspec-rails 7 to 8.1) failed six examples on
+every Tests row and eight on PostgreSQL: the query-count examples saw their statements as cache hits, and
+two migration examples no longer saw a capture on another thread wait for the migration's lock. Its earlier
+green run had resolved 8.1.0, before the change.
+
+**Alternatives.**
+1. Set `executor_around_test_case = false` in the dummy app.
+2. Keep the wrap and change the eight examples: turn the query cache off in `QueryGrowth.measure`, and rework
+   the two lock-wait examples.
+
+**Case for 1.** One line, in the test app only (no host loads it). Each request in a request spec keeps an
+executor and a query cache of its own, as in production, and the suite keeps the conditions it was written
+under: with it, the 64 examples of the four files pass on PostgreSQL under rspec-rails 8.1.2.
+
+**Case against 1.** RED's suite runs unlike a new app's default, so a bug that shows only under the
+example-wide executor would not show here. CurrentAttributes and ExecutionContext are still reset after each
+example: rspec-rails includes their test helpers when the wrap is off.
+
+**Why not 2.** It leaves every request spec running with one query cache across its requests, which a host
+never does, and each query-count or thread example written later would have to work around it.
+
+**Decision.** Option 1.
+
+**Falsifiability.** I would reverse this if rspec-rails or Rails removes `executor_around_test_case` or makes
+the example-wide executor unconditional, or if a bug reaches a user that only the example-wide executor
+would have shown.
+**Fired-if.** manual
+
 ## Data / interface changes
 - **Config, new and frozen at 1.0:**
   - `occurrence_retention_days` (nil) → REQ-23, REQ-24

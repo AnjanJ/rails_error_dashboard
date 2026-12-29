@@ -1406,6 +1406,17 @@ Rules for these tasks, on top of the ones above:
     QueryGrowth.measure → 0 failures on both; full suite on SQLite 8,109 examples, 0 failures, 29 pending;
     on PostgreSQL with seed 13009, 7,933 examples, 0 failures, 29 pending.
 
+- [ ] **T98** Examples run outside the Rails executor under rspec-rails 8.1 → REQ-108
+  - Files: spec/dummy/config/application.rb, spec/integration/example_executor_spec.rb
+  - Test: an example finds no executor running and the query cache off, and a request it makes runs inside
+    an executor that the request itself started. Both fail under rspec-rails 8.1.1 or later while the dummy
+    app leaves `executor_around_test_case` at load_defaults' true.
+  - After: none
+  - Done when: the spec, the eight examples that failed on #372, and the full suite on SQLite and on
+    PostgreSQL → 0 failures under rspec-rails 8.1.2, and #372's CI is green on every row
+    Found 2026-12-29 on #372 (head 77b3c075): six examples failed on every Tests row and eight on
+    PostgreSQL. Decision "Examples run outside the Rails executor" in design.md.
+
 ## After the gate
 Release steps, not tasks: each needs the maintainer's yes.
 

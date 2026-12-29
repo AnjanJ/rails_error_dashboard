@@ -586,6 +586,15 @@ specs that scan every page keep them out".
   the first to load a record after a column reset, ActiveRecord's memoized `attributes_builder` kept the
   two hidden columns as defaults for every record loaded after it. Twelve examples stubbed column_names
   the same way.
+- **REQ-108.** An example shall run outside the Rails executor, as a host's code runs between requests, so
+  that each request it makes gets an executor and a query cache of its own, as in production, and a thread
+  it starts sees the database as another request would.
+
+  Added 2026-12-29 with rspec-rails 8.1 (#372). Since 8.1.1 (rspec/rspec-rails#2935) rspec-rails wraps
+  every example in `Rails.application.executor.perform` when `executor_around_test_case` is set, which
+  `load_defaults` sets. The query cache then lasted the whole example and a request's own executor did
+  nothing: six query-count examples saw their statements as cache hits on every row, and on PostgreSQL
+  two migration examples no longer saw a capture on another thread wait for the migration's lock.
 
 ## Spikes (they decide requirements; no product code)
 - **S1, host conditions.** Which mechanism stores a capture through a host rollback, through prevented
