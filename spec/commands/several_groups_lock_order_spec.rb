@@ -71,6 +71,29 @@ RSpec.describe "Writers of several groups, beside a storm flush", :non_transacti
   end
 
   describe "deleting groups on the dashboard or by retention" do
+    it "deletes groups a flush is counting on, and both finish" do
+      groups = seeded_groups
+      deleting = -> { scanning_the_table { RailsErrorDashboard::Commands::BatchDeleteErrors.call(groups.map(&:id)) } }
+
+      flushed, deleted = LockRace.behind(groups.second, -> { flush }, deleting)
+
+      expect(flushed).to include(success: true, reconciled: 15, failed: 0)
+      expect(deleted).to include(success: true, count: 3, errors: [])
+      expect(logs.count).to eq(0)
+    end
+
+    it "keeps a group that a flush counted on while retention waited for it" do
+      groups = seeded_groups(last_seen_at: 40.days.ago, status: "wont_fix")
+      expired = RailsErrorDashboard::RetentionCleanupJob.expired_scope(30.days.ago)
+      deleting = -> { scanning_the_table { RailsErrorDashboard::RetentionCleanupJob.delete_with_dependents(expired) } }
+
+      flushed, deleted = LockRace.behind(groups.second, -> { flush }, deleting)
+
+      expect(flushed).to include(success: true, reconciled: 15, failed: 0)
+      expect(deleted).to eq(0)
+      expect(logs.order(:id).pluck(:id, :occurrence_count)).to eq(groups.map { |group| [ group.id, 10 ] })
+    end
+
     it "deletes the event buckets a flush is adding to, and both finish" do
       groups = seeded_groups
       buckets.order(:id).first(2).each { |bucket| rewrite(bucket) }

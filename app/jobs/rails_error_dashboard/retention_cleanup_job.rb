@@ -71,7 +71,13 @@ module RailsErrorDashboard
                     .in_batches(of: 1000).delete_all
 
       deleted = 0
-      scope.in_batches(of: 1000) { |batch| deleted += batch.delete_all }
+      # Locked by id first: a DELETE takes the groups as it scans them, and
+      # deadlocked with a storm flush of the same ones (hardening-1-0-rc2/REQ-110).
+      # A group counted on while this waited for it no longer matches an expiry
+      # scope, and stays.
+      scope.in_batches(of: 1000) do |batch|
+        ErrorLog.transaction { deleted += ErrorLog.where(id: batch.lock_by_id(true).pluck(:id)).delete_all }
+      end
       deleted
     end
 
