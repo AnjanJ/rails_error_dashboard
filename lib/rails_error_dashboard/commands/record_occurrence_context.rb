@@ -36,9 +36,19 @@ module RailsErrorDashboard
         # An app that updated the gem but has not migrated yet
         return unless ErrorOccurrenceContext.table_exists?
 
+        # The block runs before the row is validated, and hands it the
+        # occurrence in hand and the error that occurrence holds: `belongs_to`
+        # otherwise reads both rows again for every context stored
+        # (hardening-1-0-rc2/REQ-99). A capture's occurrence was built with
+        # its error; one built from an id reads it here, once, as validating
+        # it did.
         ErrorOccurrenceContext.create!(
           values.merge(error_occurrence_id: @occurrence.id, error_log_id: @occurrence.error_log_id, created_at: Time.current)
-        )
+        ) do |context|
+          context.error_occurrence = @occurrence
+          error = @occurrence.error_log
+          context.error_log = error if error
+        end
         trim(limit)
       rescue => e
         RailsErrorDashboard::Services::CaptureFailureLog.report("Commands::RecordOccurrenceContext#call", e) do

@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 # ============================================================================
-# CHAOS TEST PHASE Q: Host conditions (hardening-1-0-rc2, REQ-50)
+# CHAOS TEST PHASE Q: Host conditions (hardening-1-0-rc2/REQ-50)
 # One error from two release directories gives one group, and a capture
 # survives the host's database conditions: a transaction that rolls back,
 # while_preventing_writes, and a connection pool run dry by other threads.

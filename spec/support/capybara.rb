@@ -4,7 +4,13 @@ require "capybara/rspec"
 require "capybara/cuprite"
 
 # Register Cuprite driver (Chrome DevTools Protocol — no Selenium/chromedriver needed)
-Capybara.register_driver(:cuprite) do |app|
+#
+# Named :red_cuprite, not :cuprite (hardening-1-0-rc2/T91, REQ-106). Rails'
+# `driven_by :cuprite` registers its own driver under :cuprite, over this one,
+# so from February 2026 none of these options reached Chrome: it ran on
+# Ferrum's defaults. Rails leaves a name it doesn't know alone.
+# spec/system/browser_options_spec.rb checks the options arrive.
+Capybara.register_driver(:red_cuprite) do |app|
   Capybara::Cuprite::Driver.new(
     app,
     window_size: [ 1400, 900 ],
@@ -42,8 +48,15 @@ Capybara.register_driver(:cuprite) do |app|
     # aborts on match, and a second handler cannot un-abort — both run, and the
     # abort wins. EXTERNAL_REQUEST_HANDLER below replaces it with a single
     # handler that respond/abort/continues, which can.
+    # Both measured (T91, 24 fresh ubuntu-latest runners, 2026-12-27). Chrome
+    # starts in 0.3 to 1.8 s once its files have been read from disk, and
+    # opens its first page in 0.13 s or less. A cold disk is the slow part
+    # (3 to 12 s to read Chrome's 457 MB), and CI pays it before the specs, in
+    # bin/read-chrome, so these bound a start and a command, not a disk.
+    # The command timeout is Ferrum's own 5 s, which the suite has always run
+    # on; the 30 written here before never took effect.
     process_timeout: 15,
-    timeout: 30,
+    timeout: 5,
     inspector: ENV["INSPECTOR"].present?,
     headless: ENV.fetch("HEADLESS", "true") != "false"
   )
@@ -51,7 +64,7 @@ end
 
 # Default driver for non-system specs (no browser needed)
 Capybara.default_driver = :rack_test
-Capybara.javascript_driver = :cuprite
+Capybara.javascript_driver = :red_cuprite
 Capybara.default_max_wait_time = 5
 
 # Use Puma as the test server (silent mode to suppress request logs)
@@ -105,7 +118,7 @@ EXTERNAL_ASSET_HOSTS = %r{\Ahttps?://(cdn\.jsdelivr\.net|cdnjs\.cloudflare\.com|
 RSpec.configure do |config|
   # System specs always use Cuprite (real browser)
   config.before(:each, type: :system) do
-    driven_by :cuprite
+    driven_by :red_cuprite
 
     # One handler, registered per example because Capybara hands out a fresh
     # page after each reset. Serve Bootstrap from disk, abort every other

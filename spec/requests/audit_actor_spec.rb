@@ -223,7 +223,7 @@ RSpec.describe "Audit actor", type: :request do
   it "still resolves and mutes before the migration that adds the marks has run (hardening-1-0-rc2/REQ-37)" do
     config.dashboard_actor = -> { "a@x" }
     marks = %w[resolved_by_verified muted_by_verified]
-    allow(RailsErrorDashboard::ErrorLog).to receive(:column_names).and_wrap_original { |original| original.call - marks }
+    stub_column_names(RailsErrorDashboard::ErrorLog, without: marks)
     written = []
     allow_any_instance_of(RailsErrorDashboard::ErrorLog).to receive(:update!).and_wrap_original do |original, attributes|
       written << attributes.keys.map(&:to_s)

@@ -101,6 +101,30 @@ module RailsErrorDashboard
         Rails.logger.debug("[RailsErrorDashboard] Backtrace: #{e.backtrace&.first(3)&.join("\n")}")
       end
 
+      # The rows of a batch, as an array, with what broadcasting each one's
+      # update reads of it loaded for all of them: the application, whose name
+      # is in the global table's row when there is more than one. One query a
+      # batch where every row's broadcast ran its own
+      # (hardening-1-0-rc2/REQ-98).
+      #
+      # Loads nothing when no row will go out with that cell: live updates off
+      # (the default), a storm, or a single application. And a convenience
+      # like the broadcast itself: if it fails, the batch has its rows and each
+      # broadcast reads what it needs, as before.
+      # @param errors [ActiveRecord::Relation, Array<ErrorLog>]
+      # @return [Array<ErrorLog>]
+      def self.rows_for_broadcast(errors)
+        rows = errors.to_a
+        begin
+          if rows.any? && available? && calm? && column_visibility(nil)[:application]
+            ActiveRecord::Associations::Preloader.new(records: rows, associations: :application).call
+          end
+        rescue => e
+          Rails.logger.debug("[RailsErrorDashboard] Failed to load a batch's applications for its broadcasts: #{e.class} - #{e.message}")
+        end
+        rows
+      end
+
       # Yields [application_id_or_nil, row_html] once per row stream. The global
       # table has an Application column when there is more than one application;
       # an application's own table never does, so the two need different cells.

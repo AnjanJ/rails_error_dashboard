@@ -153,6 +153,9 @@ module RailsErrorDashboard
         # registry is needed — the same approach SwallowedExceptionTracker uses.
         # sync: true because callers are already off the request path.
         def flush_all_threads!
+          # The application every thread's rows are filed under, looked up
+          # once, by the first thread that has something to flush.
+          application_id = :lookup
           Thread.list.each do |thread|
             # Rescue per thread, not just around the whole loop: one thread
             # whose write fails must not strand the buffers of every thread
@@ -166,7 +169,8 @@ module RailsErrorDashboard
               thread[DEADLINE_THREAD_KEY] = nil
               thread[FLUSH_THREAD_KEY] = nil
 
-              dispatch_flush(snapshot, sync: true)
+              application_id = Commands::FlushRackAttackEvents.current_application_id if application_id == :lookup
+              dispatch_flush(snapshot, sync: true, application_id: application_id)
             rescue => e
               RailsErrorDashboard::Logger.debug(
                 "RackAttackTracker.flush_all_threads! skipped a thread: #{e.class} - #{e.message}"
@@ -315,11 +319,11 @@ module RailsErrorDashboard
         # Falls back to a synchronous write if enqueueing fails (e.g. no queue
         # backend configured) — losing the events would be worse, and this only
         # happens on the flush interval, not per event.
-        def dispatch_flush(snapshot, sync: false)
+        def dispatch_flush(snapshot, sync: false, application_id: :lookup)
           return if snapshot.empty?
 
           if sync
-            Commands::FlushRackAttackEvents.call(counts: snapshot)
+            Commands::FlushRackAttackEvents.call(counts: snapshot, application_id: application_id)
           else
             RackAttackFlushJob.perform_later(snapshot)
           end

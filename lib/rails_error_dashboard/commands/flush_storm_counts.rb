@@ -257,11 +257,24 @@ module RailsErrorDashboard
           #                 turning a missing time bucket into a lost count,
           #                 which is strictly worse. Record it instead, so the
           #                 result can say the timing evidence is incomplete.
-          case EventCount.accumulate(error_log_id: error_log_id, bucket_at: bucket_at, count: n)
+          case accumulate_bucket(error_log_id, bucket_at, n)
           when :written then next
           else @buckets_incomplete = true
           end
         end
+      end
+
+      # One bucket write. Whether the rollup table is there is asked once for
+      # the flush, at its first bucket, not once a bucket: EventCount answers
+      # that from the database every time, so a flush of a thousand
+      # fingerprints asked more than a thousand times
+      # (hardening-1-0-rc2/REQ-98). A transient failure of that question
+      # raises, and the caller aborts and replays the batch, as for a write.
+      def accumulate_bucket(error_log_id, bucket_at, count)
+        @bucket_table_usable = EventCount.table_exists? unless defined?(@bucket_table_usable)
+        return :unavailable unless @bucket_table_usable
+
+        EventCount.accumulate(error_log_id: error_log_id, bucket_at: bucket_at, count: count, table_checked: true)
       end
 
       def reconcile_entry_count(entry, application)
@@ -289,19 +302,21 @@ module RailsErrorDashboard
         # Priority 0, tried first: a wont_fix row absorbs its recurrences at any
         # age and keeps its status (FindOrIncrementError#find_wont_fix). Same
         # atomic increment, so it shares the branch below.
-        target = wont_fix_target(hashes, application, env) ||
-                 unresolved_target(hashes, application, env)
+        #
+        # Which groups hold the batch's hashes is read once for the whole
+        # batch, not three times for every entry (hardening-1-0-rc2/REQ-98;
+        # see #known_groups). `alone` is an entry that can't use that read.
+        alone = looked_up_alone?(hashes)
+        target, still = alone ? open_target_now(hashes, application, env) : known_open_target(hashes, application, env)
+        if target && !add_to_open_group(target, count, last_seen, env, still)
+          # No row took the count: the group was resolved, reopened or deleted
+          # after it was read. Look this entry up on its own, now, and carry on
+          # from what the database holds.
+          alone = true
+          target, = open_target_now(hashes, application, env)
+          target = nil if target && !add_to_open_group(target, count, last_seen, env)
+        end
         if target
-          if env && target.environment.blank?
-            ErrorLog.where(id: target.id).update_all([
-              "occurrence_count = occurrence_count + ?, last_seen_at = ?, environment = ?",
-              count, last_seen, env
-            ])
-          else
-            ErrorLog.where(id: target.id).update_all([
-              "occurrence_count = occurrence_count + ?, last_seen_at = ?", count, last_seen
-            ])
-          end
           move_to_current_hash(target, hashes)
           yield target.id if block_given?
           return count
@@ -325,7 +340,13 @@ module RailsErrorDashboard
         # SQL; this branch cannot use update_all because reopening is a state
         # transition the dashboard must see, and update_all skips the
         # after_update_commit broadcast.
-        resolved = resolved_scope.lock.order(last_seen_at: :desc).first
+        #
+        # This read is the one lookup still made for an entry on its own, and
+        # only for an entry the batch's read found a resolved group for (or one
+        # that is looked up alone): the lock has to be taken on the row, at the
+        # moment it is reopened, which no read made earlier can do. A new
+        # fingerprint has no resolved group and skips it.
+        resolved = resolved_scope.lock.order(last_seen_at: :desc).first if alone || known_resolved?(hashes, application, env)
         if resolved
           # The count is incremented in SQL, never read into Ruby and written
           # back. This branch used to compute `resolved.occurrence_count + count`
@@ -406,7 +427,13 @@ module RailsErrorDashboard
           # lookup below -- fails with InFailedSqlTransaction. The savepoint
           # confines the damage to this INSERT so the batch can continue.
           ErrorLog.transaction(requires_new: true) do
-            created = ErrorLog.create!(**ErrorLog.clamp_text_attributes(ErrorLog.clamp_string_attributes(Services::SensitiveDataFilter.filter_attributes(create_attrs))))
+            # The block runs before the row is validated, and hands it the
+            # application this command already holds: validating the new row
+            # otherwise loads it again, one SELECT for every group a flush
+            # creates (hardening-1-0-rc2/REQ-98).
+            created = ErrorLog.create!(**ErrorLog.clamp_text_attributes(ErrorLog.clamp_string_attributes(Services::SensitiveDataFilter.filter_attributes(create_attrs)))) do |record|
+              record.application = application
+            end
             yield created.id if block_given?
           end
         rescue ActiveRecord::RecordNotUnique
@@ -464,6 +491,118 @@ module RailsErrorDashboard
         end
       rescue ActiveRecord::RecordNotUnique
         nil
+      end
+
+      # Adds an entry's count to an open group in one atomic UPDATE, and says
+      # whether a row took it.
+      #
+      # `still` is what the batch's read saw of the row ({ resolved: false },
+      # { status: "wont_fix" }). That read can be as old as the flush is long,
+      # and a storm is when somebody is resolving groups on the dashboard, so
+      # the UPDATE repeats the condition: a count never lands on a group that
+      # has been resolved since without reopening it, or on one that is gone.
+      def add_to_open_group(target, count, last_seen, env, still = nil)
+        scope = ErrorLog.where(id: target.id)
+        scope = scope.where(still) if still
+        changed =
+          if env && target.environment.blank?
+            scope.update_all([
+              "occurrence_count = occurrence_count + ?, last_seen_at = ?, environment = ?",
+              count, last_seen, env
+            ])
+          else
+            scope.update_all([
+              "occurrence_count = occurrence_count + ?, last_seen_at = ?", count, last_seen
+            ])
+          end
+        changed.positive?
+      end
+
+      # true for an entry whose hash an earlier entry of this batch has
+      # written to. That entry may have created the group, reopened it or
+      # moved it from its v1 hash, none of which the batch's read knows, so
+      # this one is looked up on its own, as every entry used to be.
+      def looked_up_alone?(hashes)
+        @written_hashes ||= Set.new
+        written = hashes.any? { |hash| @written_hashes.include?(hash) }
+        @written_hashes.merge(hashes)
+        written
+      end
+
+      # The open group an entry's counts go to, asked of the database now: its
+      # wont_fix row, else the unresolved row the full capture path would
+      # increment.
+      def open_target_now(hashes, application, env)
+        [ wont_fix_target(hashes, application, env) || unresolved_target(hashes, application, env), nil ]
+      end
+
+      # The same choice from the batch's read, with the condition the read
+      # applied to the row.
+      def known_open_target(hashes, application, env)
+        known = known_groups(application, env)
+        if (row = first_holding(known[:wont_fix], hashes))
+          [ row, { status: "wont_fix" } ]
+        elsif (row = first_holding(known[:unresolved], hashes))
+          [ row, { resolved: false } ]
+        end
+      end
+
+      def known_resolved?(hashes, application, env)
+        resolved = known_groups(application, env)[:resolved]
+        hashes.any? { |hash| resolved.include?(hash) }
+      end
+
+      # The groups holding any hash of the batch, read once for the entries
+      # with this environment (a batch has one, unless the gate recorded
+      # others): three queries a flush where there were three an entry.
+      #
+      #   wont_fix, unresolved: { hash => [[row, position], ...] }, the rows
+      #     wont_fix_target and unresolved_target would choose from, under
+      #     their conditions and in their ORDER BY, both evaluated by the
+      #     database. Position is the row's place in that order.
+      #   resolved: the hashes that have a resolved group, for the locked read.
+      def known_groups(application, env)
+        (@known_groups ||= {})[env] ||= begin
+          in_application = ErrorLog.where(application_id: application.id, error_hash: batch_hashes(application))
+          unresolved = FindOrIncrementError.within_group_window(
+            in_application.unresolved.where("status IS NULL OR status <> ?", "wont_fix")
+          )
+          resolved = in_application.where(status: "resolved")
+          resolved = resolved.where(environment: [ env, nil ]) if env
+          {
+            wont_fix: by_hash_in_lookup_order(in_application.where(status: "wont_fix"), env),
+            unresolved: by_hash_in_lookup_order(unresolved, env),
+            resolved: resolved.distinct.pluck(:error_hash).to_set
+          }
+        end
+      end
+
+      def by_hash_in_lookup_order(scope, env)
+        if env
+          scope = scope.where(environment: [ env, nil ])
+            .order(Arel.sql("CASE WHEN environment IS NULL THEN 1 ELSE 0 END"))
+        end
+        scope.order(last_seen_at: :desc).select(:id, :environment, :error_hash)
+             .each_with_index.group_by { |row, _position| row.error_hash }
+      end
+
+      # The first row holding one of the entry's hashes: its current hash
+      # before its v1 hash (with_hashes), then the order the rows came in.
+      def first_holding(rows_by_hash, hashes)
+        hashes.each_with_index
+              .flat_map { |hash, rank| rows_by_hash.fetch(hash, []).map { |row, position| [ rank, position, row ] } }
+              .min_by { |rank, position, _row| [ rank, position ] }&.last
+      end
+
+      # Every hash an entry of this batch is counted under. An entry that
+      # can't be read contributes none here; reconciling it reports it.
+      def batch_hashes(application)
+        @entries.flat_map do |entry|
+          entry = entry.with_indifferent_access if entry.respond_to?(:with_indifferent_access)
+          canonical_hashes(entry, application).compact
+        rescue StandardError
+          []
+        end.uniq
       end
 
       # The unresolved row the full capture path would increment right now.

@@ -265,4 +265,78 @@ RSpec.describe RailsErrorDashboard::Services::CascadeDetector do
       expect(simultaneous_pair).to be_empty
     end
   end
+
+  # hardening-1-0-rc2/REQ-98. Every detected pair was looked up, validated
+  # against its two errors, counted and saved twice, one pair at a time. What
+  # is stored must be what that stored.
+  describe "the figures it stores, worked out for every pair from one read a table" do
+    let(:patterns) { RailsErrorDashboard::CascadePattern }
+
+    around { |example| travel_to(Time.utc(2026, 11, 5, 17, 30, 0)) { example.run } }
+
+    # The child follows the parent by each delay in turn, twenty minutes apart.
+    def cascade(parent, child, delays, from: 6.hours.ago)
+      delays.each_with_index do |delay, index|
+        at = from + (index * 20).minutes
+        create(:error_occurrence, error_log: parent, occurred_at: at)
+        create(:error_occurrence, error_log: child, occurred_at: at + delay.seconds)
+      end
+    end
+
+    it "gives a new pair the times it was seen, the average delay and its share of the parent's occurrences" do
+      parent = create(:error_log, error_type: "DatabaseError")
+      child = create(:error_log, error_type: "NoMethodError")
+      cascade(parent, child, [ 10, 20, 30, 40 ])
+      # The parent also occurred four times with nothing after it, a day earlier.
+      4.times { |index| create(:error_occurrence, error_log: parent, occurred_at: 30.hours.ago + index.hours) }
+
+      expect(described_class.call(lookback_hours: 24)).to eq(detected: 1, updated: 0)
+
+      pattern = patterns.sole
+      expect(pattern).to have_attributes(parent_error_id: parent.id, child_error_id: child.id, frequency: 4,
+                                         avg_delay_seconds: 25.0, cascade_probability: 0.5, last_detected_at: Time.current)
+    end
+
+    it "adds one to a known pair, folds the run's average delay in, and recalculates its share" do
+      parent = create(:error_log, error_type: "DatabaseError")
+      child = create(:error_log, error_type: "NoMethodError")
+      cascade(parent, child, [ 10, 20, 30 ])
+      stored = create(:cascade_pattern, parent_error: parent, child_error: child, frequency: 5, avg_delay_seconds: 8.0,
+                                        cascade_probability: 0.9, last_detected_at: 3.days.ago)
+
+      expect(described_class.call(lookback_hours: 24)).to eq(detected: 0, updated: 1)
+
+      # Six sightings, the sixth at this run's average of 20 seconds; three occurrences of the parent.
+      expect(stored.reload).to have_attributes(frequency: 6, avg_delay_seconds: 10.0, cascade_probability: 2.0,
+                                               last_detected_at: Time.current)
+      expect(patterns.count).to eq(1)
+    end
+
+    it "stores for a batch of pairs what each pair stored on its own" do
+      errors = Array.new(4) { |index| create(:error_log, error_type: "ChainError#{index}") }
+      cascade(errors[0], errors[1], [ 5, 5, 5 ])
+      cascade(errors[2], errors[3], [ 30, 40, 50, 20 ], from: 10.hours.ago)
+      create(:cascade_pattern, parent_error: errors[2], child_error: errors[3], frequency: 2, avg_delay_seconds: 12.0)
+      detections = {
+        [ errors[0].id, errors[1].id ] => { frequency: 3, avg_delay_seconds: 5.0 },
+        [ errors[2].id, errors[3].id ] => { frequency: 4, avg_delay_seconds: 35.0 }
+      }
+      figures = %w[parent_error_id child_error_id frequency avg_delay_seconds cascade_probability]
+
+      # One pair at a time, as before, and rolled back.
+      one_at_a_time = nil
+      patterns.transaction do
+        detections.each do |(parent_id, child_id), detected|
+          RailsErrorDashboard::Commands::UpsertCascadePattern.call(parent_error_id: parent_id, child_error_id: child_id, **detected)
+        end
+        one_at_a_time = patterns.order(:parent_error_id).map { |pattern| pattern.attributes.slice(*figures) }
+        raise ActiveRecord::Rollback
+      end
+
+      described_class.call(lookback_hours: 24)
+
+      expect(patterns.order(:parent_error_id).map { |pattern| pattern.attributes.slice(*figures) }).to eq(one_at_a_time)
+      expect(one_at_a_time.size).to eq(2)
+    end
+  end
 end

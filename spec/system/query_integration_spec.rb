@@ -360,6 +360,12 @@ RSpec.describe "Query Integration", type: :system do
   end
 
   describe "Service-driven statistics on dashboard" do
+    # At midday. These examples put errors "i minutes ago" and expect them in
+    # today's figures, and in the first minutes of the UTC day some of those
+    # are yesterday's: the spike example failed in a CI run that started at
+    # 00:01 UTC (2026-12-26), with 20 errors of which fewer than 20 were today.
+    around { |example| travel_to(Time.current.noon) { example.run } }
+
     context "when spike detection uses StatisticalClassifier" do
       before do
         # Create a spike: many errors today, few on previous days

@@ -811,6 +811,601 @@ on `2503faf0` (Rails 7.2) and on `8ccdc73b` (mysql), and nobody had read either 
     example asserted `Rails.root` contains `rails_error_dashboard` and failed in any clone or worktree named
     otherwise. CI's checkout path has the name, so CI never saw it. The maintainer is told.
 
+## Found during the rc.2 demo update (2026-12-10)
+Added under the No Known Gaps rule; the maintainer is told. Due before 1.0.0.
+
+- [x] **T60** The smoke test's CDN checks match the assets the layout loads → REQ-93
+  - Files: bin/smoke-test, spec/ci/smoke_test_spec.rb
+  - Test: spec/ci/smoke_test_spec.rb: `bin/smoke-test` run against a local server serving fixture pages
+    passes on a page with the layout's jsDelivr tags for the Bootstrap JS bundle, Bootstrap Icons and
+    Chart.js, and fails on a page that only mentions `bootstrap` and `chart.js` in text or inline script;
+    the check names are the assets'. Package and file only, not the version: the smoke test runs from main
+    against a demo on the published gem.
+  - After: none
+  - Done when: the spec → 0 failures, and a dispatched `smoke-test-demo.yml` passes against the live demo
+    Done 2026-12-24: #399 merged as `1111de1d`, and the dispatched run 51637643815 passed 16 of 16 against
+    the live demo, with "Bootstrap JS bundle referenced", "Bootstrap Icons referenced" and "Chart.js referenced".
+- [x] **T61** A failing smoke-test check doesn't hide the checks after it → REQ-94
+  - Files: bin/smoke-test, spec/ci/smoke_test_spec.rb
+  - Test: spec/ci/smoke_test_spec.rb: against the same local server, a page missing only the Bootstrap JS
+    tag fails that check, passes the two asset checks after it, prints "Total Tests: 16" and "Failed: 1",
+    exits non-zero and leaves the folder the summary names; a run where every check passes leaves no folder.
+  - After: T60
+  - Done when: the spec → 0 failures, and the same dispatched `smoke-test-demo.yml` run as T60's passes
+    Done 2026-12-24: run 51637643815, as T60.
+  - Added 2026-12-11 under the No Known Gaps rule, found while building T60; the maintainer is told.
+- [x] **T62** REQ-50's chaos phase cites it the way every other test does → REQ-50
+  - Files: test/pre_release/chaos/phase_q_host_conditions.rb
+  - Test: `git grep -F "hardening-1-0-rc2/REQ-50"` finds `phase_q_host_conditions.rb`; its header says
+    `(hardening-1-0-rc2, REQ-50)`, which a search for `<feature>/REQ-N` (spec-check, the reviewer) misses.
+  - After: none
+  - Done when: that grep finds the file and `bin/pre-release-test full_host_conditions` passes
+  - Added 2026-12-11 under the No Known Gaps rule, found by the shipkit reviewer on T60's branch; outside
+    that branch's area, so a task due before the next release. The maintainer is told.
+    Done 2026-12-26, with the maintainer's yes: the header reads `(hardening-1-0-rc2/REQ-50)`, the grep
+    finds the file, and `bin/pre-release-test full_host_conditions` passes (23 assertions).
+
+## Query loops (rc.3, from discussion #402, 2026-12-24)
+**Confirmed by the maintainer on 2026-12-24**, with Prosopite as a development and test gem and the three
+behaviours T65, T74 and T77 name. Three pull requests, each merged before the next
+branch starts from main: PR 14 (T63-T71, the dashboard pages and their spec), PR 15 (T72-T78, jobs, flushes
+and batch actions), PR 16 (T79-T81, the capture path, host defaults, the guide). The decision and the
+measurements are in design.md; the probes and their results are in `tasks/scratch/query-loops/`.
+
+Rules for these tasks, on top of the ones above:
+- A rewritten query keeps its return shape, and its existing examples pass unedited. A task that would
+  change a figure stops and asks first.
+- Each task shows its new example failing on today's code, then several deliberate breaks after the fix.
+- "The page spec" is `spec/requests/dashboard_query_growth_spec.rb`; "the batch spec" is
+  `spec/integration/batch_query_growth_spec.rb`. Both count every statement, catalog queries included and
+  query-cache hits excluded, at two data sizes, and run Prosopite's assertion around the one operation.
+- Before each pull request opens, the Prosopite and Bullet probes in `tasks/scratch/query-loops/` are run
+  again by hand in a scratch worktree, and the pull request records their output.
+
+- [x] **T63** The page spec exists, and holds the 17 pages that are flat today → REQ-95, REQ-96
+  - Files: Gemfile, spec/support/query_growth.rb, spec/support/dashboard_seed.rb,
+    spec/requests/dashboard_query_growth_spec.rb
+  - Test: spec/requests/dashboard_query_growth_spec.rb: with every page's feature flag on and a seed of N
+    error types on N platforms, N app versions, git SHAs, users, comments and cascades, two or more
+    applications listed, and N rows in every side table, each of Settings, Health, Releases, Storms,
+    Diagnostic Dumps and the twelve summary pages answers 200, runs the same number of statements at N=2
+    and N=5, and gives Prosopite nothing to report. The seed's own row counts differ between the two
+    sizes, checked, so equal counts can't come from an empty page.
+    Breaks: a count per row added to one summary query; a query inside a view loop; a seed that stops
+    growing.
+  - After: none
+  - Done when: `rspec spec/requests/dashboard_query_growth_spec.rb` → 0 failures on SQLite, PostgreSQL
+    and MySQL, and `prosopite` is in the Gemfile's development and test group only
+    Done 2026-12-24 (`f0cc9762`): 18 examples on the three databases, six breaks caught. The spec also
+    requires a larger page at the larger size, which is what catches a page whose flag is off.
+- [x] **T64** `EventVolume` groups by two columns, and by day with a column → REQ-95
+  - Files: lib/rails_error_dashboard/queries/event_volume.rb, spec/queries/event_volume_grouped_spec.rb
+  - Test: spec/queries/event_volume_grouped_spec.rb: on a fixture that holds all three kinds of event
+    (occurrence rows, buckets, an untracked remainder) on three platforms:
+    - the two-column breakdown equals what `by_group_attribute` gives per platform scope today, for
+      (platform, error_type) and (platform, id);
+    - the day-and-column breakdown equals `by_day` per platform scope, in UTC, in Asia/Kolkata and across
+      a DST change;
+    - each new call runs the same statements with 2 and with 6 platforms, and one `EventVolume` asks the
+      catalog about `event_counts` once at most.
+  - After: T63
+  - Done when: the spec → 0 failures on SQLite, PostgreSQL and MySQL; `rspec spec/queries` → 0 failures
+    Done 2026-12-24 (`3ea336bf`): `by_group_attributes` and `by_day_and_attribute`, eight breaks caught.
+- [x] **T65** Platform Comparison asks once for all platforms → REQ-95, REQ-96
+  - Files: lib/rails_error_dashboard/queries/platform_comparison.rb,
+    spec/requests/dashboard_query_growth_spec.rb, spec/lib/rails_error_dashboard/queries/platform_comparison_spec.rb
+  - Test: the page spec gains Platform Comparison and fails on today's code (50 → 113 statements).
+    platform_comparison_spec.rb: `resolution_time_by_platform` and `platform_stability_scores` each query
+    once however often the page reads them.
+    **To confirm before the code:** `resolution_time_by_platform` rounds each row to two decimals and then
+    averages. One grouped `AVG` (the expression REQ-44 chose for MTTR) rounds once, so a figure's last
+    decimal can move. The other way keeps every figure and loads two timestamps per resolved group.
+    Confirmed 2026-12-24: the grouped average.
+  - After: T64
+  - Done when: the page spec and `rspec spec/lib/rails_error_dashboard/queries/platform_comparison_spec.rb
+    spec/requests/platform_health_cards_spec.rb spec/requests/platform_not_rated_spec.rb` → 0 failures
+    Done 2026-12-25 (`f3af5845`): 61 and 139 statements before, the same at both sizes after; nine breaks
+    caught. On the seed four resolution times move by 0.01 and nothing else the class returns changes.
+    `platform_stability_scores` has no memo of its own: what it reads is memoized, so reading it again
+    runs no query.
+- [x] **T66** Correlation asks once for all versions, SHAs, platforms and users → REQ-95, REQ-96
+  - Files: lib/rails_error_dashboard/queries/error_correlation.rb,
+    app/controllers/rails_error_dashboard/errors_controller.rb, spec/requests/dashboard_query_growth_spec.rb,
+    spec/lib/rails_error_dashboard/queries/error_correlation_spec.rb
+  - Test: the page spec gains Correlation and Overview (the root route too) and fails on today's code
+    (41 → 80, 77 → 138). error_correlation_spec.rb:
+    - `errors_by_version` and `errors_by_git_sha` return today's hashes for three versions on two
+      platforms;
+    - `problematic_releases` after `errors_by_version` runs nothing more;
+    - with `config.user_model` set, `multi_error_users` runs one query on the host's user table, for no
+      more users than the page shows, and still returns "User #id" for a user that is gone.
+  - After: T65
+    A file overlap only (the page spec, and `platform_specific_errors` uses T64's breakdown).
+  - Done when: the page spec and `rspec spec/lib/rails_error_dashboard/queries/error_correlation_spec.rb
+    spec/queries/correlation_recurring_event_volume_spec.rb` → 0 failures
+    Done 2026-12-25 (`56e89523`): 43 and 82 statements before on Correlation, 67 and 79 on Overview; flat
+    after. `multi_error_users` takes `emails_for:` and Queries::UserEmails looks the users up in one query.
+    A version's platforms and a SHA's versions are now sorted without regard to case. They came out in the
+    database's scan order, which changed when the queries became one. Confirmed 2026-12-25.
+- [x] **T67** Analytics asks once for its top types and users → REQ-95, REQ-96
+  - Files: lib/rails_error_dashboard/queries/analytics_stats.rb,
+    lib/rails_error_dashboard/queries/recurring_issues.rb, spec/requests/dashboard_query_growth_spec.rb,
+    spec/queries/analytics_page_counting_spec.rb
+  - Test: the page spec gains Analytics, with the analytics cache cold, and fails on today's code
+    (64 → 79). `pattern_insights`, `cyclical_patterns` and `top_affected_users` return today's values for
+    five types on two platforms; the by-type, by-day, total and resolved figures are each computed once a
+    request.
+  - After: T66
+  - Done when: the page spec and `rspec spec/queries` → 0 failures
+    Done 2026-12-25 (`06a448c2`): 64 and 79 statements before, 43 at both sizes after.
+    When two platforms have as many groups of a type, the pattern insight reads the one that sorts first.
+    It was whichever the database returned first. Confirmed 2026-12-25.
+- [x] **T68** User Impact and the digest read their sample rows in one query → REQ-95, REQ-96, REQ-98
+  - Files: lib/rails_error_dashboard/queries/user_impact_summary.rb,
+    lib/rails_error_dashboard/services/digest_builder.rb, spec/requests/dashboard_query_growth_spec.rb,
+    spec/queries/user_impact_summary_spec.rb, spec/services/digest_builder_spec.rb
+  - Test: the page spec gains User Impact and fails on today's code (14 → 20). Each entry's sample row is
+    the one today's code picks, ties included, on SQLite, PostgreSQL, MySQL 8.0 and MariaDB. The digest
+    runs the same statements with 3 and with 9 error types, and counts its current period once.
+  - After: T63
+  - Done when: the page spec and the two specs → 0 failures on every database row in CI
+    Done 2026-12-25 (`8a9c552b`): Queries::LatestGroupByType, a join on each type's latest instant (no
+    window function). Run here on SQLite, PostgreSQL 19 and MySQL; MySQL 8.0 and MariaDB run in CI.
+- [x] **T69** The error list and the error page load each thing once → REQ-95, REQ-96
+  - Files: lib/rails_error_dashboard/queries/errors_list.rb,
+    lib/rails_error_dashboard/queries/critical_alerts.rb, lib/rails_error_dashboard/queries/baseline_stats.rb,
+    app/models/rails_error_dashboard/error_log.rb, app/controllers/rails_error_dashboard/errors_controller.rb,
+    app/views/rails_error_dashboard/errors/ (index, _discussion, _timeline, _similar_errors, _error_cascades,
+    overview), spec/requests/dashboard_query_growth_spec.rb
+  - Test: the page spec gains the error list (plain, searched, and filtered to one application) and the
+    error page (plain and with `?occurrence=`). On today's code Prosopite reports the list, where
+    `_error_row` loads `application` per row. On the error page: statements against `cascade_patterns` are
+    the ones `ErrorCascades` runs alone, `error_comments` is read once with 2 and with 5 comments, the
+    three baselines once, and the related errors once.
+    `ErrorsList` preloads `user`, which the list never reads: the task removes that preload only if no
+    other reader of `ErrorsList` uses it.
+  - After: T63
+  - Done when: the page spec and `rspec spec/requests` → 0 failures
+    Done 2026-12-25 (`6442d8a0`, corrected by `749f8b00`): comments 3 statements to 1, cascade patterns 4
+    to 2, related errors, the list's page and the critical alerts loaded before the view. The first commit
+    preloaded `application` for every list; the Bullet probe reported that as unused on a list with no
+    Application column, so the second ties the preload to the column. `ErrorsList` no longer preloads the
+    user. Left as they are, each one statement asking a different question whatever the data (measured in
+    tasks/scratch/query-loops/list-and-show.txt): the three baseline reads, which the query cache already
+    serves the second time; the error looked up again by `SimilarErrors` and `CoOccurringErrors`; the two
+    reads of occurrence timestamps. So `baseline_stats.rb`, `error_log.rb`, `critical_alerts.rb` and the
+    `_timeline`, `_similar_errors`, `_error_cascades` and `overview` views in Files were not changed.
+- [x] **T70** A comment created through its error doesn't load the error again → REQ-100
+  - Files: app/models/rails_error_dashboard/error_log.rb, spec/models/error_log_comments_inverse_spec.rb
+  - Test: `error.comments.create!` runs no SELECT on `error_logs`, and neither do `MuteError`,
+    `SnoozeError`, `UpdateErrorStatus`, `AddErrorComment` or a `BatchMuteErrors` of five errors with a
+    reason, beyond the load of the errors themselves. Fails on today's code with one SELECT per comment.
+  - After: none
+  - Done when: the spec → 0 failures on the Rails 7.2, 8.0 and 8.1 rows
+    Done 2026-12-25 (`7fc5e964`) on Rails 8.1 and three databases; the 7.2 and 8.0 rows run in CI.
+- [x] **T71** Every GET route is in the page spec → REQ-97
+  - Files: spec/requests/dashboard_query_growth_spec.rb
+  - Test: the spec reads `RailsErrorDashboard::Engine.routes` and fails, naming the route, for a GET route
+    it doesn't request. The live-updates stream is requested with its token and read to its first event.
+    Break: a GET route drawn in the example fails it.
+  - After: T65, T66, T67, T68, T69
+  - Done when: the spec → 0 failures, and `spec-check` finds a test for REQ-95, REQ-96 and REQ-97
+    Done 2026-12-25 (`22ad7f67`): all 26 GET routes. `live_streams` is not an event stream: it answers the
+    list's token renewal with JSON, so it is requested like any page. `spec-check` has not run (no shipkit
+    in the session that did this).
+
+- [x] **T72** One catalog check a batch, and occurrence retention writes its buckets a batch at a time → REQ-98
+  - Files: app/models/rails_error_dashboard/event_count.rb, app/jobs/rails_error_dashboard/retention_cleanup_job.rb,
+    lib/rails_error_dashboard/commands/flush_storm_counts.rb, spec/integration/batch_query_growth_spec.rb,
+    spec/jobs/retention_cleanup_occurrences_spec.rb
+  - Test: spec/integration/batch_query_growth_spec.rb, new: retention of occurrences in 3 and in 9 (group,
+    bucket) pairs runs the same SELECT and catalog statements. `EventCount.table_exists?` still raises on
+    a transient failure and still answers false for a table that isn't there; `accumulate` keeps its three
+    results; a batch that fails still writes nothing.
+  - After: none
+  - Done when: the batch spec and `rspec spec/jobs spec/models` → 0 failures on SQLite, PostgreSQL and MySQL
+    Done 2026-12-25 (`d4e9a135`): one catalog query a retention pass and a storm flush, where there was one a
+    bucket (3 and 9 for 3 and 9 pairs). The writes stay one a bucket, not a batch at a time as the title
+    says: the UPDATE that adds is atomic and the INSERT it falls back to has its own savepoint, which
+    event_count.rb explains, and REQ-98 asks only that the lookups don't grow.
+- [x] **T73** Baselines are calculated a period at a time, not a pair at a time → REQ-98
+  - Files: lib/rails_error_dashboard/services/baseline_calculator.rb,
+    lib/rails_error_dashboard/commands/upsert_baseline.rb, spec/integration/batch_query_growth_spec.rb,
+    spec/services/baseline_calculator_spec.rb
+  - Test: the batch spec: `calculate_all_baselines` runs the same SELECT and catalog statements for 3 and
+    for 9 (error type, platform) pairs (today +7 and +4.5 a pair). The stored rows equal today's on a
+    fixture with quiet buckets, a pair found in only one source, a week start and a time zone.
+    Found by the audit, checked first: a group with no platform. If it stops the run today, the task fixes
+    it and says so.
+    Done 2026-12-25 (`69da7b7a`). It did stop the run: `Platform can't be blank`, and every pair after it
+    got no baseline that day. Such a group now gets none and the run carries on. The maintainer is told.
+  - After: T72
+  - Done when: the batch spec and `rspec spec/services/baseline_calculator_spec.rb spec/queries/baseline_stats_spec.rb`
+    → 0 failures
+- [x] **T74** Cascades are detected with one read a table → REQ-98
+  - Files: lib/rails_error_dashboard/services/cascade_detector.rb,
+    lib/rails_error_dashboard/commands/upsert_cascade_pattern.rb,
+    lib/rails_error_dashboard/commands/increment_cascade_detection.rb,
+    lib/rails_error_dashboard/commands/calculate_cascade_probability.rb,
+    spec/integration/batch_query_growth_spec.rb, spec/services/cascade_detector_spec.rb
+  - Test: the batch spec: detection runs the same SELECTs for 3 and for 36 pairs (today 4 a pair), and one
+    write a pair. Frequency, delay and probability equal today's for new and for known pairs.
+    **To confirm:** a known pair's frequency goes up by one a run, whatever the count detected; a new pair
+    stores the count. The task keeps both as they are.
+    Confirmed 2026-12-24: kept as they are.
+  - After: none
+  - Done when: the batch spec and `rspec spec/services/cascade_detector_spec.rb spec/commands` → 0 failures
+    Done 2026-12-25 (`a868223d`): three reads for every pair of a run, one write a pair.
+- [x] **T75** The tracker flushes add in the database and look nothing up a key at a time → REQ-98, REQ-101
+  - Files: lib/rails_error_dashboard/commands/flush_missing_translations.rb,
+    lib/rails_error_dashboard/commands/flush_rack_attack_events.rb,
+    lib/rails_error_dashboard/commands/flush_swallowed_exceptions.rb, the three trackers under
+    lib/rails_error_dashboard/services/, spec/integration/batch_query_growth_spec.rb,
+    spec/commands/flush_counter_race_spec.rb
+  - Test: the batch spec: each flush runs the same SELECTs for 3 and for 9 keys (today 1 a key, 2 for
+    swallowed exceptions), and `flush_all_threads!` looks the application up once for four threads.
+    spec/commands/flush_counter_race_spec.rb: a second flush of the same key that lands between the
+    first's read and its write: the stored count is the sum, for Rack::Attack events and for swallowed
+    exceptions (today the second is lost); buffer keys that differ only in fields outside the row's
+    identity land in one row; a key that differs only by case on MySQL.
+  - After: none
+  - Done when: both specs and `rspec spec/integration/rack_attack_persistence_spec.rb
+    spec/integration/missing_translation_persistence_spec.rb` → 0 failures on SQLite, PostgreSQL and MySQL
+    Done 2026-12-26 (`12bd95e6`): `Commands::CounterRows`. The lost counts reproduced on the old code: 5 + 3
+    + 2 stored 7, and 3 + 2 stored 3. One read a flush remains, to add to a row by its id: a NULL in the
+    unique index lets a key have two rows, and adding by the key's columns would add to both.
+    One existing example was changed, for the maintainer to see: flush_missing_translations_spec.rb's
+    "retries once as an update when another writer created the row first" wrapped `find_by`, the per-key
+    read this task removes. It makes the other writer's row appear at the flush's first read now, and
+    asserts the same outcome.
+    Missed at the time, repaired in `10c5214a`: three more existing examples stubbed
+    `find_or_initialize_by`, which this task stopped calling, and passed without their failure ever
+    happening (two in flush_swallowed_exceptions_spec.rb, one in rack_attack_tracker_spec.rb).
+- [x] **T76** The storm flush reads its candidate groups once → REQ-98
+  - Files: lib/rails_error_dashboard/commands/flush_storm_counts.rb,
+    spec/integration/batch_query_growth_spec.rb, spec/commands/flush_storm_counts_spec.rb
+  - Test: the batch spec: a flush of 3 and of 9 new fingerprints, and of 3 and of 9 known ones, runs the
+    same SELECTs apart from the locked re-read of a resolved group. The target chosen is today's on a
+    fixture with a v2 and a v1 identity, an exact and an empty environment, and two `last_seen_at`; two
+    entries that share an identity in one batch land in one group; a created group doesn't load its
+    application to validate it.
+  - After: T72
+  - Done when: the batch spec, `rspec spec/commands` and `bin/pre-release-test all` → 0 failures; a
+    capture-path task, so `bin/benchmark`'s storm-check median is recorded against rc.2's
+    Done 2026-12-26: three reads a flush (wont_fix, open and resolved groups holding any hash of the batch)
+    where there were three an entry, and four for a new fingerprint, which also loaded its application to
+    validate. The examples are in spec/commands/flush_storm_counts_targets_spec.rb, a new file, not in
+    flush_storm_counts_spec.rb.
+    The batch's read is as old as the flush is long, so the UPDATE that adds repeats what the read saw of
+    the row, and an entry whose group was resolved, taken back or deleted meanwhile is looked up on its
+    own, as before. A resolved group that comes back is still read twice on its own (under the lock, and
+    again after the count is added): REQ-98's exception, pinned by an example.
+    One existing example was changed, for the maintainer to see: storm_batch_idempotency_spec.rb's "keeps
+    no claim when one entry hits a transient store failure" failed the second call of
+    `ErrorLog.unresolved`, the per-entry lookup this task removes. It fails the second bucket write now
+    and asserts the same outcome.
+    Missed at the time, repaired in `10c5214a`: flush_storm_counts_concurrency_spec.rb's INSERT race
+    stubbed the per-entry lookups and `ErrorLog.create!`; the batch's read found the row first and the
+    race was never run. The command calls `create!` again (block form), and the race also has an example
+    with nothing stubbed.
+    `bin/benchmark`, 2026-12-26: storm check 3.39 µs calm, 4.83 µs shedding, 4.67 µs with the breaker open
+    (rc.2's changelog: 3.39 and 4.57). As expected: the task changes the flush, which runs in a job, not
+    the check.
+- [x] **T77** The crash import and the batch actions load what they share once → REQ-98
+  - Files: lib/rails_error_dashboard/services/crash_capture.rb,
+    lib/rails_error_dashboard/commands/batch_resolve_errors.rb,
+    lib/rails_error_dashboard/commands/batch_mute_errors.rb,
+    lib/rails_error_dashboard/commands/batch_unmute_errors.rb, spec/integration/batch_query_growth_spec.rb
+  - Test: the batch spec: an import of 3 and of 9 crash files resolves the application once; batch
+    resolve, mute and unmute of 3 and of 9 errors run the same SELECTs, with live updates on and two
+    applications. The per-row transaction and the per-row result stay.
+    **To confirm:** `batch_action` takes any number of ids; the page sends at most 100. A cap is a change
+    in behaviour, so this task doesn't add one.
+    Confirmed 2026-12-24: no cap in this work.
+  - After: T70
+  - Done when: the batch spec and `rspec spec/commands spec/services` → 0 failures
+    Done 2026-12-26 (`7fec72fb`). What grew in a batch action was the broadcast of each updated row: with
+    more than one application its row has an Application cell, and each broadcast read its application.
+    `ErrorBroadcaster.rows_for_broadcast` loads them for the batch in one query, and only when a row will
+    go out with that cell (not with live updates off, in a storm, or with one application). The reload of
+    the error for a mute comment (REQ-100) was already gone with T69's `inverse_of`.
+    The crash import's three group lookups a file are the capture path's (kept, REQ-99), and the
+    application read that validates a new group is T79's.
+- [x] **T78** The rake tasks that walk rows write a group of rows at a time → REQ-98
+  - Files: lib/tasks/error_dashboard.rake, lib/rails_error_dashboard/commands/backfill_environments.rb,
+    spec/lib/rails_error_dashboard/rake_query_growth_spec.rb
+  - Test: `digest_session_ids` over 3 and 9 occurrences of two sessions runs the same number of UPDATEs;
+    `BackfillEnvironments` writes one UPDATE an environment, and falls back to a row at a time when the
+    group hits the unique index; `app_stats` counts an application's errors once.
+  - After: none
+  - Done when: the spec and `rspec spec/lib spec/commands` → 0 failures
+    Done 2026-12-26 (`13b7905b`). Also `backfill_application`, which this task didn't list: it wrote one
+    UPDATE a row (found by reading every loop in the rake files; it can only find rows on a database
+    between the two migrations that added `application_id` and made it NOT NULL).
+    **Bug found and fixed:** `backfill_application` raised FloatDomainError at its summary, after writing
+    every row, when the backfill took under 5 ms (a rate of Infinity can't be rounded). The maintainer is
+    told.
+    Read and left: `ScrubInvalidEncoding` (each row gets its own values) and `BackfillResolvedAt` (already
+    a batch at a time).
+
+- [x] **T79** A capture validates against the rows it holds → REQ-99
+  - Files: lib/rails_error_dashboard/commands/find_or_increment_error.rb,
+    lib/rails_error_dashboard/commands/log_error.rb,
+    lib/rails_error_dashboard/commands/record_occurrence_context.rb,
+    spec/integration/capture_query_budget_spec.rb
+  - Test: spec/integration/capture_query_budget_spec.rb: a new error runs exactly 4 SELECTs (5 with a user
+    id), a recurrence exactly 3 (today 5 and 3); with a context feature on, storing the context loads
+    neither the occurrence nor the error again. The cached-id check and the three locked lookups are
+    there, with their reasons.
+  - After: T76
+    A file overlap only (`find_or_increment_error.rb`).
+  - Done when: the spec, `rspec spec/commands` and `bin/pre-release-test all` → 0 failures; a capture-path
+    task, so `bin/benchmark`'s capture median is recorded against rc.2's
+    Done 2026-12-26 (`3e40d270`): a new error 4 SELECTs (5 with a user id), a recurrence 3, and a context
+    one read where it took three. The application travels to the grouping command as `_application`, and
+    the crash import passes its own. Both rows are still inserted with `create!` (block form): the first
+    version used `new` and `save!`, and ten existing examples that stub `create!` failed.
+    `bin/benchmark`, medians before (`ae6ace8b`, the capture path as in rc.2) and after: sync capture
+    1.19 ms and 0.93 ms, async 108 µs and 98 µs; the storm check, untouched, read 3.39 and 3.11 µs in the
+    same two runs, so about a tenth of the difference is the machine.
+- [x] **T80** The models run the same statements under an older `load_defaults` → REQ-102
+  - Files: app/models/rails_error_dashboard/, spec/integration/host_load_defaults_spec.rb
+  - Test: measured first, in a subprocess that boots the dummy app with
+    `belongs_to_required_validates_foreign_key` true: the SELECTs of a recurring capture and of a batch
+    resolve of five errors, against the same under current defaults. If they are equal, REQ-102 is dropped
+    with that note and this task closes with no code.
+  - After: T79
+  - Done when: the spec → 0 failures on the Rails 7.2, 8.0 and 8.1 rows, or the requirement is dropped
+    Done 2026-12-26 (`59ad7345`). Measured first, and REQ-102 stands: under the old setting a recurring
+    capture read the application twice against once, a batch action once a row against never, a storm
+    flush once for each group it reopened. `ErrorLogsRecord.belongs_to` now validates a required parent
+    as current defaults do, for every host. Whether an association is required is still Rails' rule
+    (`belongs_to_required_by_default` is not overridden).
+    Run here on Rails 8.1 only, on SQLite, PostgreSQL and MySQL: the 7.2 and 8.0 rows are CI's to run.
+- [x] **T81** The guides say what Prosopite and Bullet see → REQ-103
+  - Files: docs/guides/DATABASE_OPTIMIZATION.md and its Jekyll copy, docs/TROUBLESHOOTING.md,
+    spec/docs/query_loops_docs_spec.rb
+  - Test: spec/docs/query_loops_docs_spec.rb: the guide names each statement RED repeats on purpose, and
+    each name is a method that exists; the Prosopite setting it shows (`Prosopite.allow_stack_paths`) is one
+    the installed gem has.
+  - After: T71, T78, T79
+  - Done when: the spec and `rspec spec/docs` → 0 failures
+    Done 2026-12-26 (`eab0ecce`). The spec also runs what the guide says: one capture gives Prosopite
+    nothing, two from one line give it statements from four of the five allowed files, and the allow list
+    silences them. The guide tells a host not to allow `rails_error_dashboard` as a whole: RED's
+    middleware is a frame of every request, so that entry would silence Prosopite for the host's own app.
+    Bullet was checked by hand on captures, jobs, flushes and batch actions as well as pages: nothing at
+    `59ad7345`, and the same probe on main reports the batch actions.
+
+- [x] **T82** An error's user is the host's user, whatever the model is called → REQ-104
+  - Files: app/models/rails_error_dashboard/error_logs_record.rb, error_log.rb, error_occurrence.rb,
+    lib/rails_error_dashboard/services/slack_payload_builder.rb,
+    app/views/rails_error_dashboard/errors/_sidebar_metadata.html.erb,
+    spec/integration/host_user_model_spec.rb, spec/fixtures/host_user_model_probe.rb
+  - Test: spec/integration/host_user_model_spec.rb boots the dummy app, each time in a process of its own,
+    as a host whose user model is named in `config.user_model` and is not called User, as one with a
+    `::User` and the setting unset, and as one whose setting names a class that isn't there: `user` is
+    that host's row, that host's row, and nil. In process: the Slack payload for an error with a user id
+    is built in a host with no user model (today NoMethodError) and reads "User #id"; a user model with
+    no `email` gives no e-mail and raises nothing; the error page shows the id.
+    Agreed 2026-12-26 ("yes to all", item 4).
+  - After: T80
+    A file overlap only (`error_logs_record.rb`).
+  - Done when: the spec, `rspec spec/models spec/lib spec/requests` → 0 failures on SQLite, PostgreSQL and
+    MySQL
+    Done 2026-12-26 (`aec643d4`). The Slack alert's NoMethodError was reproduced first, in the dummy app.
+    `ErrorLog#user_email` is new, and the only way the Slack payload and the error page read an e-mail.
+    Not changed, and still the maintainer's to decide: `Queries::UserEmails` reads `config.user_model`
+    only, so the pages that list users show no e-mails in a host that left the setting unset.
+    Found beside it and left: `ErrorLog#user_impact_percentage` and `#estimate_total_users` are private
+    and nothing calls them.
+    T80's list of every `belongs_to` walked `descendants` and failed under one seed once this task's spec
+    made subclasses; it takes RED's own models only now.
+- [x] **T83** The pages that list users read e-mails from the model an error's user is a row of → REQ-104
+  - Files: lib/rails_error_dashboard/queries/user_emails.rb, app/models/rails_error_dashboard/error_log.rb,
+    spec/queries/user_emails_spec.rb, docs/guides/CONFIGURATION.md and its Jekyll copy
+  - Test: spec/queries/user_emails_spec.rb: with the setting unset and a `::User`, the lists show that
+    user's e-mail (today "User #7"); the setting wins where the host has both; a class given for the
+    setting, a missing class, a class that can't be asked for rows and a model that raises all label by
+    id and raise nothing; no users, no lookup.
+    Agreed 2026-12-26 ("yes to all", items 2 and 3).
+  - After: T82
+  - Done when: the spec and `rspec spec/queries spec/lib spec/requests` → 0 failures on SQLite, PostgreSQL
+    and MySQL
+    Done 2026-12-26. `Queries::UserEmails` had no spec of its own; it has one now. With it, as agreed,
+    `ErrorLog#user_impact_percentage` and `#estimate_total_users` are removed: private, and nothing called
+    them.
+
+- [x] **T84** The chaos tests wait for their server, not for eight seconds → REQ-105
+  - Files: bin/pre-release-test, spec/integration/chaos_server_wait_spec.rb
+  - Test: the spec takes `wait_for_server` out of the script and runs it: it returns once a server that
+    is slow to boot answers, gives up at once when the server's process has exited, and gives up at its
+    deadline when a live server never answers; both servers the harness starts go through it; the
+    default deadline is at least 120 seconds.
+  - After: none
+  - Done when: the spec and `bin/pre-release-test all` → 0 failures
+    Done 2026-12-27. Six deliberate breaks, all caught. `bin/pre-release-test all`: 7 apps, 1,742
+    assertions, 0 failed, where the run before it, on the release head, had failed one app at the fixed
+    wait. Other fixed waits in the chaos phases were not looked for: the one that failed is fixed.
+
+- [x] **T85** The wait for a server never gives up before its deadline → REQ-105
+  - Files: bin/pre-release-test, spec/integration/chaos_server_wait_spec.rb
+  - Test: the deadline example requires at least the deadline (2 seconds), where it allowed 1.5.
+    `wait_for_server` compared bash's `SECONDS`, which counts whole seconds, with `-ge`, so it gave up as
+    much as a second early: a 2-second deadline ended after 1.6 seconds every time on bash 5.3, and after
+    1.1 seconds in the full suite on rc.3's release head (`aef612e6`), which failed it. Found under the No
+    Known Gaps rule, 2026-12-27.
+  - After: T84
+  - Done when: the spec under several seeds, the full suite and `bin/pre-release-test all` → 0 failures,
+    and the stricter example fails on `-ge`
+    Done 2026-12-27. On `-ge` the example failed (1.61 seconds); on `-gt` it passed under seeds 1 to 4.
+    Full suite: 8,101 examples, 0 failures, 29 pending. `bin/with-ruby bin/pre-release-test all`: 7
+    apps, 1,742 assertions, 0 failed. Run it through `bin/with-ruby`, as lefthook does: the apps are
+    built in /tmp, where mise uses the global Ruby, and a global Ruby without rails fails `rails new`.
+
+- [x] **T86** The chaos tests run under the pinned Ruby however they are started → REQ-105
+  - Files: bin/pre-release-test, spec/integration/chaos_pinned_ruby_spec.rb
+  - Test: the spec starts the script from an empty directory with a `ruby` that reports a version the
+    repo doesn't pin and a `mise` that records its calls: the script starts itself again once, through
+    `mise exec`, from the gem's directory, and not at all when it is already under `bin/with-ruby`.
+    On 2026-12-27 the machine's global Ruby became 4.1.0, with no rails gem, and a plain
+    `bin/pre-release-test all` failed at `rails new` in every app before any test ran; lefthook passed
+    because it goes through `bin/with-ruby`. Agreed 2026-12-27 ("yes to all").
+  - After: T85
+  - Done when: the spec under several seeds, the full suite and a plain `bin/pre-release-test all` under
+    the global Ruby → 0 failures; deliberate breaks caught
+    Done 2026-12-27. Before the change the spec failed (mise never called); after it, 0 failures under
+    seeds 1 to 3. Two breaks caught: no `cd` to the gem's directory, and starting again without `$BASH`
+    (macOS's bash 3.2 can't parse the script). Full suite: 8,103 examples, 0 failures, 29 pending. A
+    plain `bin/pre-release-test all` under the global Ruby 4.1.0: 7 apps, 1,742 assertions, 0 failed.
+
+- [ ] **T87** The chaos tests stop where `rails new` fails, with its error → REQ-105
+  - Files: bin/pre-release-test, a spec beside spec/integration/chaos_pinned_ruby_spec.rb
+  - Test: with a `rails` that fails, `create_app` stops the app at once, prints what `rails new` printed,
+    and the run fails; nothing reports "App created". Today nothing checks the subshell's status and
+    `| tail -1` keeps one line, so on 2026-12-27 every app carried on, printed "✓ App created" and
+    failed later at the db:migrate guard. The run was red, so nothing passed falsely, but the message
+    named the wrong step. Agreed 2026-12-27 ("yes to all"), after rc.3; due before 1.0.0.
+  - After: T86
+  - Done when: the spec and `bin/pre-release-test all` → 0 failures; deliberate breaks caught
+
+- [x] **T88** The token expiry example issues at a pinned second → REQ-106
+  - Files: spec/services/live_stream_token_spec.rb
+  - Test: issue at a fixed instant, verify one second before the lifetime ends (accepted) and at the
+    exact second it ends (rejected), with `travel_to` from the issue instant. The old example issued on
+    the real clock and failed on main when the second turned before its first `travel` (run
+    41114542069); a probe issuing at x.999 s reproduced it.
+  - After: T86
+  - Done when: the spec alone and under several seeds, and the full suite → 0 failures; the exact-second
+    check fails with both expiry guards loosened (the verifier's `expires_at` and the payload's `<`)
+    Agreed 2026-12-27 ("yes to all", item 1).
+    Done 2026-12-27. Seeds 11, 22, 33, 44 and alone: 0 failures; full suite 8,103 examples, 0 failures.
+    Either expiry guard loosened alone changes nothing a caller sees (the other still rejects); both
+    loosened fail the exact-second check, which the old example (+1 s) would have missed.
+
+- [x] **T89** The nested-inspect example checks the flag, not the wall clock → REQ-106
+  - Files: spec/services/variable_serializer_spec.rb
+  - Test: the flag set by any call to the nested object's `inspect` is the check. The 25 ms limit beside
+    it failed on a slow runner with the flag unset (run 42094206785), and its message said the inspect
+    ran.
+  - After: T86
+  - Done when: the spec and the full suite → 0 failures; the example fails when `serialize_struct` calls
+    the Struct's own `inspect`
+    Agreed 2026-12-27 ("yes to all", item 2).
+    Done 2026-12-27. The example fails when `serialize_struct` calls `value.inspect`; 0 failures
+    otherwise. The other wall-clock assertions outside spec/benchmark were read and kept: the bounded
+    waits and `host_conditions_spec.rb:481` follow REQ-89's halfway rule (0.05 s is half the 0.1 s
+    bounded wait an immediate enqueue must be told from), the ReDoS guard takes the best of three
+    under 50 ms against seconds of backtracking, and the migration and backtrace limits are 5 to 15 s.
+
+- [x] **T90** The throttler's minutes examples record at a pinned second → REQ-106
+  - Files: spec/lib/rails_error_dashboard/services/baseline_alert_throttler_spec.rb
+  - Test: record at a fixed instant; 45 minutes on reads exactly 45 (it allowed 44 or 45, fitted to the
+    fraction `travel` drops), 90 and 119 seconds read 1, and every travel is a block, so a failing
+    example leaves no clock moved for the next.
+  - After: T86
+  - Done when: the spec and the full suite → 0 failures; the examples fail with minutes rounded instead
+    of truncated
+    Done 2026-12-27. With `.round` the 119-second check fails; 0 failures otherwise. The other relative
+    `travel` calls in the suite were read: each has a margin of a minute or more, runs inside a frozen
+    clock, or asserts something a later clock only makes truer.
+
+- [x] **T91** Find why Chrome did not start within 30 seconds in the system tests, and fix that → REQ-106
+  - Files: to be found (.github/workflows/test.yml, spec/support/capybara.rb)
+  - Test: first measure. Record how long Chrome takes to print its websocket URL on every CI system-test
+    run, and on which launch of the job, then decide from the figures. `Ferrum::ProcessTimeoutError`
+    failed 40005664940 (attempt 1, 2026-10-23), 42090330102 and 42097876566 (main) on 2026-11-05; all
+    went green later with nothing changed, and the limit has been 30 s since. Raising the limit again is
+    not a fix unless the measurements show the start itself is that slow and why.
+  - After: none
+  - Done when: the cause is named with evidence from the measurements, the fix addresses it, and the
+    system tests pass on CI
+    Agreed 2026-12-27 ("yes to all", item 3). Blocks the rc.3 release.
+    Done 2026-12-27. Two causes. (1) A cold disk: on 24 fresh ubuntu-latest runners (probe run
+    52123363917) reading Chrome's 457 MB took 3.1 to 12.1 s; a cold first start took up to 10.5 s and
+    its first page up to 2.9 s; after the read a start took 0.3 to 1.8 s. All three failures were the
+    job's first launch. `bin/read-chrome` now reads Chrome in a timed step before the system specs
+    (test.yml) and before the pre-publish run (release.yml). (2) `driven_by :cuprite` had registered
+    Rails' own driver over RED's since February 2026, so none of capybara.rb's options reached Chrome;
+    the driver is `:red_cuprite`, spec/system/browser_options_spec.rb checks its options (it fails on
+    main), `process_timeout: 15` and `timeout: 5` are set from the measurements, and
+    FERRUM_PROCESS_TIMEOUT is gone. With the real 1400x900 window, nine keyboard examples clicked an
+    error row through `find("body").send_keys`; they and the search example press keys on the focused
+    element now, and breaking the modifier guard or the / shortcut fails them. System specs 173, 0
+    failures under three seeds; full suite 8,104, 0 failures; CI System Tests green, with read-chrome
+    reading 456 MB in 7.6 s (run 52125386596).
+
+- [ ] **T92** The collision benchmark example runs on MySQL now that MySQL has the unique index
+  - Files: spec/benchmark/scenarios_spec.rb
+  - Test: `scenarios_spec.rb:188` skips on MySQL because "MySQL has no partial indexes", but #387 gave
+    MySQL the unique index. Find whether a reopen can collide on MySQL now: if it can, run the example
+    there; if it can't, say why in the skip.
+  - After: none
+  - Done when: the example passes on MySQL, or its skip names the true reason
+    Agreed 2026-12-27 ("yes to all", item 5); due before 1.0.0.
+
+- [ ] **T93** A failed download of actionlint doesn't turn the audit job red
+  - Files: .github/workflows/ci.yml
+  - Test: the download retries on a 5xx or a dropped connection, and still fails on a checksum mismatch.
+    A 504 (42454763206) and a `curl: (56)` (42471968271) turned `audit` red with nothing wrong in RED.
+  - After: none
+  - Done when: actionlint passes on the workflow and the audit job is green
+    Agreed 2026-12-27 ("yes to all", item 5); due before 1.0.0.
+
+- [ ] **T94** Decide how CI resolves gems, so a gem release can't turn main red unseen
+  - Files: .github/workflows/test.yml, .github/workflows/ci.yml, .gitignore
+  - Test: `Gemfile.lock` is git-ignored, so every run resolves the newest gems; Cuprite 0.21 turned main
+    red with no commit (45803437179). Resolving fresh is how a host gets RED, so it has value. Bring the
+    maintainer the options (a committed lock for the main rows plus one row that resolves fresh, or a
+    scheduled fresh run), with what each catches, and do the one chosen.
+  - After: none
+  - Done when: the maintainer has chosen and the change is in, with CI green
+    Agreed 2026-12-27 ("yes to all", item 5); due before 1.0.0.
+
+- [ ] **T95** Find every example that fails at some time of day, and fix each → REQ-106
+  - Files: to be found
+  - Test: run the suite in a process whose clock starts at 00:00:30 UTC, at 00:59:59 UTC and at 23:59:59
+    UTC (libfaketime or the like, so the clock still runs and examples' own time travel still works; not
+    a global hook, which overrode it before), and fix each example that fails at its cause. #407 fixed
+    two that failed in the first hour of the UTC day (51867963890); no search for others was made.
+  - After: none
+  - Done when: the suite passes at each of those times
+    Agreed 2026-12-27 ("yes to all", item 5); due before 1.0.0.
+
+- [x] **T96** A stub of a model's columns leaves nothing behind → REQ-107
+  - Files: spec/support/column_stubs.rb, spec/integration/column_stub_cleanup_spec.rb, and the eleven spec
+    files that stubbed column_names
+  - Test: one example loads a record while two columns are hidden; the next, in defined order, loads a
+    record with two columns selected and gets exactly those two. Without the cleanup the two hidden
+    columns come back, as on main. A third example fails on any raw `receive(:column_names)` under spec/.
+  - After: none
+  - Done when: the spec, the minimal reproduction from `rspec --bisect`, seeds 63752 and 50647, and the
+    full suite → 0 failures; removing the cleanup fails the second example
+    Found 2026-12-27 when main went red after #412. The minimal reproduction fails the same way on
+    `7f7022b4`, before #412: #412's examples changed the order, not the cause.
+    Done 2026-12-27. Without the reset the second example gets the two hidden columns back, as on main;
+    with it, 0 failures. Minimal reproduction 2 examples, 0 failures; seeds 63752 and 50647 7,934
+    examples, 0 failures; full suite 8,106 examples, 0 failures, 29 pending.
+
+- [x] **T97** A query count hears only the thread it measures → REQ-106
+  - Files: spec/support/query_growth.rb, spec/integration/query_growth_threads_spec.rb
+  - Test: while a block is measured, another thread reconnects an idle connection of a second pool, as
+    Rails 8.1's reaper does every 20 seconds, and runs a statement; the measurement holds only the
+    block's own statement. A second example: the block's own statements through another pool still count.
+  - After: none
+  - Done when: the spec on SQLite and PostgreSQL, every spec that uses QueryGrowth.measure, and the full
+    suite on both → 0 failures; without the fix the first example fails on both
+    Found 2026-12-28 when main went red after #401: Tests run 52339086414, job "postgresql / Ruby 3.4 /
+    Rails 8.1", `dashboard_query_growth_spec.rb` "Error page, one occurrence" ran nine statements more
+    at size 2 than at 5, all of them a PostgreSQL connection's setup. The same seed, 13009, passed
+    locally on PostgreSQL. Not caused by #401 (webmock is not in that path): a reaper tick landed
+    inside one measurement. The subscriber heard every thread; Prosopite, which the count sits beside,
+    scans one.
+    Done 2026-12-28. Without the fix the first example counts the other thread's statement on SQLite and
+    the nine setup statements too on PostgreSQL; with it, 0 failures. The 306 examples that use
+    QueryGrowth.measure → 0 failures on both; full suite on SQLite 8,109 examples, 0 failures, 29 pending;
+    on PostgreSQL with seed 13009, 7,933 examples, 0 failures, 29 pending.
+
 ## After the gate
 Release steps, not tasks: each needs the maintainer's yes.
 

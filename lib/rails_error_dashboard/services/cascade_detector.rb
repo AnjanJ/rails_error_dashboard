@@ -62,18 +62,22 @@ module RailsErrorDashboard
           end
         end
 
-        # Filter and persist cascade patterns via Command
+        # Filter and persist cascade patterns via Command. What the command
+        # needs to read is read once for every pair, not once for each.
         updated_count = 0
-        patterns_found.each do |(parent_id, child_id), data|
-          next if data[:count] < MIN_CASCADE_FREQUENCY
+        frequent = patterns_found.select { |_pair, data| data[:count] >= MIN_CASCADE_FREQUENCY }
+        return { detected: 0, updated: 0 } if frequent.empty?
 
+        batch = Commands::UpsertCascadePattern::Batch.new(frequent.keys)
+        frequent.each do |(parent_id, child_id), data|
           avg_delay = data[:delays].sum / data[:delays].size
 
           result = Commands::UpsertCascadePattern.call(
             parent_error_id: parent_id,
             child_error_id: child_id,
             frequency: data[:count],
-            avg_delay_seconds: avg_delay
+            avg_delay_seconds: avg_delay,
+            batch: batch
           )
 
           if result[:created]

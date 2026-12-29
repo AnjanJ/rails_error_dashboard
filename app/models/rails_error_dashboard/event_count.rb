@@ -70,9 +70,16 @@ module RailsErrorDashboard
     #   batch". Collapsing both into false made FlushStormCounts abort the
     #   whole transaction on a host that had simply never migrated the rollup
     #   table -- rolling back the authoritative lifetime count with it.
-    def self.accumulate(error_log_id:, bucket_at:, count:)
+    #
+    # @param table_checked [Boolean] true when the caller has already asked
+    #   table_exists? for the batch this write belongs to and it answered yes.
+    #   table_exists? goes to the database every time (see there), so a caller
+    #   writing many buckets asks once and says so here, instead of having
+    #   every write ask again (hardening-1-0-rc2/REQ-98). A table that goes
+    #   away between the check and the write still ends in :unavailable.
+    def self.accumulate(error_log_id:, bucket_at:, count:, table_checked: false)
       return :unavailable unless error_log_id && count.to_i.positive?
-      return :unavailable unless table_exists?
+      return :unavailable unless table_checked || table_exists?
 
       bucket = bucket_for(bucket_at)
       updated = where(error_log_id: error_log_id, bucket_at: bucket)

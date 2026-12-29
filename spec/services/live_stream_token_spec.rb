@@ -51,11 +51,16 @@ RSpec.describe RailsErrorDashboard::Services::LiveStreamToken do
 
   # live-updates-hardening-0-17/REQ-2
   describe ".verify" do
-    it "rejects a token once it has expired" do
-      token = described_class.issue(stream)
+    # Issued at a pinned second (hardening-1-0-rc2/REQ-106). Issued on the
+    # real clock, a token whose second turned before the first travel had
+    # already expired 599 seconds on: expiry counts whole seconds, and travel
+    # drops the fraction (run 41114542069, on main).
+    it "accepts a token for its whole lifetime and rejects it from the second it expires" do
+      issued_at = Time.utc(2026, 12, 27, 12, 0, 0)
+      token = travel_to(issued_at) { described_class.issue(stream) }
 
-      travel(10.minutes - 1.second) { expect(described_class.verify(token)).to be_present }
-      travel(10.minutes + 1.second) { expect(described_class.verify(token)).to be_nil }
+      travel_to(issued_at + 10.minutes - 1.second) { expect(described_class.verify(token)).to be_present }
+      travel_to(issued_at + 10.minutes) { expect(described_class.verify(token)).to be_nil }
     end
 
     it "rejects a tampered token" do

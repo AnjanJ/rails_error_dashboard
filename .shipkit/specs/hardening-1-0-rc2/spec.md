@@ -2,7 +2,7 @@
 
 > Spec accepted at commit `4afd12db` on spec/hardening-1-0-rc2.
 > Status: open
-> Paths: lib/,app/,db/migrate/,config/locales/,spec/,test/pre_release/,bin/pre-release-test,docs/,README.md,rails_error_dashboard.gemspec,_getting_started/,_guides/,_reference/,_features/,.github/workflows/,.shipkit/decisions/,.shipkit/research/,.shipkit/specs/_shipped/release-1-0-rc1/,.shipkit/specs/_shipped/deploy-shape-benchmark/
+> Paths: lib/,app/,db/migrate/,config/locales/,spec/,test/pre_release/,bin/pre-release-test,bin/smoke-test,docs/,README.md,rails_error_dashboard.gemspec,_getting_started/,_guides/,_reference/,_features/,.github/workflows/,.shipkit/decisions/,.shipkit/research/,.shipkit/specs/_shipped/release-1-0-rc1/,.shipkit/specs/_shipped/deploy-shape-benchmark/
 
 ## Purpose
 Fix every finding of the independent 1.0.0-rc.1 review that held up on verification, before 1.x freezes
@@ -465,6 +465,127 @@ was last seen less than `retention_days` ago (`RetentionCleanupJob.expired_scope
   `bundle install` had put json 3.2.0. protobug 0.1.0's `decode_json` passes json 3 options it rejects
   (protobug #333 and #334, open; no fixed sigstore release). Reproduced on Ruby 3.4.12 with rc.2's runtime
   bundle; with the bundle in `vendor/bundle`, the signer loads Ruby's json 2.9.1 and parses the trusted root.
+- **REQ-93.** When `bin/smoke-test` checks that the dashboard references a CDN asset, the check shall pass only
+  on that asset's jsDelivr URL (its npm package and file), and its name shall say which asset it is.
+
+  Added 2026-12-10 under the No Known Gaps rule, found reading the smoke test run against the rc.2 demo
+  (run 48614392483): "Test 14: Bootstrap CSS referenced" looks for the word `bootstrap` anywhere on the
+  overview page. RED dropped Bootstrap CSS in v0.6.0; the word comes from the Bootstrap JS bundle, Bootstrap
+  Icons and inline `bootstrap.Modal` calls, so the check passes whatever the layout loads.
+- **REQ-94.** When a `bin/smoke-test` check fails, the script shall run every later check, print the results
+  summary and exit 1, and the folder of fetched pages it names in that summary shall still exist; when every
+  check passes, it shall remove that folder.
+
+  Added 2026-12-11 under the No Known Gaps rule, found while building T60; the maintainer is told. The
+  script ran under `set -e`, so the first failing check ended the run: the checks after it never ran and
+  no summary printed (a page missing only the Bootstrap JS tag stopped at Test 14 of 16). The summary's
+  "Check test artifacts in" named a folder the exit trap had already deleted.
+
+### Query loops
+Added 2026-12-24 for rc.3, from discussion #402 (a user ran Prosopite against rc.2, and Bullet before it)
+and the audit of the whole gem that followed. Confirmed by the maintainer on 2026-12-24.
+What was measured, and why this shape, is in design.md, "Decision: Query loops become grouped queries, and
+specs that scan every page keep them out".
+
+- **REQ-95.** While it renders a dashboard page, RED shall run a number of SQL statements, catalog queries
+  included, that does not grow with how many platforms, app versions, git SHAs, error types, users,
+  applications, comments or stored rows there are beyond the page's own page size.
+
+  Measured 2026-12-24 with 2 and then 5 of each: Overview 77 → 138 statements (catalog 12 → 28), Platform
+  Comparison 50 → 113 (11 → 26), Correlation 41 → 80, Analytics 64 → 79, User Impact 14 → 20. The other 19
+  pages measured stayed flat; the live-updates stream was not measured.
+- **REQ-96.** When a host runs Prosopite or Bullet in raise mode, no dashboard page shall raise. One request
+  to a dashboard GET route shall run no statement twice from one call site with only its values changed
+  (Prosopite's N+1), shall load no association row by row, and shall preload no association it doesn't read.
+
+  Today Prosopite reports 13 to 21 N+1 groups on each of Overview, Platform Comparison, Correlation and
+  Analytics, and one on User Impact and on the error list. Bullet reports the error list (`application`
+  loaded per row when two applications are listed) and the error page (`parent_cascade_patterns` and
+  `child_cascade_patterns` preloaded, never read).
+- **REQ-97.** Every GET route the engine draws shall be in the tests for REQ-95 and REQ-96, and a route
+  that is in neither shall fail them, so a new page cannot ship unchecked.
+- **REQ-98.** While a job, a flush command or a batch action works through N entries, the number of SELECT
+  and catalog statements it runs shall not grow with N. The exception is a locked re-read whose reason is
+  written beside it; a write per entry stays where the code says why it needs one (an atomic increment, a
+  savepoint, a per-row result).
+
+  It covers the baseline calculation, cascade detection, the digest, the three tracker flushes (missing
+  translations, Rack::Attack events, swallowed exceptions), the storm flush, occurrence retention, the
+  crash import, batch mute, resolve and unmute, and the rake tasks that walk rows. Measured 2026-12-24, per
+  extra entry: baselines +7 SELECT and +4.5 catalog per (error type, platform) pair; cascades 4 SELECT and
+  2 writes per pair; the flushes 1 SELECT per key (2 for swallowed exceptions); the storm flush 4 SELECT
+  and about 2 catalog per new fingerprint; batch mute with a reason 1 SELECT per row.
+- **REQ-99.** A capture shall run no SELECT for a row it already holds. With default settings a new error
+  shall take at most 4 SELECTs (5 when it carries a user id) and a recurrence at most 3.
+
+  Measured 2026-12-24: 5 and 3. The fifth loads the application again to validate `belongs_to`, though
+  `FindOrCreateApplication` has just returned it. The cached-id check and the three locked group lookups
+  stay as designed: the check stops a capture being dropped when the cached application row is gone, and
+  the lookups are three exclusive states read under a lock, in priority order.
+- **REQ-100.** Where a comment is created through `error.comments`, RED shall not load the error again to
+  validate it.
+
+  `has_many :comments` passes `foreign_key:`, which turns off Rails' automatic inverse on 7.2, 8.0 and 8.1,
+  so mute, snooze, status change, add comment and batch mute each reload the parent.
+- **REQ-101.** When two flushes add to the same stored Rack::Attack or swallowed-exception counter at once,
+  the stored count shall be the sum of both.
+
+  Added under the No Known Gaps rule, found by the audit; the maintainer is told. Both commands read the
+  count, add in Ruby and save, so one flush can overwrite the other's; `FlushMissingTranslations` already
+  adds in the database for this reason. It shares a fix with REQ-98: the UPDATE that adds is also the read.
+- **REQ-102.** RED's models shall run the same statements whatever `load_defaults` the host uses.
+
+  Added under the No Known Gaps rule, from reading Rails' source. Measured 2026-12-26 (T80), in a process
+  booted with `belongs_to_required_validates_foreign_key` true (a host on `load_defaults` below 7.1) and
+  one booted with current defaults: a recurring capture read the application twice against once, each row
+  of a batch action once against never, a storm flush once for each group it reopened. The requirement
+  stands.
+- **REQ-103.** The guides shall say what a host that runs Prosopite or Bullet can expect on RED's pages and
+  jobs, and name every statement RED repeats on purpose.
+- **REQ-104.** An error's `user`, and an occurrence's, shall be the host's user for its `user_id`: a row of
+  the model named in `config.user_model`, whatever that model is called, or of `::User` when the setting
+  is left unset. Where the host has no such model, where the name set can't be found, or where the class
+  is not an Active Record model, `user` shall be nil. Asking an error for its user or its user's e-mail
+  shall never raise.
+  The pages that list users shall read their e-mails from the same model: the one named in the setting,
+  or `::User` when it is unset (added 2026-12-26: they read the setting only, so a host that left it unset
+  saw "User #7" on the lists while the error page showed that user's e-mail).
+
+  Added under the No Known Gaps rule, 2026-12-26. `ErrorLog` overrides `belongs_to` to give `:user` the
+  class in `config.user_model`, but the override is defined at the end of the class, after
+  `belongs_to :user` has run, so it never applies; and the association is defined only where a `::User`
+  constant exists. Reproduced: in a host with no `::User` (the dummy app is one),
+  `SlackPayloadBuilder` calls `error_log.user` and raises NoMethodError for every error that has a user
+  id. The job rescues it and logs one line, so the Slack alert for that error is never sent.
+
+  RED's guess at a model when the setting is unset (`Account`, `Member`, `Person`) is not used here: a
+  `user_id` is not an account's id, and a guessed model would show another record's e-mail.
+- **REQ-105.** The chaos tests shall wait for a server they start until it answers, its process has
+  exited, or a deadline long enough for a production boot on a loaded machine has passed. They shall not
+  fail an app because a fixed wait ran out while the server was still booting.
+
+  Added under the No Known Gaps rule, 2026-12-27. `bin/pre-release-test` waited 3 seconds, looked,
+  waited 5 more, looked, and reported "Server failed to start". On rc.3's release head, with the machine
+  under other work (load average over 100), one app of seven failed that way; its server log ended at
+  "application starting in production".
+- **REQ-106.** No example's result shall depend on when in a second, an hour or a day it runs, or on how
+  fast the machine running it is, unless speed is what the example tests and its bound is set by what it
+  must tell apart (REQ-89's rule), not by a guess at the runner.
+
+  Added under the No Known Gaps rule, 2026-12-27, after a read of every CI failure since 2026-10-15. Two
+  failures went green later with no fix: `live_stream_token_spec.rb:54` on main (run 41114542069), whose
+  token expired 599 seconds on when the second turned between issue and travel, and
+  `variable_serializer_spec.rb:738` (run 42094206785), a 25 ms limit beside the flag that was the real
+  check. The same read found the throttler's "44 or 45 minutes", loosened to fit the same truncation.
+- **REQ-107.** No example shall leave state behind that changes another example's result. An example that
+  pretends a column isn't migrated shall throw away, once it is over, what Rails built from that pretence.
+
+  Added under the No Known Gaps rule, 2026-12-27. `latest_group_by_type_spec.rb:93` failed on main
+  (`57198e59`, seed 63752) and on #413 (seed 50647): two columns it never selected appeared on its
+  records. `audit_actor_spec.rb`'s pre-migration example stubbed `ErrorLog.column_names`, and when it was
+  the first to load a record after a column reset, ActiveRecord's memoized `attributes_builder` kept the
+  two hidden columns as defaults for every record loaded after it. Twelve examples stubbed column_names
+  the same way.
 
 ## Spikes (they decide requirements; no product code)
 - **S1, host conditions.** Which mechanism stores a capture through a host rollback, through prevented

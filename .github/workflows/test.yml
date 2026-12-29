@@ -35,7 +35,7 @@ jobs:
         persist-credentials: false
 
     - name: Set up Ruby
-      uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
+      uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
       with:
         ruby-version: ${{ matrix.ruby }}
         bundler-cache: false
@@ -123,7 +123,7 @@ jobs:
         persist-credentials: false
 
     - name: Set up Ruby
-      uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
+      uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
       with:
         ruby-version: '3.4'
         bundler-cache: false
@@ -204,7 +204,7 @@ jobs:
     # No bundle here: the app the test builds resolves its own gems, and the
     # gem's Gemfile.lock is on Rails 8.1.
     - name: Set up Ruby
-      uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
+      uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
       with:
         ruby-version: '3.4'
         bundler-cache: false
@@ -230,7 +230,7 @@ jobs:
         persist-credentials: false
 
     - name: Set up Ruby
-      uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
+      uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
       with:
         ruby-version: '3.4'
         bundler-cache: false
@@ -259,7 +259,7 @@ jobs:
         persist-credentials: false
 
     - name: Set up Ruby
-      uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
+      uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
       with:
         ruby-version: '3.4'
         bundler-cache: false
@@ -282,14 +282,16 @@ jobs:
         RAILS_ENV="test" bundle exec rake db:schema:load
         cd ../..
 
+    # A fresh runner hasn't read Chrome's files from disk yet; reading them
+    # took 3 to 12 s on 24 runners, and a cold start passed 30 s three times
+    # in 2026 (hardening-1-0-rc2/T91). Pay for the disk here, timed, so the
+    # driver's process_timeout bounds a start (spec/support/capybara.rb).
+    - name: Read Chrome from disk
+      env:
+        RAILS_VERSION: '8.1'
+      run: bundle exec bin/read-chrome
+
     - name: Run system tests
       env:
         RAILS_VERSION: '8.1'
-        # Ferrum waits this long for Chrome to print its websocket URL, and
-        # defaults to 10s. A cold GitHub runner can exceed that, which surfaces
-        # as `Ferrum::ProcessTimeoutError` on a spec that has nothing wrong with
-        # it. spec/support/capybara.rb passes process_timeout: 15, but the env
-        # var is read by Ferrum::Browser::Options directly, so it also covers
-        # browser restarts, where the driver's options are not re-applied.
-        FERRUM_PROCESS_TIMEOUT: 30
       run: bundle exec rspec spec/system/ --format documentation

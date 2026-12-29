@@ -414,12 +414,28 @@ module RailsErrorDashboard
         attrs
       end
 
+      # The application a caller holds and passed along as _application. Taken
+      # only when it is a stored row and the one the new group names, so a
+      # caller can't attach a group to another application by mistake.
+      def carried_application
+        application = @attributes[:_application]
+        return unless application.is_a?(Application) && application.persisted?
+
+        application if application.id == @attributes[:application_id]
+      end
+
       def create_new_or_retry
         # Savepoint: on PostgreSQL a unique-violation poisons the enclosing
         # transaction, and the retry lookups below would fail with "current
         # transaction is aborted" instead of finding the winner's row.
         created = ErrorLog.transaction(requires_new: true) do
-          ErrorLog.create!(new_record_attributes)
+          # The block runs before the row is validated. It hands the row the
+          # application the capture holds, where it carried one: `belongs_to`
+          # otherwise reads that row again, one SELECT for every new group
+          # (hardening-1-0-rc2/REQ-99).
+          ErrorLog.create!(new_record_attributes) do |record|
+            record.application = carried_application if carried_application
+          end
         end
         created.error_hash_v1 = @error_hash_v1
         created

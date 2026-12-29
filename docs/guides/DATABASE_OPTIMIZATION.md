@@ -394,6 +394,83 @@ the new migration files before you deploy, and run the migration when traffic is
 
 ---
 
+## Running Prosopite or Bullet in Your App
+
+RED runs in your app's process, so a tool that watches your app's queries watches RED's too. From
+1.0.0-rc.3 this is what to expect.
+
+### The Dashboard
+
+Every dashboard page runs the same statements whatever the amount of data. RED's suite loads each
+page at two data sizes, compares the statements, and runs Prosopite over each request: a page
+that grows, or that Prosopite reports, fails the build. Bullet, run over the same pages, reports
+nothing. With either tool in raise mode you can open the dashboard in development and in your
+system tests.
+
+### Jobs, Flushes and Batch Actions
+
+What these read does not grow with the entries they work through: retention, the baseline
+calculation, cascade detection, the digest, the storm flush, the flushes of missing translations,
+Rack::Attack events and swallowed exceptions, batch resolve, mute, unmute and delete, and the rake
+tasks. Where each entry needs a statement of its own, they write once for each: a count added by
+the database, a row with its own values. Neither tool reports writes.
+
+### What RED Repeats on Purpose
+
+With default settings a capture runs at most 4 SELECTs for a new error (5 when it carries a user
+id) and 3 for an error seen before. Each comes from a line of its own, so one capture gives
+Prosopite nothing to report. Two captures in one request or job do: the same statement, from the
+same line, once for each. That is a request or job that reports several errors while
+`async_logging` is off, or a test that captures several errors in one example. With
+`async_logging` on, each capture runs in a job of its own, unless your queue adapter runs jobs
+inline.
+
+These are the statements, and why each stays:
+
+| Statement | Where | Why it stays |
+|-----------|-------|--------------|
+| The application, by its cached id | `Commands::FindOrCreateApplication#find_from_cache` | A capture must not be dropped because the cached row has gone |
+| The error's group: a "Won't fix" row, an open one, a resolved one | `Commands::FindOrIncrementError#find_wont_fix`, `#find_unresolved`, `#find_resolved` | Three states that exclude each other, each read under a row lock, in that order |
+| The users an error type has reached, for a capture with a user id | `Services::PriorityScoreCalculator.unique_users_affected` | The error's severity depends on it |
+| The stored contexts past the newest few, with a context feature on | `Commands::RecordOccurrenceContext#trim` | To delete them |
+| A resolved group that a storm flush reopens, read twice | `Commands::FlushStormCounts#reconcile_entry_count` | The lock is taken on the row as it is reopened, and the row is read again once its count is added |
+| An entry's own lookups of its group in a storm flush | `Commands::FlushStormCounts#wont_fix_target`, `#unresolved_target` | Only for an entry whose group an earlier entry of the batch wrote to, or whose group changed during the flush |
+
+If Prosopite reports one of these in your app, allow the files they are in:
+
+```ruby
+# Where you configure Prosopite, for example config/initializers/prosopite.rb
+Prosopite.allow_stack_paths = [
+  "rails_error_dashboard/commands/find_or_create_application",
+  "rails_error_dashboard/commands/find_or_increment_error",
+  "rails_error_dashboard/commands/record_occurrence_context",
+  "rails_error_dashboard/commands/flush_storm_counts",
+  "rails_error_dashboard/services/priority_score_calculator"
+]
+```
+
+Don't allow `rails_error_dashboard` as a whole. Prosopite skips a report when any frame of its
+call stack matches, and RED's middleware is a frame of every request your app serves: that one
+entry would silence Prosopite for your whole app.
+
+Bullet needs no setting. It reports an association loaded a row at a time and eager loading that
+goes unused, and it reports neither on RED's pages, jobs, batch actions or captures.
+
+### Older `load_defaults`
+
+RED's models run the same statements whatever `load_defaults` your app is on. In an app on
+`load_defaults` below 7.1, Rails validates a required `belongs_to` on every save by loading the
+parent. RED's models validate theirs only when the key changes, as current defaults do.
+
+### Anything Else
+
+A repeated query that Prosopite or Bullet reports from a `rails_error_dashboard` frame, and that
+is not in the table above, is a bug. Please
+[open an issue](https://github.com/AnjanJ/rails_error_dashboard/issues) with the report's call
+stack.
+
+---
+
 ## Troubleshooting
 
 ### Query Still Slow?
