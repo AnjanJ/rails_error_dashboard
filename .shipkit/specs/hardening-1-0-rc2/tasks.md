@@ -1561,6 +1561,23 @@ tasks below. T94 waits for the maintainer's choice of how CI resolves gems.
     History: found 2026-12-29 by reading the code during T101, not reproduced. A deadlock in a job rolls
     back and retries; at exit the loss is logged (T101).
 
+- [ ] **T111** Times the database returns as text are read as UTC → REQ-120
+  - Files: lib/rails_error_dashboard/queries/event_volume.rb, swallowed_exception_summary.rb,
+    release_timeline.rb, their specs
+  - Test: in a zone west and one east of UTC, an untracked event, a release's first and last seen and a
+    swallowed exception's last seen near midnight UTC land on the day and hour they do on PostgreSQL; each
+    fails on SQLite on main where the code is affected
+  - After: T109
+  - Done when: the specs on SQLite, PostgreSQL and MySQL → 0 failures
+- [ ] **T112** A capture whose application lookup fails isn't filed under another application → REQ-112
+  - Files: lib/rails_error_dashboard/commands/log_error.rb, spec/commands/log_error_application_lookup_spec.rb
+  - Test: to be written once the maintainer chooses: on a lookup error other than a connection timeout,
+    `LogError#find_or_create_application` falls back to `Application.first`, which in a database shared by
+    several applications files the error under another one (REQ-21's spec pins the fallback today)
+  - After: the maintainer's choice
+  - Done when: chosen, and the change is in with its test on SQLite, PostgreSQL and MySQL
+    Found 2026-12-29 by T110's agent.
+
 ## After the gate
 Release steps, not tasks: each needs the maintainer's yes.
 

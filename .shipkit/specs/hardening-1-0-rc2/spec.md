@@ -696,6 +696,16 @@ same day). rc.3 still adds no migration.
   `RetentionCleanupJob.delete_old_occurrences` writes each bucket through `EventCount.accumulate` (UPDATE,
   then SAVEPOINT, INSERT, RELEASE): about 4 statements an occurrence, 35 s per 100,000 rows.
 
+- **REQ-120.** A time the database returns as text shall be read as the stored UTC time, whatever the
+  host's `Time.zone`, on every adapter: no window count, release or swallowed-exception time shall move by
+  the zone's offset.
+
+  Found 2026-12-29 during T109: on SQLite `EventVolume#to_time` gets `"2026-11-02 02:00:00"` (stored UTC)
+  and `Time.zone.parse` reads it as local time, so in New York an untracked event of 02:00 UTC on 2 Nov is
+  counted on 2 Nov instead of 1 Nov (by_day, by_hour_of_day, by_day_and_attribute). PostgreSQL returns a
+  time and is right. `SwallowedExceptionSummary` (line 73) and `ReleaseTimeline` (lines 121-122, 180-181)
+  parse database strings the same way, not checked yet.
+
 ## Spikes (they decide requirements; no product code)
 - **S1, host conditions.** Which mechanism stores a capture through a host rollback, through prevented
   writes and past a starved pool, on SQLite, PostgreSQL and MySQL, under Rails 7.2, 8.0 and 8.1; what it
