@@ -142,12 +142,13 @@ module RailsErrorDashboard
             snapshot = count_buffer.snapshot!
             episode = breaker.episode_snapshot
 
-            Commands::FlushStormCounts.call(
+            result = Commands::FlushStormCounts.call(
               entries: snapshot[:entries],
               overflow: snapshot[:overflow],
               episode: serialize_episode(episode),
               batch_id: snapshot[:batch_id]
             )
+            log_lost_counts(result, snapshot)
             breaker.clear_closed_episode!
             nil
           rescue => e
@@ -172,6 +173,29 @@ module RailsErrorDashboard
           end
 
           private
+
+          # The command reports a failure in its result and does not raise, and
+          # nothing retries a drain: the buffer is empty and the process is
+          # exiting, so what was not stored is lost. Say how much
+          # (hardening-1-0-rc2/REQ-110).
+          #
+          # Overflowed events have no group, so only a flush that failed as a
+          # whole adds them. The command has already logged the failure's
+          # class. Its message stays out of this line: a store's message can
+          # quote the row (see CaptureFailureLog).
+          def log_lost_counts(result, snapshot)
+            return unless result[:success] == false || result[:failed].to_i.positive?
+
+            buffered = snapshot[:entries].sum { |entry| entry["count"].to_i }
+            buffered += snapshot[:overflow].to_i if result[:success] == false
+            lost = buffered - result[:reconciled].to_i
+            return unless lost.positive?
+
+            RailsErrorDashboard::Logger.error(
+              "Gate.drain! could not store #{lost} of #{buffered} counted events " \
+              "(#{snapshot[:entries].size} groups buffered); the process is exiting, so they are lost"
+            )
+          end
 
           def enabled?
             RailsErrorDashboard.configuration.enable_storm_protection

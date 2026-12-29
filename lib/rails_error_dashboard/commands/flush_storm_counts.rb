@@ -13,6 +13,9 @@ module RailsErrorDashboard
     #   3. Resolved match    → reopen (mirrors FindOrIncrementError semantics)
     #   4. No match          → create a minimal ErrorLog from the exemplar
     #
+    # The groups are taken in one order across all flushes (#in_lock_order), so
+    # two flushes that hold the same ones wait in turn instead of deadlocking.
+    #
     # Counts are exact. Notifications are NOT dispatched from here — during a
     # storm they're suppressed by design; the storm notification covers it.
     class FlushStormCounts
@@ -63,7 +66,16 @@ module RailsErrorDashboard
         ErrorLog.transaction do
           claim_batch!(ledger)
 
-          @entries.each do |entry|
+          begin
+            ordered = in_lock_order(application)
+          rescue *Commands::LogError::RETRYABLE_STORE_ERRORS
+            # The groups could not be read, so no entry was applied.
+            failed = @entries.size
+            aborted = true
+            raise
+          end
+
+          ordered.each do |entry|
             entry = entry.with_indifferent_access if entry.respond_to?(:with_indifferent_access)
             counted += reconcile_entry(entry, application)
           rescue EventCountWriteFailed, *Commands::LogError::RETRYABLE_STORE_ERRORS => e
@@ -203,6 +215,50 @@ module RailsErrorDashboard
       end
 
 
+      # The batch's entries in the order every flush takes their groups
+      # (hardening-1-0-rc2/REQ-110).
+      #
+      # Each group stays locked until the batch commits: an open one by its
+      # UPDATE, a resolved one by the read that reopens it, a new one by its
+      # INSERT, which another flush's INSERT of the same identity waits for.
+      # Every process flushes its own buffer, so in buffer order two flushes
+      # took the same groups in opposite orders and deadlocked.
+      #
+      # The order is the hash the group is stored under, then the environment:
+      # the group's identity, which reads the same to a flush that finds the
+      # group and to one whose read is too old to know it. Not the entry's own
+      # hash, since a group still stored under v1 is reached by entries with
+      # different ones, and not the row's id, which a new group does not have.
+      #
+      # Two entries with one hash stay together even when only one of them
+      # carries the v1 hash the group is stored under: the other would
+      # otherwise come first and create a second group.
+      #
+      # An entry that can't be read goes first, and reconciling it reports it.
+      # The batch's read is not rescued here: a store failure ends the flush.
+      def in_lock_order(application)
+        stored_under = {}
+        keyed = @entries.each_with_index.map do |entry, index|
+          hashes, env = hashes_and_environment(entry, application)
+          group = known_group(hashes, application, env) if hashes.any?
+          stored_under[[ hashes.first, env ]] ||= group&.error_hash
+          [ entry, hashes.first, env, index ]
+        end
+
+        keyed.sort_by do |_entry, hash, env, index|
+          [ (stored_under[[ hash, env ]] || hash).to_s, env.to_s, hash.to_s, index ]
+        end.map(&:first)
+      end
+
+      # The hashes an entry is counted under and its environment; none for an
+      # entry that can't be read.
+      def hashes_and_environment(entry, application)
+        entry = entry.with_indifferent_access if entry.respond_to?(:with_indifferent_access)
+        [ canonical_hashes(entry, application).compact.uniq, entry_environment(entry) ]
+      rescue StandardError
+        [ [], nil ]
+      end
+
       # Reconcile one buffered entry and, on every path that adds counts, give
       # those shed events a TIME BUCKET as well as a total.
       #
@@ -284,9 +340,7 @@ module RailsErrorDashboard
         error_hash, error_hash_v1 = canonical_hashes(entry, application)
         hashes = [ error_hash, error_hash_v1 ].compact.uniq
         last_seen = parse_time(entry["last_seen_at"]) || Time.current
-        # An explicit environment captured at the gate wins over the worker's
-        # own, mirroring LogError#resolve_environment for full captures.
-        env = current_environment && (entry["environment"].presence || current_environment)
+        env = entry_environment(entry)
 
         # Priority 1: unresolved match — ONE row, chosen exactly as
         # FindOrIncrementError chooses it (same hash + application, last seen
@@ -552,27 +606,32 @@ module RailsErrorDashboard
         hashes.any? { |hash| resolved.include?(hash) }
       end
 
+      # The group the batch's read says an entry's counts go to: the open one,
+      # else the resolved one they reopen, else nil for a group to create.
+      def known_group(hashes, application, env)
+        open_group, = known_open_target(hashes, application, env)
+        open_group || first_holding(known_groups(application, env)[:resolved], hashes)
+      end
+
       # The groups holding any hash of the batch, read once for the entries
       # with this environment (a batch has one, unless the gate recorded
       # others): three queries a flush where there were three an entry.
       #
-      #   wont_fix, unresolved: { hash => [[row, position], ...] }, the rows
-      #     wont_fix_target and unresolved_target would choose from, under
-      #     their conditions and in their ORDER BY, both evaluated by the
-      #     database. Position is the row's place in that order.
-      #   resolved: the hashes that have a resolved group, for the locked read.
+      #   { hash => [[row, position], ...] } for each status: the rows
+      #   wont_fix_target, unresolved_target and the locked read of a resolved
+      #   group would choose from, under their conditions and in their ORDER
+      #   BY, both evaluated by the database. Position is the row's place in
+      #   that order.
       def known_groups(application, env)
         (@known_groups ||= {})[env] ||= begin
           in_application = ErrorLog.where(application_id: application.id, error_hash: batch_hashes(application))
           unresolved = FindOrIncrementError.within_group_window(
             in_application.unresolved.where("status IS NULL OR status <> ?", "wont_fix")
           )
-          resolved = in_application.where(status: "resolved")
-          resolved = resolved.where(environment: [ env, nil ]) if env
           {
             wont_fix: by_hash_in_lookup_order(in_application.where(status: "wont_fix"), env),
             unresolved: by_hash_in_lookup_order(unresolved, env),
-            resolved: resolved.distinct.pluck(:error_hash).to_set
+            resolved: by_hash_in_lookup_order(in_application.where(status: "resolved"), env)
           }
         end
       end
@@ -673,6 +732,12 @@ module RailsErrorDashboard
         )
 
         Services::ErrorHashGenerator.complete(opaque, application.id)
+      end
+
+      # An explicit environment captured at the gate wins over the worker's
+      # own, mirroring LogError#resolve_environment for full captures.
+      def entry_environment(entry)
+        current_environment && (entry["environment"].presence || current_environment)
       end
 
       # nil when the column is not migrated yet, so every environment clause

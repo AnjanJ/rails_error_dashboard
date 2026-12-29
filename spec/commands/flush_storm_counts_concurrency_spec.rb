@@ -148,9 +148,11 @@ RSpec.describe RailsErrorDashboard::Commands::FlushStormCounts, "count conservat
     # own group-identity index that refuses that INSERT.
     it "adds the loser's counts to the row the winner created meanwhile" do
       winner_ran = false
+      reads = 0
       subscription = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
         # The last of the loser's three reads of its batch's groups.
-        next if winner_ran || !payload[:sql].match?(/\ASELECT DISTINCT\b.*error_hash/m)
+        next if winner_ran || !payload[:sql].match?(/\ASELECT\b.*\berror_hash\W+IN\b/m)
+        next if (reads += 1) < 3
 
         winner_ran = true
         described_class.call(entries: [ entry_for(count: 5) ], batch_id: "winner")
