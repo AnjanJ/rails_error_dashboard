@@ -142,8 +142,13 @@ create_app() {
 
   log_step "Creating Rails app: $app_name"
 
-  (
-    cd "$TEST_DIR"
+  # What rails new and bundle install print is kept whole: on success a line
+  # or two is shown, on failure all of it, and the app stops there with a
+  # failed result (hardening-1-0-rc2/REQ-105). Unchecked, a failed rails new
+  # carried on and failed later, at the db:migrate guard, under its name.
+  local output status
+  output=$(
+    cd "$TEST_DIR" || exit 1
     # rails new always runs in development — that's fine, we switch to production after
     # NOTE: Do NOT skip action-mailer — our gem has mailer classes that require
     # ActionMailer::Base, and production eager_load=true will crash without it.
@@ -167,8 +172,16 @@ create_app() {
       --skip-bootsnap \
       --skip-bundle \
       "$@" \
-      2>&1 | tail -1
+      2>&1
   )
+  status=$?
+  if [ "$status" -ne 0 ]; then
+    echo "$output"
+    log_error "rails new failed for $app_name (exit $status)"
+    echo "0:1:ERR" >> "$RESULTS_FILE"
+    return 1
+  fi
+  echo "$output" | tail -1
 
   # Add our gem to the Gemfile (path reference to test local code)
   echo "" >> "$app_dir/Gemfile"
@@ -180,7 +193,15 @@ create_app() {
   fi
 
   log_step "Running bundle install (this may take a moment)..."
-  (cd "$app_dir" && bundle install 2>&1 | tail -5)
+  output=$(cd "$app_dir" && bundle install 2>&1)
+  status=$?
+  if [ "$status" -ne 0 ]; then
+    echo "$output"
+    log_error "bundle install failed for $app_name (exit $status)"
+    echo "0:1:ERR" >> "$RESULTS_FILE"
+    return 1
+  fi
+  echo "$output" | tail -5
 
   # Configure app for production mode
   configure_for_production "$app_dir"
@@ -728,7 +749,7 @@ run_http_error_tests() {
 test_full_sync() {
   log_header "APP 1/5: full_sync_app — Sync + Shared DB + All Features (production)"
 
-  create_app "full_sync_app"
+  create_app "full_sync_app" || return 1
   install_gem "$TEST_DIR/full_sync_app" "$TEMPLATES_DIR/full_sync_initializer.rb"
   inject_boot_error_and_crash "$TEST_DIR/full_sync_app" || exit 1
 
@@ -749,7 +770,7 @@ test_full_sync() {
 test_full_async() {
   log_header "APP 2/5: full_async_app — Async (Sidekiq inline) + All Features (production)"
 
-  create_app "full_async_app"
+  create_app "full_async_app" || return 1
 
   local app_dir="$TEST_DIR/full_async_app"
 
@@ -777,7 +798,7 @@ RUBY
 test_full_http() {
   log_header "APP 3/5: full_http_app — HTTP Error Capture + Dashboard (production)"
 
-  create_app "full_http_app"
+  create_app "full_http_app" || return 1
 
   local app_dir="$TEST_DIR/full_http_app"
 
@@ -800,7 +821,7 @@ test_full_http() {
 test_full_separate_db() {
   log_header "APP 4/5: full_separate_db_app — Separate DB + All Features (production)"
 
-  create_app "full_separate_db_app"
+  create_app "full_separate_db_app" || return 1
 
   local app_dir="$TEST_DIR/full_separate_db_app"
 
@@ -889,7 +910,7 @@ YAML
 test_full_api() {
   log_header "APP 5/5: full_api_app — API-only host (rails new --api, production)"
 
-  create_app "full_api_app" --api
+  create_app "full_api_app" --api || return 1
 
   local app_dir="$TEST_DIR/full_api_app"
 
@@ -962,7 +983,7 @@ RUBY
 test_full_kitchen_sink() {
   log_header "APP 6/9: full_kitchen_sink — Every Config Option Enabled (production)"
 
-  create_app "full_kitchen_sink_app"
+  create_app "full_kitchen_sink_app" || return 1
 
   local app_dir="$TEST_DIR/full_kitchen_sink_app"
 
@@ -985,7 +1006,7 @@ test_full_multi_app() {
   local shared_db="$TEST_DIR/shared_error_dashboard.sqlite3"
 
   # --- Alpha app ---
-  create_app "multi_app_alpha"
+  create_app "multi_app_alpha" || return 1
 
   local alpha_dir="$TEST_DIR/multi_app_alpha"
 
@@ -1079,7 +1100,7 @@ RUBY
   fi
 
   # --- Beta app ---
-  create_app "multi_app_beta"
+  create_app "multi_app_beta" || return 1
 
   local beta_dir="$TEST_DIR/multi_app_beta"
 
@@ -1192,7 +1213,7 @@ multi_app_migrate() {
 test_full_solid_queue() {
   log_header "APP 8/9: full_solid_queue — Async via SolidQueue Adapter (production)"
 
-  create_app "full_solid_queue_app"
+  create_app "full_solid_queue_app" || return 1
 
   local app_dir="$TEST_DIR/full_solid_queue_app"
 
@@ -1290,7 +1311,7 @@ test_full_upgrade() {
 
   log_header "APP 9/9: full_upgrade — Upgrade Path v${from_version} → working copy on ${database} (production)"
 
-  create_app "full_upgrade_app" --database="$rails_database"
+  create_app "full_upgrade_app" --database="$rails_database" || return 1
 
   local app_dir="$TEST_DIR/full_upgrade_app"
 
@@ -1434,7 +1455,7 @@ test_full_host_conditions() {
   log_header "full_host_conditions — Host conditions on ${database}, Rails ${release:-$(rails -v | awk '{print $2}')} (production)"
 
   RAILS_NEW_VERSION="$release"
-  create_app "full_host_conditions_app" --database="$rails_database"
+  create_app "full_host_conditions_app" --database="$rails_database" || return 1
   RAILS_NEW_VERSION=""
 
   local app_dir="$TEST_DIR/full_host_conditions_app"
