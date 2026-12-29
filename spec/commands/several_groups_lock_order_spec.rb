@@ -124,4 +124,30 @@ RSpec.describe "Writers of several groups, beside a storm flush", :non_transacti
     expect(deleted).to eq(3)
     expect(buckets.where(bucket_at: old).pluck(:count)).to eq([ 6 ] * 3)
   end
+
+  describe "the backfills" do
+    it "fills resolved_at beside a flush that reopens the same groups" do
+      groups = seeded_groups(status: "resolved", resolved: true, resolved_at: nil)
+
+      flushed, filled = LockRace.behind(
+        groups.second, -> { flush }, -> { scanning_the_table { RailsErrorDashboard::Commands::BackfillResolvedAt.call } }
+      )
+
+      expect(flushed).to include(success: true, reconciled: 15, failed: 0)
+      expect(filled).to eq(updated: 0)
+      expect(logs.pluck(:status, :resolved_at)).to eq([ [ "new", nil ] ] * 3)
+    end
+
+    it "fills the environment beside a flush that gives the same groups theirs" do
+      groups = seeded_groups(environment: nil, environment_info: { rails_env: "staging" }.to_json)
+
+      flushed, filled = LockRace.behind(
+        groups.second, -> { flush }, -> { scanning_the_table { RailsErrorDashboard::Commands::BackfillEnvironments.call } }
+      )
+
+      expect(flushed).to include(success: true, reconciled: 15, failed: 0)
+      expect(filled).to eq(updated: 0, left: 0)
+      expect(logs.pluck(:environment)).to eq([ Rails.env.to_s ] * 3)
+    end
+  end
 end
