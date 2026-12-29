@@ -34,15 +34,20 @@ module RailsErrorDashboard
           return { success: false, error: error, reason: :invalid_hours }
         end
 
-        error.transaction do
+        # The error first, then the comment: on MySQL the comment's foreign key
+        # locks its error in share mode, and two writers that each held that
+        # lock deadlocked over the update (hardening-1-0-rc2/REQ-110).
+        # requires_new, so that a refused comment undoes the update inside a
+        # caller's transaction too.
+        error.transaction(requires_new: true) do
+          error.update!(snoozed_until: hours.hours.from_now)
+
           if @reason.present?
             error.comments.create!(
               author_name: @actor_name || "System",
               body: "Snoozed for #{hours} hours: #{@reason}"
             )
           end
-
-          error.update!(snoozed_until: hours.hours.from_now)
         end
 
         { success: true, error: error }

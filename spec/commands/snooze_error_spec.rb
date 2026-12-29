@@ -45,6 +45,48 @@ RSpec.describe RailsErrorDashboard::Commands::SnoozeError do
       }.not_to change(RailsErrorDashboard::ErrorComment, :count)
     end
 
+    # hardening-1-0-rc2/REQ-110. On MySQL the comment's foreign key locks the
+    # error it points at in share mode, so two writers that each stored a
+    # comment first both waited to update the error, and one was ended as a
+    # deadlock. The update takes the error's lock before anything else does.
+    it 'updates the error before it inserts the comment (hardening-1-0-rc2/REQ-110)' do
+      id = error_log.id
+      here = Thread.current
+      writes = []
+      record = lambda do |*, payload|
+        next unless Thread.current == here
+
+        writes << payload[:sql][/\A(?:UPDATE|INSERT INTO) \W?\w+/]&.delete('"`')
+      end
+      ActiveSupport::Notifications.subscribed(record, 'sql.active_record') do
+        described_class.call(id, hours: 1, reason: 'waiting for deploy')
+      end
+
+      expect(writes.compact).to eq([
+        "UPDATE #{RailsErrorDashboard::ErrorLog.table_name}",
+        "INSERT INTO #{RailsErrorDashboard::ErrorComment.table_name}"
+      ])
+    end
+
+    it 'leaves the error as it was when the comment is refused (hardening-1-0-rc2/REQ-110)' do
+      expect {
+        described_class.call(error_log.id, hours: 1, reason: 'x' * 10_001)
+      }.to raise_error(ActiveRecord::RecordInvalid)
+
+      expect(error_log.reload.snoozed_until).to be_nil
+      expect(error_log.comments.count).to eq(0)
+    end
+
+    it "leaves it so inside a caller's transaction that goes on (hardening-1-0-rc2/REQ-110)" do
+      RailsErrorDashboard::ErrorLog.transaction do
+        expect {
+          described_class.call(error_log.id, hours: 1, reason: 'x' * 10_001)
+        }.to raise_error(ActiveRecord::RecordInvalid)
+      end
+
+      expect(error_log.reload.snoozed_until).to be_nil
+    end
+
     it 'returns the updated error log' do
       result = described_class.call(error_log.id, hours: 2)[:error]
       expect(result).to be_a(RailsErrorDashboard::ErrorLog)
