@@ -43,7 +43,7 @@ module RailsErrorDashboard
 
       # Four queries however many occurrences there are: the target exists, its
       # newest occurrence times, other errors' occurrences in those windows, and
-      # the co-occurring errors themselves.
+      # the co-occurring errors it returns.
       def find_co_occurring
         return [] unless ErrorLog.exists?(id: @error_log_id)
 
@@ -67,16 +67,16 @@ module RailsErrorDashboard
           end
         end
 
-        frequent = stats.select { |_id, data| data[:count] >= @min_frequency }
-        errors = ErrorLog.where(id: frequent.keys).index_by(&:id)
+        # Rank first (most common first), then load: every frequent neighbour
+        # can be thousands of rows with their backtraces, and few are shown.
+        shown = stats.select { |_id, data| data[:count] >= @min_frequency }
+          .sort_by { |_id, data| -data[:count] }.first(@limit)
+        errors = ErrorLog.where(id: shown.map(&:first)).index_by(&:id)
 
-        results = frequent.filter_map do |error_log_id, data|
+        shown.filter_map do |error_log_id, data|
           error = errors[error_log_id] or next
           { error: error, frequency: data[:count], avg_delay_seconds: (data[:delay_sum] / data[:count]).round(2) }
         end
-
-        # Sort by frequency (most common first) and limit results
-        results.sort_by { |r| -r[:frequency] }.first(@limit)
       end
 
       private
