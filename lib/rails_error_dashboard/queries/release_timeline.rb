@@ -195,14 +195,16 @@ module RailsErrorDashboard
       def new_errors_per_version
         return {} unless has_error_hash_column?
 
-        # Get the earliest occurrence per error_hash, with its app_version
-        # We need (error_hash, app_version) at MIN(occurred_at)
+        # The first row of each error_hash in occurred_at order names its release.
+        # Values, not records: there is a row per group in the window. A record
+        # is scrubbed as it loads and a value isn't, so scrub here: the counts
+        # are looked up by the scrubbed release names of the version stats.
         earliest = {}
-        base_scope.select(:error_hash, :app_version, :occurred_at)
-                  .where.not(error_hash: [ nil, "" ])
+        base_scope.where.not(error_hash: [ nil, "" ])
                   .order(:occurred_at)
-                  .each do |row|
-                    earliest[row.error_hash] ||= row.app_version
+                  .pluck(:error_hash, :app_version)
+                  .each do |error_hash, app_version|
+                    earliest[Services::EncodingSanitizer.scrub(error_hash)] ||= Services::EncodingSanitizer.scrub(app_version)
                   end
 
         # Count how many error_hashes have each version as their earliest
