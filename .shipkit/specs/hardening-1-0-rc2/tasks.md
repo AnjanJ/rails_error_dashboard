@@ -1259,7 +1259,7 @@ Rules for these tasks, on top of the ones above:
     (macOS's bash 3.2 can't parse the script). Full suite: 8,103 examples, 0 failures, 29 pending. A
     plain `bin/pre-release-test all` under the global Ruby 4.1.0: 7 apps, 1,742 assertions, 0 failed.
 
-- [ ] **T87** The chaos tests stop where `rails new` fails, with its error → REQ-105
+- [x] **T87** The chaos tests stop where `rails new` fails, with its error → REQ-105
   - Files: bin/pre-release-test, a spec beside spec/integration/chaos_pinned_ruby_spec.rb
   - Test: with a `rails` that fails, `create_app` stops the app at once, prints what `rails new` printed,
     and the run fails; nothing reports "App created". Today nothing checks the subshell's status and
@@ -1269,6 +1269,7 @@ Rules for these tasks, on top of the ones above:
   - After: T86
   - Done when: the spec and `bin/pre-release-test all` → 0 failures; deliberate breaks caught
 
+    Done 2026-12-29 (`bf0ef89b`): create_app checks rails new and bundle install; the run then ran `all`, 1,742 assertions.
 - [x] **T88** The token expiry example issues at a pinned second → REQ-106
   - Files: spec/services/live_stream_token_spec.rb
   - Test: issue at a fixed instant, verify one second before the lifetime ends (accepted) and at the
@@ -1335,7 +1336,7 @@ Rules for these tasks, on top of the ones above:
     failures under three seeds; full suite 8,104, 0 failures; CI System Tests green, with read-chrome
     reading 456 MB in 7.6 s (run 52125386596).
 
-- [ ] **T92** The collision benchmark example runs on MySQL now that MySQL has the unique index
+- [x] **T92** The collision benchmark example runs on MySQL now that MySQL has the unique index
   - Files: spec/benchmark/scenarios_spec.rb
   - Test: `scenarios_spec.rb:188` skips on MySQL because "MySQL has no partial indexes", but #387 gave
     MySQL the unique index. Find whether a reopen can collide on MySQL now: if it can, run the example
@@ -1344,7 +1345,8 @@ Rules for these tasks, on top of the ones above:
   - Done when: the example passes on MySQL, or its skip names the true reason
     Agreed 2026-12-27 ("yes to all", item 5); due before 1.0.0.
 
-- [ ] **T93** A failed download of actionlint doesn't turn the audit job red
+    Done 2026-12-29 (`d17d5b5c`): the reopen collides on MySQL since #387; the example runs there.
+- [x] **T93** A failed download of actionlint doesn't turn the audit job red
   - Files: .github/workflows/ci.yml
   - Test: the download retries on a 5xx or a dropped connection, and still fails on a checksum mismatch.
     A 504 (42454763206) and a `curl: (56)` (42471968271) turned `audit` red with nothing wrong in RED.
@@ -1352,6 +1354,7 @@ Rules for these tasks, on top of the ones above:
   - Done when: actionlint passes on the workflow and the audit job is green
     Agreed 2026-12-27 ("yes to all", item 5); due before 1.0.0.
 
+    Done 2026-12-29 (`78223e92`): curl retries; and the changes gates no longer pipe into `grep -q` (a pipefail race, SC2337).
 - [ ] **T94** Decide how CI resolves gems, so a gem release can't turn main red unseen
   - Files: .github/workflows/test.yml, .github/workflows/ci.yml, .gitignore
   - Test: `Gemfile.lock` is git-ignored, so every run resolves the newest gems; Cuprite 0.21 turned main
@@ -1362,6 +1365,7 @@ Rules for these tasks, on top of the ones above:
   - Done when: the maintainer has chosen and the change is in, with CI green
     Agreed 2026-12-27 ("yes to all", item 5); due before 1.0.0.
 
+    Chosen 2026-12-29: keep resolving fresh; a scheduled run on main each day → REQ-123.
 - [ ] **T95** Find every example that fails at some time of day, and fix each → REQ-106
   - Files: to be found
   - Test: run the suite in a process whose clock starts at 00:00:30 UTC, at 00:59:59 UTC and at 23:59:59
@@ -1481,7 +1485,7 @@ the code is adapter-specific). No migration.
 T87, T92, T93, T94 and T95 also go in before rc.3 (maintainer, 2026-12-29, "yes to all"), after the
 tasks below. T94 waits for the maintainer's choice of how CI resolves gems.
 
-- [ ] **T110** Two processes creating one application both get the stored row → REQ-112
+- [x] **T110** Two processes creating one application both get the stored row → REQ-112
   - Files: lib/rails_error_dashboard/commands/find_or_create_application.rb, its spec,
     spec/integration (a concurrency spec on PostgreSQL)
   - Test: two first storm flushes at once on PostgreSQL (two threads, two connections, a barrier before the
@@ -1490,13 +1494,15 @@ tasks below. T94 waits for the maintainer's choice of how CI resolves gems.
     the other process's row; each fails on main
   - After: none
   - Done when: the specs on SQLite, PostgreSQL and MySQL, the storm and capture specs → 0 failures
-- [ ] **T109** The window counts' untracked remainder is filtered in SQL → REQ-113
+    Done 2026-12-29 (`d34f6fd4`): 30 of 30 rounds failed before on PostgreSQL and MySQL, 0 after.
+- [x] **T109** The window counts' untracked remainder is filtered in SQL → REQ-113
   - Files: lib/rails_error_dashboard/queries/event_volume.rb, its spec
   - Test: the same answers as main for every window method; the rows the query returns stay at the
     untracked groups while the tracked groups in the window grow (fails on main)
   - After: none
   - Done when: the EventVolume, dashboard query-growth and analytics specs on SQLite, PostgreSQL and MySQL →
     0 failures, and Overview's memory at 50,000 groups measured
+    Done 2026-12-29 (`4c9d9cb7`): Overview with 100 of 50,000 untracked 66.8 MB to 2.9 MB; all untracked on MySQL +36 ms, accepted.
 - [ ] **T103** Cascade patterns below the shown probability are deleted after 30 days undetected, and
   detection reads its window in slices → REQ-114, REQ-115
   - Files: app/jobs/rails_error_dashboard/retention_cleanup_job.rb,
@@ -1513,7 +1519,8 @@ tasks below. T94 waits for the maintainer's choice of how CI resolves gems.
     History: found 2026-12-29 (64,535 patterns from one heavy hour; `MIN_CASCADE_PROBABILITY` read by
     nothing). For rc.3 the model's two copies of 0.7 and 3 already read the detector's constants
     (`43e5bc2f`).
-- [ ] **T104** A storm flush commits in chunks of about 100 groups, each applied exactly once → REQ-116,
+    Part (b) done 2026-12-29 (`fb34bb8c`, `4dea0b0c`, `a6ea6ed8`): 24 h at 20,000 occurrences an hour +3,192 MB to +23 MB, same pairs. Part (a) chosen 2026-12-29: delete at the end of each detection and in retention whatever `retention_days` is; detection and the delete lock both groups by id (T108 (b)).
+- [x] **T104** A storm flush commits in chunks of about 100 groups, each applied exactly once → REQ-116,
   REQ-110
   - Files: lib/rails_error_dashboard/commands/flush_storm_counts.rb,
     app/models/rails_error_dashboard/storm_flush_batch.rb, their specs
@@ -1524,7 +1531,8 @@ tasks below. T94 waits for the maintainer's choice of how CI resolves gems.
   - After: none
   - Done when: the storm, ledger, lock-order and capture specs on SQLite and PostgreSQL → 0 failures, and
     the capture's wait behind a 1,000-group flush measured
-- [ ] **T105** The search count stops at 1,001 and paging goes on past it → REQ-117
+    Done 2026-12-29 (`35c2e99a`): a capture behind a 1,000-group flush waited 4.80 s, now 0.35 to 0.48 s.
+- [x] **T105** The search count stops at 1,001 and paging goes on past it → REQ-117
   - Files: app/controllers/rails_error_dashboard/errors_controller.rb, lib/rails_error_dashboard/queries/errors_list.rb,
     the list view and its eleven locales, their specs
   - Test: 1,001 matches show "1,000+" and page 41 shows rows 1,001 on; 999 matches show the exact count and
@@ -1532,6 +1540,7 @@ tasks below. T94 waits for the maintainer's choice of how CI resolves gems.
   - After: none
   - Done when: the error list and search specs and a system spec on SQLite and PostgreSQL → 0 failures, and
     the all-matching search at 50,000 groups measured against main's 1,133 ms
+    Done 2026-12-29 (`96262d89`): an all-matching word at 50,000 groups 1,104 ms to 91 ms.
 - [ ] **T106** The breadcrumb and system-health pages read only rows that can hold what they show → REQ-118
   - Files: the eight queries of T99, docs/guides/DATABASE_OPTIMIZATION.md and `_guides/database-optimization.md`
     if their table changes, their specs
@@ -1540,7 +1549,8 @@ tasks below. T94 waits for the maintainer's choice of how CI resolves gems.
   - After: none
   - Done when: their specs and query_loops_docs_spec on SQLite, PostgreSQL and MySQL → 0 failures; each page
     measured at 50,000 groups; a page still over 1 s goes to the maintainer with options before more code
-- [ ] **T107** Occurrence retention writes a batch's buckets in one statement → REQ-119
+    Filter done 2026-12-29 (`b15be656`): rare categories 1.6 to 1.9 s down to 0.25 to 0.6 s; N+1 5.3 s, Database 1.8 s, Cache 1.3 s, Job 1.0 s still over 1 s. Chosen 2026-12-29: the scrub checks only loaded columns, `normalize_sql` is remembered per statement for a page load, LLM Health reads one pattern; then measure, and a page still over 1 s goes to the maintainer.
+- [x] **T107** Occurrence retention writes a batch's buckets in one statement → REQ-119
   - Files: app/jobs/rails_error_dashboard/retention_cleanup_job.rb, its spec
   - Test: the statements per batch are the same for 1 bucket and for 1,000 (fails on main); the window
     totals before and after retention are equal, with buckets that already hold counts; a failed write
@@ -1548,6 +1558,7 @@ tasks below. T94 waits for the maintainer's choice of how CI resolves gems.
   - After: none
   - Done when: the retention and EventVolume specs on SQLite, PostgreSQL and MySQL → 0 failures, and
     100,000 rows timed against main's 35 s
+    Done 2026-12-29 (`5a0104e8`, `f572425a`, `19e836ec`): 100,000 rows on PostgreSQL 84.9 s to 9.1 s; MySQL 8.0.19+ uses the row alias.
 - [ ] **T108** Storm flushes keep one lock order through an upgrade and a dashboard change mid-flush → REQ-110
   - Files: lib/rails_error_dashboard/commands/flush_storm_counts.rb, and any code that writes several groups
     in one transaction
@@ -1561,6 +1572,7 @@ tasks below. T94 waits for the maintainer's choice of how CI resolves gems.
     History: found 2026-12-29 by reading the code during T101, not reproduced. A deadlock in a job rolls
     back and retries; at exit the loss is logged (T101).
 
+    Done 2026-12-29 (`63776531`, `48b2bc0b`, `d8b5b2ef`, `012dcde2`): nine deadlocks reproduced and fixed by locking groups by id (design: "A storm flush locks its groups by id"). Single-row dashboard actions, batch resolve and mute, the encoding scrub, the throttler and the rake tasks can't deadlock (one row a statement or a transaction). Left, chosen 2026-12-29: (a) a capture holding two groups retries once on Deadlocked; (b) cascade detection locks both groups by id; (c) the guide says `isolate_capture_writes = false` lets two captures in one host transaction deadlock a flush; (d) snooze with a reason updates the group before it inserts the comment.
 - [ ] **T111** Times the database returns as text are read as UTC → REQ-120
   - Files: lib/rails_error_dashboard/queries/event_volume.rb, swallowed_exception_summary.rb,
     release_timeline.rb, their specs
@@ -1577,6 +1589,26 @@ tasks below. T94 waits for the maintainer's choice of how CI resolves gems.
   - After: the maintainer's choice
   - Done when: chosen, and the change is in with its test on SQLite, PostgreSQL and MySQL
     Found 2026-12-29 by T110's agent.
+
+    Chosen 2026-12-29: read the application by name; `Application.first` only when it is the only one; otherwise give the capture up with its failure line.
+- [ ] **T113** RED's own cache traffic stays out of a capture's breadcrumbs → REQ-121
+  - Files: lib/rails_error_dashboard/subscribers/breadcrumb_subscriber.rb, its spec
+  - Test: a sync capture with breadcrumbs on stores no crumb for RED's cache keys and keeps the host's; fails on main
+  - After: none
+  - Done when: the breadcrumb and capture specs on SQLite and PostgreSQL → 0 failures
+- [ ] **T114** A flush that reopens a group another open group's identity holds stores its counts → REQ-122
+  - Files: lib/rails_error_dashboard/commands/flush_storm_counts.rb, its spec
+  - Test: a resolved group and a stale open group with one identity (NULL group_window), flushed: every count
+    stored, no rollback; fails on main on PostgreSQL and MySQL
+  - After: none
+  - Done when: the storm specs on SQLite, PostgreSQL and MySQL → 0 failures
+- [ ] **T115** Find out what cascade probability and frequency mean, and bring the maintainer a design → REQ-114
+  - Files: to be found (CalculateCascadeProbability, UpsertCascadePattern, IncrementCascadeDetection)
+  - Test: none until decided. Found by T103: probability can pass 1.0 (one parent with several children
+    counts once each; a spec expects 2.0), and a known pattern's frequency rises by 1 a run while a new one
+    gets the full count, so which patterns fall under 0.5 depends on history
+  - After: none
+  - Done when: the maintainer has chosen, and the change is in with its tests
 
 ## After the gate
 Release steps, not tasks: each needs the maintainer's yes.

@@ -1619,6 +1619,8 @@ the counts. Committing in chunks with that one row breaks it: a retry after chun
    `batch:<batch_id>:<chunk digest>` (content digest of the chunk's entries for a batch with no id).
    Chunks are cut from the payload alone, sorted by the entry's own hash and environment, so a retry cuts the
    same chunks whatever the database holds; within a chunk the groups are still taken in `#in_lock_order`.
+   (Superseded 2026-12-29 for the order within a chunk: groups are now locked by id, see "A storm flush
+   locks its groups by id" below.)
    The batch's old one-row digest is checked too, so a batch rc.2 applied and a queue redelivers after the
    upgrade is still skipped.
 2. One transaction, and a short lock timeout on the sync capture's write (it gives up, as on a starved pool).
@@ -1643,6 +1645,40 @@ over budget.
 
 **Falsifiability.** I would reverse this if a sync capture behind a 100-group chunk waits more than 250 ms
 on PostgreSQL in the test, or if any retry, replay or upgrade case applies a count twice.
+**Fired-if.** manual
+
+## Decision: A storm flush locks its groups by id, then writes them   (→ REQ-110, REQ-116)
+
+**Confirmed by the maintainer 2026-12-29 ("yes to all").** Replaces T101's order (the hash a group is stored
+under, then the environment), which was task text, not a record.
+
+**Context.** T108 reproduced deadlocks on PostgreSQL that T101's order lets through: a group moving from its
+v1 to its v2 hash between one flush's read and another's lock, two v1 groups moving to one v2 hash, and other
+writers that take several groups (batch delete, retention, the backfills, cascade detection). No hash can
+order groups for every flush: the stored hash changes with the move, one v1 hash covers several v2 groups,
+and one v2 group has several v1 hashes.
+
+**Alternatives.**
+1. Per chunk, read the groups, lock them all in one `SELECT ... ORDER BY id FOR NO KEY UPDATE` (`FOR UPDATE` on
+   MySQL), check them against the read, and start the chunk over if one changed or an INSERT is refused by a
+   group the chunk doesn't hold, at most `CHUNK_ATTEMPTS` (5) times; then insert and move groups in v2-hash
+   order, and write event buckets by (group id, time). The other writers lock by id too.
+2. Keep T101's order and fix each case on its own.
+
+**Case for 1.** Ids never change, so every writer that locks by id takes shared groups in one order, and new
+writers have one rule to follow. `FOR NO KEY UPDATE` doesn't block the foreign keys' KEY SHARE lock, which
+`FOR UPDATE` did (cascade detection deadlocked on it).
+
+**Case against 1.** A chunk that keeps finding its groups changed does its read again, up to 5 times; the 5th
+attempt takes what it finds, so a deadlock is still possible there, rolled back and retried by the job. One
+more statement per chunk (the lock).
+
+**Why not 2.** Each case needs its own order, and the next writer would bring another.
+
+**Decision.** Option 1.
+
+**Falsifiability.** I would reverse this if a storm flush deadlocks with another flush or a writer that locks
+by id, on PostgreSQL, in any test or report.
 **Fired-if.** manual
 
 ## Decision: Cascade patterns kept bounded by retention, and detection read in slices   (→ REQ-114, REQ-115)
@@ -1672,7 +1708,10 @@ page's default, so it becomes a named constant both read.
 
 **Why not 2 or 3.** 2 hides the 0.5 to 0.7 cascades the page shows; 3 drops real ones by an arbitrary rank.
 
-**Decision.** Option 1.
+**Decision.** Option 1. Amended 2026-12-29 ("yes to all"): the delete runs at the end of each cascade
+detection and in retention whatever `retention_days` is, so every host that creates patterns bounds them
+(retention isn't scheduled by the gem, and `nil` keeps errors, not hidden patterns). The probability itself
+is T115's.
 
 **Falsifiability.** I would reverse this if, after retention, a host's pattern table still grows past
 100,000 rows in 30 days in a measured run, or if detection at 20,000 occurrences an hour still peaks over
@@ -1724,7 +1763,12 @@ active_storage, llm) skip almost every row.
 trail has, and every snapshot has `connection_pool`, so those pages narrow little. N+1 (1.75 s) is the page
 over 1 s, and its detector normalises SQL in Ruby, which SQL JSON functions can't do.
 
-**Decision.** Option 1 for all eight, then measure at 50,000 groups. A page still over 1 s goes back to the
+**Decision.** Option 1 for all eight, then measure at 50,000 groups. Measured 2026-12-29: N+1 5.3 s, Database Health 1.8 s, Cache Health 1.3 s,
+Job Health 1.0 s, the rest 0.25 to 0.6 s. Most of the rest is not parsing: the `after_find` scrub walks every
+column, loaded or not, and `NplusOneDetector.normalize_sql` runs three `gsub!` per crumb. Amended 2026-12-29
+("yes to all"): the scrub checks only loaded columns, `normalize_sql` is remembered per statement for one
+page load (bounded), LLM Health reads its two categories in one pattern; then measure again, and a page
+still over 1 s goes back to the maintainer (N+1's options: a cap on the errors read, or a cached result). A page still over 1 s goes back to the
 maintainer with options before more code (as agreed).
 
 **Falsifiability.** I would reverse this if a row RED writes holds the category in a form the LIKE misses
@@ -1732,6 +1776,15 @@ maintainer with options before more code (as agreed).
 **Fired-if.** manual
 
 ### Smaller changes for rc.3 (one obvious way each)
+- **REQ-112 (T112), chosen 2026-12-29.** When the application lookup fails with anything but a connection
+  timeout, `LogError` reads the application by name, falls back to `Application.first` only when it is the
+  only application, and otherwise gives the capture up with its failure line.
+- **REQ-121 (T113).** The breadcrumb subscriber leaves out RED's own cache keys (`error_dashboard/`), as it
+  leaves out RED's own SQL.
+- **REQ-122 (T114).** A flush that reopens a resolved group whose identity an open group holds claims the
+  conflicting row, as `FindOrIncrementError#claim_conflicting_row` does (REQ-79).
+- **REQ-123 (T94), chosen 2026-12-29.** CI keeps resolving gems fresh, as a host does, and a scheduled run on
+  main each day resolves them again, so a gem release shows red within a day.
 - **REQ-112.** `FindOrCreateApplication#create_new` creates in a savepoint (`transaction(requires_new: true)`)
   and on `RecordNotUnique` reads the row the other process made. On MySQL the re-read uses a locking read, so a
   caller's REPEATABLE READ snapshot can't hide the row.

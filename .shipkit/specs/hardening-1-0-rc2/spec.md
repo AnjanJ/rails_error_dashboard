@@ -706,6 +706,24 @@ same day). rc.3 still adds no migration.
   time and is right. `SwallowedExceptionSummary` (line 73) and `ReleaseTimeline` (lines 121-122, 180-181)
   parse database strings the same way, not checked yet.
 
+- **REQ-121.** A capture's breadcrumbs shall hold the host's activity only: RED's own cache reads and
+  writes shall not be in them.
+
+  Found 2026-12-29 during T106: on a sync capture `FindOrCreateApplication` reads the application's id from
+  `Rails.cache` before the trail is harvested, and the subscriber records it, so every such error carries a
+  `cache read: error_dashboard/application_id/...` crumb, and Cache Health can't narrow to errors with the
+  host's cache use.
+- **REQ-122.** When a storm flush reopens a resolved group and an open group already holds that identity, its
+  counts shall be stored on one of them; no chunk shall be rolled back for it.
+
+  Found 2026-12-29 by T108, reproduced on PostgreSQL and MySQL: the reopen raises `RecordNotUnique`, which is
+  retryable, so the chunk (up to 100 groups) rolls back on every attempt.
+- **REQ-123.** A gem release that breaks the suite shall show as a red run on main within a day, while CI
+  keeps resolving gems as a host installing RED does.
+
+  `Gemfile.lock` is git-ignored, so every run resolves the newest gems; Cuprite 0.21 turned main red with no
+  commit (45803437179), and only the next push showed it.
+
 ## Spikes (they decide requirements; no product code)
 - **S1, host conditions.** Which mechanism stores a capture through a host rollback, through prevented
   writes and past a starved pool, on SQLite, PostgreSQL and MySQL, under Rails 7.2, 8.0 and 8.1; what it
