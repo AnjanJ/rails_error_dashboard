@@ -1422,7 +1422,7 @@ Rules for these tasks, on top of the ones above:
     8.1.2: SQLite 8,111 examples, 0 failures, 29 pending; PostgreSQL 7,935 examples, 0 failures, 29
     pending.
 
-- [ ] **T99** The guide names the batched reads and its allow-list silences them → REQ-95, REQ-96, REQ-98, REQ-103
+- [x] **T99** The guide names the batched reads and its allow-list silences them → REQ-95, REQ-96, REQ-98, REQ-103
   - Files: docs/guides/DATABASE_OPTIMIZATION.md, spec/docs/query_loops_docs_spec.rb
   - Test: past the batch size (1,001 rows for the pages, 2,000 for a job), each of the eight paged pages
     and retention gives Prosopite a report from its own file, counts every row, and gives nothing once the
@@ -1435,6 +1435,9 @@ Rules for these tasks, on top of the ones above:
     Found 2026-12-29 by the pre-release audit (eight pages raise under Prosopite at 1,000 rows on
     PostgreSQL; retention reports past one batch). Agreed 2026-12-29 ("yes to all"): no change to RED's
     code, Prosopite stays a development and test gem (option D).
+    Done 2026-12-29. With the old list each of the eight pages and retention was still reported; with the
+    guide's 18 paths, nothing. Taking one path out fails two examples. Docs specs 212 examples, 0
+    failures; full suite on SQLite 8,114 examples and on PostgreSQL 7,938, 0 failures, 29 pending.
 
 ## After the gate
 Release steps, not tasks: each needs the maintainer's yes.
