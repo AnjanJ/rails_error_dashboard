@@ -433,6 +433,27 @@ RSpec.describe RailsErrorDashboard::Queries::ReleaseTimeline do
         expect(new_error_counts(application_id: app.id)).to eq("bad ?" => 1)
       end
 
+      # The same for the release's git SHAs, found under the release's
+      # scrubbed name (hardening-1-0-rc2/REQ-111; found by the T102 work).
+      it "lists the git SHAs of a release whose name was stored with invalid bytes" do
+        connection = RailsErrorDashboard::ErrorLog.connection
+        skip "raw invalid bytes can only be stored on SQLite here" unless connection.adapter_name.match?(/sqlite/i)
+
+        versioned_error(application: app, app_version: "1.0.0", git_sha: "abc1234", error_hash: "hash_a", occurred_at: 5.days.ago)
+        hex = "bad \xFF".b.unpack1("H*")
+        [ RailsErrorDashboard::ErrorLog, RailsErrorDashboard::ErrorOccurrence ].each do |model|
+          connection.execute("UPDATE #{model.table_name} SET app_version = CAST(X'#{hex}' AS TEXT)")
+        end
+
+        release = described_class.call(30, application_id: app.id)[:releases].find { |r| r[:version] == "bad ?" }
+        expect(release[:git_shas]).to eq([ "abc1234" ])
+
+        # And where occurrences carry no release, so the error rows give it.
+        stub_column_names(RailsErrorDashboard::ErrorOccurrence, without: %w[app_version])
+        release = described_class.call(30, application_id: app.id)[:releases].find { |r| r[:version] == "bad ?" }
+        expect(release[:git_shas]).to eq([ "abc1234" ])
+      end
+
       it "builds no ErrorLog record, and no more of anything else, however many groups are in the window" do
         grow = lambda do |from, to|
           (from...to).each do |i|

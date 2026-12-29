@@ -107,7 +107,9 @@ module RailsErrorDashboard
                     .group(:app_version, :git_sha)
                     .pluck(:app_version, :git_sha)
                     .each do |version, sha|
-                      (sha_map[version] ||= []) << sha
+                      # Keyed as the rows below name the release: records are
+                      # scrubbed of invalid bytes as they load, values aren't.
+                      (sha_map[Services::EncodingSanitizer.scrub(version)] ||= []) << sha
                     end
           sha_map.each_value(&:uniq!)
         end
@@ -167,7 +169,8 @@ module RailsErrorDashboard
                         .group("#{occurrences}.app_version", "#{occurrences}.git_sha")
                         .pluck("#{occurrences}.app_version", "#{occurrences}.git_sha")
                         .each do |version, sha|
-                          (sha_map[version] ||= []) << sha
+                          # Keyed as the rows below name the release (see above).
+                          (sha_map[Services::EncodingSanitizer.scrub(version)] ||= []) << sha
                         end
         sha_map.each_value(&:uniq!)
 
