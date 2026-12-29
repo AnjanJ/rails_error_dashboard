@@ -1472,6 +1472,9 @@ Rules for these tasks, on top of the ones above:
     hour) and `CascadeDetector::MIN_CASCADE_PROBABILITY` read by nothing. Applying it at detection would hide
     the 0.5 to 0.7 cascades the error page shows (`ErrorCascades` defaults to 0.5), and probability is only
     known once a pattern is stored. Brought to the maintainer 2026-12-29.
+    Decided 2026-12-29 ("yes"): due before 1.0.0, not rc.3; likely retention of patterns below the display
+    threshold not detected for some days, options to the maintainer first. For rc.3 only the model's two
+    copies of 0.7 and 3 read the detector's constants (`43e5bc2f`), so nothing shown changes.
 - [ ] **T104** A sync capture doesn't wait out a long storm flush's row lock
   - Files: to be found (flush transaction size, or a lock timeout on the capture's write)
   - Test: a sync capture behind a flush holding its group's lock returns within the capture budget
