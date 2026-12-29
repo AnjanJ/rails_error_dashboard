@@ -192,18 +192,34 @@ module RailsErrorDashboard
     private
 
     def scrub_invalid_strings
-      @attributes.each_value do |attribute|
-        value = attribute.value_before_type_cast
+      each_loaded_value do |name, value|
         next unless value.is_a?(String)
         next if value.encoding == Encoding::UTF_8 && value.valid_encoding? && !value.include?("\0")
 
-        name = attribute.name
         self[name] = Services::EncodingSanitizer.scrub(value)
         clear_attribute_changes([ name ])
         (@invalid_encoding_attributes ||= []) << name
       end
     rescue => e
       RailsErrorDashboard::Logger.debug("scrub on load failed: #{e.class}: #{e.message}")
+    end
+
+    # Each value the query loaded, as the database gave it, with its name
+    # (hardening-1-0-rc2/REQ-118). `values` is private to Rails' lazy attribute
+    # set, the same on 7.2, 8.0 and 8.1: the row itself, a Hash or an
+    # ActiveRecord::Result::IndexedRow. Every public way to ask what was loaded
+    # (attribute_names, has_attribute?, attributes_before_type_cast) first
+    # builds an attribute for each column of the table, on every record, which
+    # was most of the time of a page that reads three columns of 50,000 errors.
+    # A set without a row to read (a record from YAML, a later Rails) is walked
+    # attribute by attribute.
+    def each_loaded_value
+      row = @attributes.send(:values) if @attributes.respond_to?(:values, true)
+      if row.respond_to?(:each_key) && row.respond_to?(:fetch)
+        row.each_key { |name| yield name, row.fetch(name) }
+      else
+        @attributes.each_value { |attribute| yield attribute.name, attribute.value_before_type_cast }
+      end
     end
   end
 end
