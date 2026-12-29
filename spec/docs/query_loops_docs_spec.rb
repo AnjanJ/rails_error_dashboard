@@ -61,6 +61,8 @@ RSpec.describe "The guide for a host that runs Prosopite or Bullet" do
       Commands::BackfillResolvedAt#call
       Commands::BackfillEnvironments#call
       Commands::ScrubInvalidEncoding#scrub_model
+      Services::BaselineCalculator#stored_baselines
+      Services::BaselineCalculator#events_by_pair
     ])
     named_methods.each { |named| expect { source_of.call(named) }.not_to raise_error, named.join }
   end
@@ -75,7 +77,7 @@ RSpec.describe "The guide for a host that runs Prosopite or Bullet" do
       allowed = Dir[root.join("{lib,app}/**/*.rb")].select { |file| file.match?(pattern) }
                                                   .map { |file| Pathname(file).relative_path_from(root).to_s }
 
-      expect(allow_paths.size).to eq(18)
+      expect(allow_paths.size).to eq(19)
       expect(allowed).to match_array(named_methods.map(&source_of).uniq)
     end
 
@@ -86,12 +88,21 @@ RSpec.describe "The guide for a host that runs Prosopite or Bullet" do
       rake = allow_paths.grep(/tasks/)
       pattern = Regexp.union(rake.map { |path| Regexp.new(path) })
       rake_file = root.join("lib/tasks/error_dashboard.rake").to_s
-      others = Dir[root.join("{lib,app}/**/*.{rb,rake}")] - [ rake_file ]
+      # Where a host's frames put the file: a checkout of the repository, a
+      # gem Bundler installed, a git source. Written out, because the folder
+      # this suite runs in may have any name (a worktree's does not start
+      # with rails_error_dashboard).
+      inside = ->(file) { file.sub("#{root}/", "/") }
+      others = (Dir[root.join("{lib,app}/**/*.{rb,rake}")] - [ rake_file ]).map(&inside)
 
       expect(rake.size).to eq(1)
-      expect(rake_file).to match(pattern)
-      expect("/usr/local/bundle/gems/rails_error_dashboard-1.0.0/lib/tasks/error_dashboard.rake").to match(pattern)
-      expect(others.grep(pattern)).to eq([])
+      expect(File.exist?(rake_file)).to be(true)
+      %w[
+        /home/dev/rails_error_dashboard/lib/tasks/error_dashboard.rake
+        /usr/local/bundle/gems/rails_error_dashboard-1.0.0/lib/tasks/error_dashboard.rake
+        /usr/local/bundle/bundler/gems/rails_error_dashboard-0c9b42bef94d/lib/tasks/error_dashboard.rake
+      ].each { |path| expect(path).to match(pattern) }
+      expect(others.map { |file| "/home/dev/rails_error_dashboard#{file}" }.grep(pattern)).to eq([])
     end
 
     # Why the guide says not to allow the gem as a whole: Prosopite skips a
@@ -251,6 +262,24 @@ RSpec.describe "The guide for a host that runs Prosopite or Bullet" do
         seed.call
         Prosopite.allow_stack_paths = allow_paths
         expect(reported_from { job.delete_old_occurrences(1.year.ago) }).to eq([])
+      end
+
+      # hardening-1-0-rc2/REQ-109
+      it "works the baselines out 50 error types at a time, and reports nothing once the guide's paths are allowed" do
+        calculator = RailsErrorDashboard::Services::BaselineCalculator
+        at = 9.days.ago
+        # Two whole slices: a last one that is not full is yielded from another
+        # frame, which Prosopite takes for another place.
+        100.times do |index|
+          group = create(:error_log, application: application, error_type: "SlicedError#{index}", platform: "Web", occurred_at: at)
+          create(:error_occurrence, error_log: group, occurred_at: at)
+        end
+
+        expect(reported_from { expect(calculator.calculate_all_baselines).to eq(calculated: 300) })
+          .to eq(%w[rails_error_dashboard/services/baseline_calculator])
+
+        Prosopite.allow_stack_paths = allow_paths
+        expect(reported_from { calculator.calculate_all_baselines }).to eq([])
       end
     end
   end

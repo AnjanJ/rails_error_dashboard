@@ -121,6 +121,65 @@ RSpec.describe RailsErrorDashboard::Queries::CoOccurringErrors do
       expect(result.size).to eq(3)
     end
 
+    # hardening-1-0-rc2/REQ-111: every frequent neighbour was loaded in full,
+    # backtrace included, to show a handful (3,341 rows, +68 MB).
+    describe "which neighbours it loads (hardening-1-0-rc2/REQ-111)" do
+      # Neighbours of one occurrence of error_a, `frequencies[i]` occurrences
+      # each. Neighbour 0 has the newest occurrence, then 1, and so on: the
+      # order the query meets them in, which is what it ranks from.
+      def neighbours_of_error_a(frequencies)
+        create(:error_occurrence, error_log: error_a, occurred_at: center_time)
+        frequencies.each_with_index.map do |frequency, i|
+          error = create(:error_log, error_type: "Neighbour#{i}")
+          rows = Array.new(frequency) do |n|
+            { error_log_id: error.id, occurred_at: center_time + 100.seconds - i.seconds - (n * 60).seconds,
+              created_at: center_time, updated_at: center_time }
+          end
+          RailsErrorDashboard::ErrorOccurrence.insert_all(rows)
+          error
+        end
+      end
+
+      # ErrorLog records built on this thread while the block runs.
+      def error_logs_built
+        built = 0
+        measuring = Thread.current
+        counter = lambda do |_name, _start, _finish, _id, payload|
+          next unless Thread.current.equal?(measuring) && payload[:class_name] == "RailsErrorDashboard::ErrorLog"
+
+          built += payload[:record_count]
+        end
+        ActiveSupport::Notifications.subscribed(counter, "instantiation.active_record") { yield }
+        built
+      end
+
+      it "returns the same neighbours in the same order, ties included, with more of them than it shows" do
+        # 30 neighbours seen 1 to 4 times: ties at every frequency, and at the cut.
+        frequencies = Array.new(30) { |i| 1 + ((i * 7) % 4) }
+        neighbours = neighbours_of_error_a(frequencies)
+        ranked = neighbours.zip(frequencies).select { |_error, frequency| frequency >= 2 }.sort_by { |_error, frequency| -frequency }
+
+        [ 5, 10, 100 ].each do |limit|
+          result = described_class.call(error_log_id: error_a.id, limit: limit)
+
+          expect(result.map { |r| [ r[:error], r[:frequency] ] }).to eq(ranked.first(limit))
+        end
+        shown = described_class.call(error_log_id: error_a.id, limit: 1).first
+        first = neighbours.index(shown[:error])
+        # Its occurrences are a minute apart, the newest 100 - first seconds after error_a's.
+        expect(shown[:avg_delay_seconds]).to eq(100.0 - first - 90)
+        expect(shown[:error].backtrace).to eq(neighbours[first].backtrace)
+      end
+
+      it "loads the errors it returns and no others, however many are frequent" do
+        neighbours_of_error_a([ 2 ] * 12)
+        expect(error_logs_built { expect(described_class.call(error_log_id: error_a.id, limit: 5).size).to eq(5) }).to eq(5)
+
+        neighbours_of_error_a([ 2 ] * 30)
+        expect(error_logs_built { expect(described_class.call(error_log_id: error_a.id, limit: 5).size).to eq(5) }).to eq(5)
+      end
+    end
+
     # audit-fixes-0-16-0/REQ-2: this renders on every error page while the
     # feature is on. It ran one window query per lifetime occurrence, so an
     # error with 50k occurrences meant 50k queries on a host request thread.

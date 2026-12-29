@@ -98,6 +98,32 @@ RSpec.describe "Batch query growth" do
       expect(catalog_queries_about(large, event_counts).size).to eq(1)
       expect(baselines.count).to eq(27)
     end
+
+    # hardening-1-0-rc2/REQ-109: past TYPES_PER_SLICE error types the reads
+    # grow by a round a slice, which is what keeps the buckets of one slice in
+    # memory. Never by a read a pair.
+    it "asks one round more for each slice of error types, and nothing more for more pairs in a slice" do
+      stub_const("#{calculator}::TYPES_PER_SLICE", 3)
+      pairs_with_events(3, "A")
+      one_slice = QueryGrowth.measure { calculator.calculate_all_baselines }
+
+      RailsErrorDashboard::ErrorLog.where("error_type LIKE ?", "BaselineAError%").to_a.each do |group|
+        other = create(:error_log, error_type: group.error_type, platform: "Other", occurred_at: 30.days.ago)
+        occurrences.create!(error_log: other, occurred_at: 10.days.ago)
+      end
+      more_pairs = QueryGrowth.measure { expect(calculator.calculate_all_baselines).to eq(calculated: 18) }
+      expect(QueryGrowth.lookup_difference(one_slice, more_pairs)).to eq([])
+
+      pairs_with_events(6, "B")
+      three_slices = QueryGrowth.measure { expect(calculator.calculate_all_baselines).to eq(calculated: 36) }
+      changes = QueryGrowth.lookup_changes(one_slice, three_slices)
+
+      expect(changes).not_to be_empty
+      changes.each { |shape, (before, after)| expect(after).to eq(before * 3), shape }
+      # A slice: the stored baselines, then occurrences and event counts for each of three periods.
+      expect(three_slices.lookups.size - one_slice.lookups.size).to eq(2 * 7)
+      expect(catalog_queries_about(three_slices, event_counts).size).to eq(1)
+    end
   end
 
   describe "cascade detection" do

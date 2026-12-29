@@ -618,6 +618,27 @@ specs that scan every page keep them out".
   nothing: six query-count examples saw their statements as cache hits on every row, and on PostgreSQL
   two migration examples no longer saw a capture on another thread wait for the migration's lock.
 
+- **REQ-109.** The baseline calculation shall hold at most one slice of error types' buckets in memory at
+  once, so its peak memory does not grow with the number of (error type, platform) pairs.
+
+  Added 2026-12-29 by the pre-release performance test: `BaselineCalculator#events_by_pair` held every
+  pair's non-empty buckets for a period at once (#406). With 1M occurrences and 3,000 pairs on PostgreSQL
+  it peaked at +1,107 MB on main against +17 MB on rc.2, and about 500 MB stayed after GC.
+- **REQ-110.** Two storm flushes running at once shall not deadlock each other, whatever order their
+  buffers hold the same groups in. A flush at process exit that fails shall say so in the log, with the
+  number of counts it could not store.
+
+  Added 2026-12-29 by the pre-release performance test: `FlushStormCounts` updated groups in buffer order in
+  one transaction; two flushes in opposite order deadlocked in every run on PostgreSQL, and captures of
+  those groups waited up to 1.6 s. `Gate.drain!` ignored the command's result. Also in rc.2.
+- **REQ-111.** The Releases page and the error page's co-occurring errors shall load as records only the
+  rows they show; what they read to compute the rest shall be values, not records.
+
+  Added 2026-12-29 by the pre-release performance test, both also in rc.2: `ReleaseTimeline
+  #new_errors_per_version` built one ErrorLog per group in the window (+210 MB at 30 days, +413 MB at 365,
+  50,000 groups), and `CoOccurringErrors` loaded every frequent neighbour with its backtrace (3,341 rows,
+  +68 MB) to show 10.
+
 ## Spikes (they decide requirements; no product code)
 - **S1, host conditions.** Which mechanism stores a capture through a host rollback, through prevented
   writes and past a starved pool, on SQLite, PostgreSQL and MySQL, under Rails 7.2, 8.0 and 8.1; what it

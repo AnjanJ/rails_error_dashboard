@@ -25,6 +25,10 @@ module RailsErrorDashboard
       # Outlier threshold (standard deviations)
       OUTLIER_THRESHOLD = 3
 
+      # How many error types calculate_all_baselines works out at once. Their
+      # buckets are in memory together: up to 672 hourly ones for each pair.
+      TYPES_PER_SLICE = 50
+
       def self.calculate_all_baselines
         new.calculate_all_baselines
       end
@@ -40,15 +44,21 @@ module RailsErrorDashboard
       # Calculate baselines for all error types and platforms
       # @return [Hash] Summary of calculated baselines
       #
-      # One round of queries for each of the three periods, whatever the number
-      # of (error type, platform) pairs. Each pair used to be worked out on its
-      # own: two grouped queries, a catalog query and a lookup of the stored
-      # row, three times over (hardening-1-0-rc2/REQ-98).
+      # A slice of error types at a time, so the buckets and the stored rows of
+      # one slice are all that is in memory, however many pairs there are
+      # (hardening-1-0-rc2/REQ-109). The statements grow by one round for each
+      # TYPES_PER_SLICE types: the stored baselines, then two grouped queries
+      # for each of the three periods. They never grow by one for each (error
+      # type, platform) pair (hardening-1-0-rc2/REQ-98).
       def calculate_all_baselines
         return { calculated: 0, message: "ErrorBaseline table not available" } unless can_calculate?
 
-        stored = stored_baselines(periods)
-        periods.each_value { |period| calculate_period(*period, stored: stored) }
+        all_periods = periods # one Time.current for every slice
+        ErrorLog.distinct.pluck(:error_type).each_slice(TYPES_PER_SLICE) do |error_types|
+          only = { error_type: error_types }
+          stored = stored_baselines(all_periods, only: only)
+          all_periods.each_value { |period| calculate_period(*period, stored: stored, only: only) }
+        end
 
         { calculated: @calculated_count }
       end
@@ -60,9 +70,9 @@ module RailsErrorDashboard
       def calculate_for_error_type(error_type, platform)
         return {} unless can_calculate?
 
-        pair = [ error_type, platform ]
-        stored = stored_baselines(periods, only: pair)
-        periods.transform_values { |period| calculate_period(*period, stored: stored, only: pair)[pair] }
+        only = { error_type: error_type, platform: platform }
+        stored = stored_baselines(periods, only: only)
+        periods.transform_values { |period| calculate_period(*period, stored: stored, only: only)[only.values] }
       end
 
       private
@@ -134,8 +144,8 @@ module RailsErrorDashboard
         }
       end
 
-      # The baselines of one type for every pair with events in the lookback,
-      # or for the one pair in +only+: { [error_type, platform] => ErrorBaseline }.
+      # The baselines of one type for every pair +only+ covers that has events
+      # in the lookback: { [error_type, platform] => ErrorBaseline }.
       #
       # One sample per DATED bucket across the whole lookback, zero buckets
       # included, so the statistics describe "how many events in an hour /
@@ -146,7 +156,10 @@ module RailsErrorDashboard
       # days: mean 7, sample size 1), dropped quiet periods, and embedded a
       # SQLite-only date function so it could not run on PostgreSQL or MySQL
       # at all. Groupdate does the bucketing per adapter.
-      def calculate_period(baseline_type, period, period_start, period_end, stored:, only: nil)
+      #
+      # @param only [Hash] the group columns to match: a slice of error types,
+      #   or one pair's error type and platform
+      def calculate_period(baseline_type, period, period_start, period_end, stored:, only:)
         return {} if period_end <= period_start
 
         events = events_by_pair(period, period_start, period_end, only)
@@ -176,11 +189,13 @@ module RailsErrorDashboard
 
       # { [error_type, platform] => { bucket => events } } for the buckets that
       # had events: occurrence rows and event-count buckets, summed. Two
-      # grouped queries for every pair, where each pair ran its own two.
+      # grouped queries for all the pairs +only+ covers, where each pair ran its
+      # own two. The hash holds every one of those pairs' buckets at once, which
+      # is why calculate_all_baselines passes a slice of the error types.
       #
       # Only the buckets with events come back (`series: false`); the quiet
       # ones are filled in per pair from lookback_buckets. Asking groupdate to
-      # fill them here would hold every pair's whole lookback in memory at once.
+      # fill them here would hold each of those pairs' whole lookback at once.
       def events_by_pair(period, period_start, period_end, only)
         logs = ErrorLog.table_name
         pair_columns = [ "#{logs}.error_type", "#{logs}.platform" ]
@@ -217,13 +232,12 @@ module RailsErrorDashboard
       end
 
       # The baselines already stored for these periods, read in one query for
-      # the three types and every pair:
+      # the three types and every pair +only+ covers:
       # { baseline_type => { [error_type, platform] => ErrorBaseline } }.
-      def stored_baselines(periods, only: nil)
+      def stored_baselines(periods, only:)
         rows = periods.each_value.map do |baseline_type, _period, period_start, _period_end|
           ErrorBaseline.where(baseline_type: baseline_type, period_start: period_start)
-        end.reduce(:or)
-        rows = rows.where(error_type: only.first, platform: only.last) if only
+        end.reduce(:or).where(only)
 
         rows.each_with_object({}) do |baseline, by_type|
           (by_type[baseline.baseline_type] ||= {})[[ baseline.error_type, baseline.platform ]] = baseline
@@ -244,19 +258,19 @@ module RailsErrorDashboard
       end
 
       def calculate_one(kind, error_type, platform)
-        pair = [ error_type, platform ]
+        only = { error_type: error_type, platform: platform }
         one = periods.slice(kind)
-        calculate_period(*one.fetch(kind), stored: stored_baselines(one, only: pair), only: pair)[pair]
+        calculate_period(*one.fetch(kind), stored: stored_baselines(one, only: only), only: only)[only.values]
       end
 
       # @return [Array<Integer>] one count per bucket in [period_start, period_end)
       def bucket_counts(error_type, platform, period, period_start, period_end)
-        pair = [ error_type, platform ]
-        events = events_by_pair(period, period_start, period_end, pair).fetch(pair, {})
+        only = { error_type: error_type, platform: platform }
+        events = events_by_pair(period, period_start, period_end, only).fetch(only.values, {})
         lookback_buckets(period, period_start, period_end).map { |bucket| events.fetch(bucket, 0) }
       end
 
-      # The events counting_relation counts, for every pair or for one.
+      # The events counting_relation counts, for the pairs +only+ covers.
       def occurrence_rows(only)
         if defined?(ErrorOccurrence) && ErrorOccurrence.table_exists?
           scoped(ErrorOccurrence.joins(:error_log), only)
@@ -266,9 +280,7 @@ module RailsErrorDashboard
       end
 
       def scoped(relation, only)
-        return relation unless only
-
-        relation.where(ErrorLog.table_name => { error_type: only.first, platform: only.last })
+        relation.where(ErrorLog.table_name => only)
       end
 
       # EventCount answers table_exists? from the database every time, so it

@@ -176,6 +176,20 @@ RSpec.describe RailsErrorDashboard::Commands::FlushStormCounts, "the group an en
       expect(only_v1.reload.error_hash).to eq(hash_of("v2-a"))
     end
 
+    # The flush sorts its entries by hash (hardening-1-0-rc2/REQ-110), and the
+    # two hashes can sort either way: eight identities, so both ways happen.
+    it "counts entries with one hash on its v1 group, whichever hash sorts first" do
+      8.times do |index|
+        only_v1 = group("v1-#{index}", last_seen: 30.minutes.ago)
+
+        grown = growth_from do
+          described_class.call(entries: [ entry("v2-#{index}", v1: "v1-#{index}", count: 5), entry("v2-#{index}", count: 3).merge("message" => "again") ])
+        end
+
+        expect(grown).to eq(only_v1.id => 8)
+      end
+    end
+
     it "counts a later entry on the group the earlier one reopened" do
       resolved = group("a", last_seen: 2.hours.ago, status: "resolved", resolved: true, resolved_at: 1.hour.ago)
 
@@ -191,22 +205,26 @@ RSpec.describe RailsErrorDashboard::Commands::FlushStormCounts, "the group an en
   # group that is still what the read saw; otherwise the entry is looked up on
   # its own, as every entry was before.
   describe "when a group changes after the batch's groups were read" do
-    # Runs the block straight after a statement matching: the first, or the
-    # first +times+ of them.
+    # Runs the block straight after a statement matching (a Regexp or a
+    # lambda): the first, or the first +times+ of them.
     def interleave_after(pattern, times: 1)
       inside = false
       ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
-        next if inside || times.zero? || payload[:name] == "SCHEMA" || !payload[:sql].match?(pattern)
+        next if inside || times.zero? || payload[:name] == "SCHEMA" || !(pattern === payload[:sql])
 
         times -= 1
         inside = true
         yield
+        @interleaved = true
         inside = false
       end
     end
 
-    # The last of the batch's three reads: the hashes with a resolved group.
-    let(:batch_read) { /\ASELECT DISTINCT\b.*error_hash/m }
+    # The last of the batch's three reads: the resolved groups.
+    let(:batch_read) do
+      reads = 0
+      ->(sql) { sql.match?(/\ASELECT\b.*\berror_hash\W+(?:IN\b|=)/m) && (reads += 1) == 3 }
+    end
     # An entry's own lookup of its unresolved group.
     let(:own_lookup) { /\ASELECT\b.*status IS NULL OR status <> .*LIMIT/m }
 
@@ -217,6 +235,7 @@ RSpec.describe RailsErrorDashboard::Commands::FlushStormCounts, "the group an en
       result = described_class.call(entries: [ entry("a") ])
 
       expect(result).to include(success: true, reconciled: 5)
+      expect(@interleaved).to be(true)
       expect(open.reload).to have_attributes(status: "new", resolved: false, resolved_at: nil, occurrence_count: 6)
       expect(logs.count).to eq(1)
     ensure
@@ -230,6 +249,7 @@ RSpec.describe RailsErrorDashboard::Commands::FlushStormCounts, "the group an en
       result = described_class.call(entries: [ entry("a") ])
 
       expect(result).to include(success: true, reconciled: 5)
+      expect(@interleaved).to be(true)
       expect(logs.sole).to have_attributes(occurrence_count: 5, error_hash: hash_of("a"))
     ensure
       ActiveSupport::Notifications.unsubscribe(subscription)
@@ -243,6 +263,7 @@ RSpec.describe RailsErrorDashboard::Commands::FlushStormCounts, "the group an en
 
       # Open again, and last seen outside the group window: a new group.
       expect(result).to include(success: true, reconciled: 5)
+      expect(@interleaved).to be(true)
       expect(ignored.reload.occurrence_count).to eq(1)
       expect(logs.where.not(id: ignored.id).sole.occurrence_count).to eq(5)
     ensure

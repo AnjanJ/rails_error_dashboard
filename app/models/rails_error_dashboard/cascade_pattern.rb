@@ -27,7 +27,7 @@ module RailsErrorDashboard
     validates :frequency, presence: true, numericality: { greater_than: 0 }
     validate :parent_and_child_must_be_different
 
-    scope :high_confidence, -> { where("cascade_probability >= ?", 0.7) }
+    scope :high_confidence, -> { where("cascade_probability >= ?", Services::CascadeDetector::MIN_CASCADE_PROBABILITY) }
     scope :frequent, ->(min_frequency = 3) { where("frequency >= ?", min_frequency) }
     scope :recent, -> { order(last_detected_at: :desc) }
     scope :by_parent, ->(error_id) { where(parent_error_id: error_id) }
@@ -45,7 +45,9 @@ module RailsErrorDashboard
 
     # Check if this is a strong cascade pattern
     def strong_cascade?
-      cascade_probability.present? && cascade_probability >= 0.7 && frequency >= 3
+      cascade_probability.present? &&
+        cascade_probability >= Services::CascadeDetector::MIN_CASCADE_PROBABILITY &&
+        frequency >= Services::CascadeDetector::MIN_CASCADE_FREQUENCY
     end
 
     private

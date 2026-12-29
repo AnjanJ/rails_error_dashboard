@@ -353,6 +353,124 @@ RSpec.describe RailsErrorDashboard::Queries::ReleaseTimeline do
       end
     end
 
+    # hardening-1-0-rc2/REQ-111: "new in this release" built one ErrorLog record
+    # per group in the window (+413 MB for 50,000 groups) to read two columns.
+    describe "what it reads for the new errors per release (hardening-1-0-rc2/REQ-111)" do
+      let(:other_app) { create(:application) }
+
+      # { "ErrorLog" => records built, ... } on this thread while the block runs.
+      def records_built
+        built = Hash.new(0)
+        measuring = Thread.current
+        counter = lambda do |_name, _start, _finish, _id, payload|
+          built[payload[:class_name].demodulize] += payload[:record_count] if Thread.current.equal?(measuring)
+        end
+        ActiveSupport::Notifications.subscribed(counter, "instantiation.active_record") { yield }
+        built
+      end
+
+      def new_error_counts(**options)
+        described_class.call(30, **options)[:releases].to_h { |release| [ release[:version], release[:new_error_count] ] }
+      end
+
+      # What the query answered when it built a record per group: the release of
+      # the first row of each error_hash, in `order(:occurred_at)` order.
+      def new_error_counts_from_records
+        first_release = {}
+        RailsErrorDashboard::ErrorLog.where("occurred_at >= ?", 30.days.ago)
+          .where.not(app_version: [ nil, "" ]).where.not(error_hash: [ nil, "" ])
+          .order(:occurred_at).each { |row| first_release[row.error_hash] ||= row.app_version }
+        first_release.values.tally
+      end
+
+      it "counts each error_hash once, under the release of its earliest row, however the rows were stored" do
+        # Stored newest first, so the order of the ids is not the answer.
+        versioned_error(application: app, app_version: "3.0.0", error_hash: "hash_a", occurred_at: 2.days.ago)
+        versioned_error(application: app, app_version: "2.0.0", error_hash: "hash_a", occurred_at: 10.days.ago)
+        versioned_error(application: app, app_version: "1.0.0", error_hash: "hash_a", occurred_at: 20.days.ago)
+        versioned_error(application: app, app_version: "3.0.0", error_hash: "hash_b", occurred_at: 3.days.ago)
+        versioned_error(application: app, app_version: "2.0.0", error_hash: "hash_b", occurred_at: 9.days.ago)
+        versioned_error(application: app, app_version: "2.0.0", error_hash: "hash_c", occurred_at: 8.days.ago)
+        # New before the window, so its first release inside it is what counts.
+        versioned_error(application: app, app_version: "1.0.0", error_hash: "hash_d", occurred_at: 40.days.ago)
+        versioned_error(application: app, app_version: "3.0.0", error_hash: "hash_d", occurred_at: 1.day.ago)
+        # No fingerprint: in the release's total, never "new".
+        versioned_error(application: app, app_version: "3.0.0", occurred_at: 1.day.ago).update_columns(error_hash: nil)
+
+        expect(new_error_counts(application_id: app.id)).to eq("3.0.0" => 1, "2.0.0" => 2, "1.0.0" => 1)
+      end
+
+      it "gives a tie at the same occurred_at to the row that comes first in occurred_at order" do
+        tied = 5.days.ago.change(usec: 0)
+        # Two applications hold the same error_hash at the same instant. The
+        # release that is stored first alternates, so no rule that sorts the
+        # releases by name gives this answer.
+        20.times do |i|
+          releases = i.even? ? [ "2.0.0", "1.0.0" ] : [ "1.0.0", "3.0.0" ]
+          [ app, other_app ].zip(releases) do |application, release|
+            versioned_error(application: application, app_version: release, error_hash: "tied_#{i}", occurred_at: tied)
+          end
+        end
+
+        counts = new_error_counts
+
+        expect(counts.values.sum).to eq(20)
+        expect(counts.reject { |_release, count| count.zero? }).to eq(new_error_counts_from_records)
+      end
+
+      # Records are scrubbed as they load, values are not. The release's name
+      # comes from a record, so its count has to be found under the same name.
+      it "still counts the new errors of a release whose name was stored with invalid bytes" do
+        connection = RailsErrorDashboard::ErrorLog.connection
+        skip "raw invalid bytes can only be stored on SQLite here" unless connection.adapter_name.match?(/sqlite/i)
+
+        versioned_error(application: app, app_version: "1.0.0", error_hash: "hash_a", occurred_at: 5.days.ago)
+        hex = "bad \xFF".b.unpack1("H*")
+        [ RailsErrorDashboard::ErrorLog, RailsErrorDashboard::ErrorOccurrence ].each do |model|
+          connection.execute("UPDATE #{model.table_name} SET app_version = CAST(X'#{hex}' AS TEXT)")
+        end
+
+        expect(new_error_counts(application_id: app.id)).to eq("bad ?" => 1)
+      end
+
+      # The same for the release's git SHAs, found under the release's
+      # scrubbed name (hardening-1-0-rc2/REQ-111; found by the T102 work).
+      it "lists the git SHAs of a release whose name was stored with invalid bytes" do
+        connection = RailsErrorDashboard::ErrorLog.connection
+        skip "raw invalid bytes can only be stored on SQLite here" unless connection.adapter_name.match?(/sqlite/i)
+
+        versioned_error(application: app, app_version: "1.0.0", git_sha: "abc1234", error_hash: "hash_a", occurred_at: 5.days.ago)
+        hex = "bad \xFF".b.unpack1("H*")
+        [ RailsErrorDashboard::ErrorLog, RailsErrorDashboard::ErrorOccurrence ].each do |model|
+          connection.execute("UPDATE #{model.table_name} SET app_version = CAST(X'#{hex}' AS TEXT)")
+        end
+
+        release = described_class.call(30, application_id: app.id)[:releases].find { |r| r[:version] == "bad ?" }
+        expect(release[:git_shas]).to eq([ "abc1234" ])
+
+        # And where occurrences carry no release, so the error rows give it.
+        stub_column_names(RailsErrorDashboard::ErrorOccurrence, without: %w[app_version])
+        release = described_class.call(30, application_id: app.id)[:releases].find { |r| r[:version] == "bad ?" }
+        expect(release[:git_shas]).to eq([ "abc1234" ])
+      end
+
+      it "builds no ErrorLog record, and no more of anything else, however many groups are in the window" do
+        grow = lambda do |from, to|
+          (from...to).each do |i|
+            versioned_error(application: app, app_version: "#{i % 2}.0.0", error_hash: "hash_#{i}", occurred_at: 5.days.ago)
+          end
+        end
+
+        grow.call(0, 4)
+        few = records_built { expect(new_error_counts.values.sum).to eq(4) }
+        grow.call(4, 20)
+        many = records_built { expect(new_error_counts.values.sum).to eq(20) }
+
+        expect(many["ErrorLog"]).to eq(0)
+        expect(many).to eq(few)
+      end
+    end
+
     context "column guards" do
       it "returns empty results when app_version column does not exist" do
         stub_column_names(RailsErrorDashboard::ErrorLog, only: [])

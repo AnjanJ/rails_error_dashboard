@@ -278,5 +278,65 @@ RSpec.describe RailsErrorDashboard::Services::BaselineCalculator do
       expect(result.values).to all(be_a(baselines))
       expect(baselines.distinct.pluck(:error_type, :platform)).to eq([ %w[ShedError Web] ])
     end
+
+    # hardening-1-0-rc2/REQ-109. One hash held every pair's buckets for a
+    # period: at 1M occurrences and 3,000 pairs on PostgreSQL the job grew by
+    # 1.1 GB. The calculation works through the error types a slice at a time.
+    describe "a slice of error types at a time" do
+      let(:slice) { 2 }
+
+      # Every type on two platforms, each with events in five hours of its
+      # own: four from occurrence rows, one from an event-count bucket.
+      def types_with_events(names)
+        names.each do |name|
+          %w[iOS Web].each do |platform|
+            pair = group(name, platform)
+            occurrences(pair, 3.hours.ago, 2.days.ago, 9.days.ago, 16.days.ago)
+            buckets.create!(error_log_id: pair.id, bucket_at: buckets.bucket_for(23.days.ago), count: 2)
+          end
+        end
+      end
+
+      # Runs the whole calculation; returns the most buckets one hash held.
+      def most_buckets_held
+        held = []
+        calculator = described_class.new
+        allow(calculator).to receive(:events_by_pair).and_wrap_original do |original, *args|
+          original.call(*args).tap { |events| held << events.values.sum(&:size) }
+        end
+        calculator.calculate_all_baselines
+        held.max
+      end
+
+      def stored_figures
+        baselines.order(:error_type, :platform, :baseline_type)
+                 .map { |baseline| baseline.attributes.slice("error_type", "platform", "baseline_type", *figures) }
+      end
+
+      it "holds one slice's buckets at most, however many pairs there are" do
+        stub_const("#{described_class}::TYPES_PER_SLICE", slice)
+        one_slice = slice * 2 * 5 # types, platforms, buckets with events
+
+        types_with_events(%w[AlphaError BetaError])
+        expect(most_buckets_held).to eq(one_slice)
+
+        types_with_events(%w[GammaError DeltaError EpsilonError ZetaError EtaError])
+        expect(most_buckets_held).to eq(one_slice)
+      end
+
+      it "stores for every pair what one pass over all of them stores" do
+        types_with_events(%w[AlphaError BetaError GammaError DeltaError EpsilonError])
+        seed_three_pairs
+
+        stub_const("#{described_class}::TYPES_PER_SLICE", 1_000)
+        expect(described_class.calculate_all_baselines).to eq(calculated: 42)
+        in_one_pass = stored_figures
+        baselines.delete_all
+
+        stub_const("#{described_class}::TYPES_PER_SLICE", slice)
+        expect(described_class.calculate_all_baselines).to eq(calculated: 42)
+        expect(stored_figures).to eq(in_one_pass)
+      end
+    end
   end
 end

@@ -130,6 +130,64 @@ RSpec.describe "storm count drain" do
       expect { gate.drain! }.not_to raise_error
     end
 
+    # hardening-1-0-rc2/REQ-110. The command reports a failure in its result
+    # and raises nothing, and the buffer is empty by then: without this line
+    # the counts are gone and nothing says so.
+    describe "a flush that stores less than it was given" do
+      let(:errors) { [] }
+
+      before { allow(RailsErrorDashboard::Logger).to receive(:error) { |line| errors << line } }
+
+      def drain_lines = errors.grep(/Gate\.drain!/)
+
+      it "logs how many counts it lost when nothing was stored, without the store's message" do
+        3.times { gate.admit!(boom) }
+        2.times { gate.admit!(TypeError.new("another")) }
+        allow(RailsErrorDashboard::ErrorLog).to receive(:transaction)
+          .and_raise(ActiveRecord::Deadlocked, "Failing row contains (secret)")
+
+        expect { gate.drain! }.not_to change(logs, :count)
+
+        expect(drain_lines).to contain_exactly(a_string_including("5 of 5 counted events", "2 groups"))
+        expect(drain_lines.join).not_to include("secret")
+      end
+
+      it "counts the events that overflowed the buffer as lost too" do
+        3.times { gate.admit!(boom) }
+        snapshot = gate.count_buffer.snapshot!.merge(overflow: 4)
+        allow(gate.count_buffer).to receive_messages(any?: true, snapshot!: snapshot)
+        allow(RailsErrorDashboard::ErrorLog).to receive(:transaction).and_raise(ActiveRecord::Deadlocked)
+
+        gate.drain!
+
+        expect(drain_lines).to contain_exactly(a_string_including("7 of 7 counted events"))
+      end
+
+      it "logs the counts of the entries that failed when the others were stored" do
+        3.times { gate.admit!(boom) }
+        2.times { gate.admit!(TypeError.new("another")) }
+        allow(RailsErrorDashboard::ErrorLog).to receive(:create!).and_wrap_original do |original, **attributes, &block|
+          raise ArgumentError, "bad entry" if attributes[:error_type] == "TypeError"
+
+          original.call(**attributes, &block)
+        end
+
+        gate.drain!
+
+        expect(logs.sole.occurrence_count).to eq(3)
+        expect(drain_lines).to contain_exactly(a_string_including("2 of 5 counted events"))
+      end
+
+      it "logs nothing when every count was stored" do
+        3.times { gate.admit!(boom) }
+
+        gate.drain!
+
+        expect(logs.sole.occurrence_count).to eq(3)
+        expect(errors).to eq([])
+      end
+    end
+
     it "is a no-op when storm protection is disabled" do
       RailsErrorDashboard.configuration.enable_storm_protection = false
 
