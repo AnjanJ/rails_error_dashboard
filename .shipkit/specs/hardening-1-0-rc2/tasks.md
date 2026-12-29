@@ -1422,6 +1422,20 @@ Rules for these tasks, on top of the ones above:
     8.1.2: SQLite 8,111 examples, 0 failures, 29 pending; PostgreSQL 7,935 examples, 0 failures, 29
     pending.
 
+- [ ] **T99** The guide names the batched reads and its allow-list silences them → REQ-95, REQ-96, REQ-98, REQ-103
+  - Files: docs/guides/DATABASE_OPTIMIZATION.md, spec/docs/query_loops_docs_spec.rb
+  - Test: past the batch size (1,001 rows for the pages, 2,000 for a job), each of the eight paged pages
+    and retention gives Prosopite a report from its own file, counts every row, and gives nothing once the
+    guide's paths are allowed. The table names a method in every file the allow-list matches, and the
+    list matches no other file of the gem. The guide no longer says the dashboard or the jobs run the same
+    statements whatever the data.
+  - After: none
+  - Done when: the docs spec on SQLite and PostgreSQL and the full suite on both → 0 failures; removing a
+    path from the guide's list fails its example
+    Found 2026-12-29 by the pre-release audit (eight pages raise under Prosopite at 1,000 rows on
+    PostgreSQL; retention reports past one batch). Agreed 2026-12-29 ("yes to all"): no change to RED's
+    code, Prosopite stays a development and test gem (option D).
+
 ## After the gate
 Release steps, not tasks: each needs the maintainer's yes.
 
