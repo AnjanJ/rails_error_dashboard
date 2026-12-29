@@ -39,8 +39,8 @@ module LockRace
 
   # Runs the writers while this connection holds the row `held`: the first
   # until it waits for that row, then each of the others until it waits too, or
-  # has finished. Then lets the row go. For writers that take their rows in one
-  # statement, which nothing can pause.
+  # has finished. Then lets the row go, with whatever the block did to it. For
+  # writers that take their rows in one statement, which nothing can pause.
   def behind(held, *writers)
     threads = []
     held.class.transaction do
@@ -50,6 +50,7 @@ module LockRace
         threads << connected(&writer)
         wait_until("a writer neither waited nor finished") { waiting > others || (threads.size > 1 && !threads.last.alive?) }
       end
+      yield if block_given?
     end
     threads.map { |thread| finish(thread) }
   ensure

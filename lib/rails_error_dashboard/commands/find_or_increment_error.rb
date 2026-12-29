@@ -64,9 +64,30 @@ module RailsErrorDashboard
         @error_hash_v1 = v1.present? && v1 != error_hash ? v1 : nil
       end
 
+      # A capture can come to hold two groups, in an order it can't choose: it
+      # reopens one and counts on another that holds the same identity, or waits
+      # for one that is resolved meanwhile and reopens another. A writer that
+      # takes both by id then deadlocks with it, and when the database ends the
+      # capture, the error would be lost. So it is written again, once: what it
+      # wrote was rolled back, and nothing else has happened yet. The occurrence
+      # row, the notifications and the callbacks come after this returns
+      # (hardening-1-0-rc2/REQ-110).
+      #
+      # Not when the write was done and something after it raised (a commit
+      # callback): writing it again would count it twice. Nor inside a caller's
+      # transaction, which the deadlock ended too.
       def call
-        ErrorLog.transaction do
-          move_to_current_hash(find_or_create)
+        retried = false
+        begin
+          written = false
+          ErrorLog.transaction do
+            move_to_current_hash(find_or_create).tap { written = true }
+          end
+        rescue ActiveRecord::Deadlocked
+          raise if retried || written || ErrorLog.current_transaction.open?
+
+          retried = true
+          retry
         end
       end
 
