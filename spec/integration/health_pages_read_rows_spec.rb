@@ -62,10 +62,9 @@ RSpec.describe "What the breadcrumb and system-health pages read" do
       def retry_size = 0
       def workers_size = 4
     end)
-    # A sync capture looks its application up in Rails.cache while the trail is
-    # still open, which leaves a cache crumb of RED's own on every error here.
-    application = create(:application)
-    allow(RailsErrorDashboard::Application).to receive(:find_or_create_by_name).and_return(application)
+    # Stored already, as in any host but on its first error: creating it would
+    # leave the savepoint's statements on that error's trail.
+    create(:application, name: RailsErrorDashboard.resolved_application_name)
     RailsErrorDashboard::Subscribers::BreadcrumbSubscriber.install_job_buffer!
     subscribers.each(&:subscribe!)
     collector.init_buffer

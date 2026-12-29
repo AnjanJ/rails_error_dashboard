@@ -12,7 +12,8 @@ module RailsErrorDashboard
     # - Every subscriber wrapped in rescue => e; nil
     # - Never raise from subscriber callbacks
     # - Skip if buffer is nil (not in a request context)
-    # - Filter out internal gem queries to avoid recursion
+    # - Filter out internal gem queries to avoid recursion, and the gem's own
+    #   cache reads and writes: a trail is what the host did
     class BreadcrumbSubscriber
       SQL_MESSAGE_MAX = 200
 
@@ -27,6 +28,28 @@ module RailsErrorDashboard
       # already cleared the buffer. So we snapshot on the way out and leave the
       # snapshot here for LogError to pick up.
       JOB_TRAIL_KEY = :rails_error_dashboard_job_breadcrumb_trail
+
+      # Every key RED itself uses in Rails.cache, but the rate limiter's (see
+      # own_cache_key?). A store reports a key with its namespace, if any, in
+      # front. The names a host could well use too (dashboard_stats, source_code)
+      # are matched with what RED puts after them: the cache generation, which is
+      # 0 or a clock in milliseconds, or the gem's version. A new use of the
+      # cache is added here; own_cache_keys_breadcrumbs_spec.rb fails until it is.
+      OWN_CACHE_KEY = %r{
+        (?:\A|:)
+        (?:
+          error_dashboard/application_id/ |
+          red/(?:cache_gen\z|(?:columns|retention_overdue|issue_state|issue_comments)/) |
+          (?:dashboard_stats/[^/]*|analytics_stats/\d+/[^/]*|filter_options/[^/]*)/(?:0|\d{13,})(?:/|\z) |
+          source_code/#{Regexp.escape(RailsErrorDashboard::VERSION)}/ |
+          git_blame/ |
+          views/rails_error_dashboard/
+        )
+      }x
+
+      # The file store reports the path of an entry's file, whose name is the key
+      # URL-encoded, below two directories named after its checksum.
+      FILE_STORE_ENTRY = %r{\A.*/\h{3}/\h{3}/(.+)\z}
 
       # Event subscriptions managed by this class
       @subscriptions = []
@@ -267,6 +290,8 @@ module RailsErrorDashboard
           return unless payload
 
           key = payload[:key].to_s
+          return if own_cache_key?(key)
+
           message = "cache #{operation}: #{key}"
 
           metadata = nil
@@ -275,6 +300,21 @@ module RailsErrorDashboard
           end
 
           Services::BreadcrumbCollector.add("cache", message, duration_ms: event.duration, metadata: metadata)
+        end
+
+        # Did RED use this key, not the host? (hardening-1-0-rc2/REQ-121) A sync
+        # capture looks its application up in the cache before it harvests the
+        # trail, and the dashboard's own pages cache what they show.
+        def own_cache_key?(key)
+          return false unless key.valid_encoding?
+
+          entry = key[FILE_STORE_ENTRY, 1]
+          key = entry.gsub("%2F", "/").gsub("%3A", ":") if entry
+          return true if OWN_CACHE_KEY.match?(key)
+
+          # The rate limiter's keys hold the path asked for, always one of the
+          # dashboard's; a host's own limiter may well name its keys the same.
+          key.match?(/(?:\A|:)rate_limit:/) && key.include?(":#{RailsErrorDashboard.configuration.engine_mount_path}")
         end
 
         def handle_job(event)
