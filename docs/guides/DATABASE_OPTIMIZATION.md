@@ -447,7 +447,7 @@ These are the statements, and why each stays:
 | The rows retention deletes, 1,000 at a time | `RetentionCleanupJob.delete_with_dependents`, `.delete_old_occurrences`, and its other cleanups | The job's memory stays at one batch |
 | The rows the backfills and the encoding scrub update, 1,000 at a time | `Commands::BackfillResolvedAt#call`, `Commands::BackfillEnvironments#call`, `Commands::ScrubInvalidEncoding#scrub_model` | The same |
 
-The rake tasks that walk rows (`error_dashboard:backfill_application` and `error_dashboard:digest_session_ids`)
+The rake tasks that walk rows (`rails_error_dashboard:backfill_application` and `rails_error_dashboard:digest_session_ids`)
 read 1,000 rows at a time too, from `lib/tasks/error_dashboard.rake`.
 
 If Prosopite reports one of these in your app, allow the files they are in:
