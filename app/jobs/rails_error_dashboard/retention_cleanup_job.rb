@@ -55,7 +55,16 @@ module RailsErrorDashboard
       # Hour buckets for storm-shed events. Listed explicitly because delete_all
       # does not fire the has_many :dependent callback on ErrorLog -- without
       # this line the buckets outlive the group they describe, forever.
-      EventCount.where(error_log_id: ids).in_batches(of: 1000).delete_all if EventCount.table_exists?
+      # Locked in the order a storm flush and accumulate_all add to them: a
+      # DELETE takes its rows as it scans them, and deadlocked with either
+      # (hardening-1-0-rc2/REQ-110).
+      if EventCount.table_exists?
+        EventCount.where(error_log_id: ids).in_batches(of: 1000) do |batch|
+          EventCount.transaction do
+            EventCount.where(id: batch.reorder(:error_log_id, :bucket_at).lock.pluck(:id)).delete_all
+          end
+        end
+      end
       ErrorComment.where(error_log_id: ids).in_batches(of: 1000).delete_all
       CascadePattern.where(parent_error_id: ids)
                     .or(CascadePattern.where(child_error_id: ids))

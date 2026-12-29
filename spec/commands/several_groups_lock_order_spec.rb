@@ -1,0 +1,104 @@
+# frozen_string_literal: true
+
+require "rails_helper"
+require "support/lock_race"
+
+# hardening-1-0-rc2/REQ-110, T108. A storm flush holds a chunk of groups at
+# once, by id. Every other writer that takes several groups, or several of
+# their event buckets, in one transaction has to take them in the same order,
+# or the two can each hold what the other waits for and PostgreSQL kills one.
+#
+# One UPDATE or DELETE of many rows takes them in the order it scans them. That
+# is where they lie in the table whenever PostgreSQL picks a bitmap or a
+# sequential scan, not their ids. The examples rewrite rows to put them out of
+# order, and have the planner scan the table.
+RSpec.describe "Writers of several groups, beside a storm flush", :non_transactional do
+  self.use_transactional_tests = false
+
+  let(:logs) { RailsErrorDashboard::ErrorLog }
+  let(:buckets) { RailsErrorDashboard::EventCount }
+  let(:application) do
+    RailsErrorDashboard::Application.find_or_create_by_name(RailsErrorDashboard.resolved_application_name)
+  end
+  # Opaque identities, in the order of their hashes.
+  let(:identities) do
+    %w[a b c].map { |name| name * 64 }
+             .sort_by { |identity| RailsErrorDashboard::Services::ErrorHashGenerator.complete(identity, application.id) }
+  end
+  let(:entries) { identities.map { |identity| entry(identity) } }
+
+  before do
+    unless logs.connection.adapter_name.downcase == "postgresql"
+      skip "PostgreSQL only: the interleaving is read from pg_stat_activity"
+    end
+    RailsErrorDashboard.reset_configuration!
+    allow(RailsErrorDashboard::Services::ErrorBroadcaster).to receive(:available?).and_return(false)
+    application
+  end
+
+  after { RailsErrorDashboard.reset_configuration! }
+
+  def entry(identity, **changes)
+    now = Time.current.iso8601
+    {
+      "error_class" => "LockOrderError", "message" => "lock order", "first_app_frame" => "app/models/order.rb",
+      "controller_name" => "orders", "action_name" => "show", "count" => 5,
+      "first_seen_at" => now, "last_seen_at" => now, "opaque_identity" => identity
+    }.merge(changes.stringify_keys)
+  end
+
+  def flush(given = entries, batch_id: "flush")
+    RailsErrorDashboard::Commands::FlushStormCounts.call(entries: given, batch_id: batch_id)
+  end
+
+  # The three groups, whose rows lie in the order third, first, second.
+  def seeded_groups(**state)
+    flush(batch_id: "seed")
+    logs.update_all(state) if state.any?
+    logs.order(:id).to_a.tap { |first, second, _third| [ first, second ].each { |group| rewrite(group) } }
+  end
+
+  # A new version of the row, after the others in the table.
+  def rewrite(row) = row.class.where(id: row.id).update_all("updated_at = updated_at")
+
+  # Runs the block, on this thread's connection, without index scans.
+  def scanning_the_table
+    settings = %w[enable_indexscan enable_bitmapscan]
+    settings.each { |name| logs.connection.execute("SET #{name} = off") }
+    yield
+  ensure
+    settings.each { |name| logs.connection.execute("RESET #{name}") }
+  end
+
+  describe "deleting groups on the dashboard or by retention" do
+    it "deletes the event buckets a flush is adding to, and both finish" do
+      groups = seeded_groups
+      buckets.order(:id).first(2).each { |bucket| rewrite(bucket) }
+      deleting = -> { scanning_the_table { RailsErrorDashboard::Commands::BatchDeleteErrors.call(groups.map(&:id)) } }
+
+      flushed, deleted = LockRace.between(-> { flush }, deleting, pausing_after: /\AUPDATE "#{buckets.table_name}"/)
+
+      expect(flushed).to include(success: true, reconciled: 15, failed: 0)
+      expect(deleted).to include(success: true, count: 3, errors: [])
+    end
+  end
+
+  # A flush the queue delivered after the events' own retention: both add to
+  # the same old buckets.
+  it "adds to the buckets that occurrence retention is adding to, and both finish" do
+    # Ids against the hashes, the order the flush reaches its entries in.
+    entries.reverse_each.with_index { |given, index| flush([ given ], batch_id: "seed-#{index}") }
+    old = RailsErrorDashboard::EventCount.bucket_for(3.days.ago)
+    logs.ids.each { |id| RailsErrorDashboard::ErrorOccurrence.create!(error_log_id: id, occurred_at: old + 1.minute) }
+    late = identities.map { |identity| entry(identity, buckets: { old.to_i.to_s => 5 }) }
+
+    flushed, deleted = LockRace.between(
+      -> { flush(late) }, -> { RailsErrorDashboard::RetentionCleanupJob.delete_old_occurrences(1.day.ago) },
+      pausing_after: /\AINSERT INTO "#{buckets.table_name}"/
+    )
+
+    expect(flushed).to include(success: true, reconciled: 15, failed: 0)
+    expect(deleted).to eq(3)
+    expect(buckets.where(bucket_at: old).pluck(:count)).to eq([ 6 ] * 3)
+  end
+end

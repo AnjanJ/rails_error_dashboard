@@ -177,6 +177,7 @@ module RailsErrorDashboard
       def apply_entries(ledger, application, again:)
         @known_groups = nil
         @written_hashes = nil
+        @bucket_counts = Hash.new(0)
         counted = 0
         failed = 0
         # What the chunk could not store if its groups can't be read or locked.
@@ -203,9 +204,7 @@ module RailsErrorDashboard
             # the job retry the batch. The generic rescue below still keeps a
             # permanently malformed entry from poisoning its chunk.
             @chunk_failed = failed + 1
-            RailsErrorDashboard::Services::CaptureFailureLog.report("Commands::FlushStormCounts#call (transient store failure)", e) do
-              "Storm batch aborted by a transient store failure: #{e.class} - #{e.message}"
-            end
+            report_transient_failure(e)
             raise
           rescue => e
             # A corrupt (non-Hash) entry must not abort the whole batch — and the
@@ -221,6 +220,15 @@ module RailsErrorDashboard
           # Nothing was written, so there is nothing to protect from a replay:
           # roll the claim back and let the job retry the whole chunk.
           raise ActiveRecord::Rollback if failed.positive? && counted.zero?
+
+          begin
+            write_event_buckets
+          rescue EventCountWriteFailed, *Commands::LogError::RETRYABLE_STORE_ERRORS => e
+            # As for a count: roll the chunk back and let the job retry it.
+            @chunk_failed = failed + 1
+            report_transient_failure(e)
+            raise
+          end
 
           # INSIDE the transaction, deliberately.
           #
@@ -240,6 +248,12 @@ module RailsErrorDashboard
         end
 
         { counted: counted, skipped: 0, failed: failed }
+      end
+
+      def report_transient_failure(error)
+        RailsErrorDashboard::Services::CaptureFailureLog.report("Commands::FlushStormCounts#call (transient store failure)", error) do
+          "Storm batch aborted by a transient store failure: #{error.class} - #{error.message}"
+        end
       end
 
       # The batch's entries in chunks of CHUNK_SIZE groups, cut from the payload
@@ -421,19 +435,19 @@ module RailsErrorDashboard
       def reconcile_entry(entry, application)
         error_log_id = nil
         count = reconcile_entry_count(entry, application) { |id| error_log_id = id }
-        write_event_buckets(entry, error_log_id, count) if count.positive? && error_log_id
+        add_to_event_buckets(entry, error_log_id, count) if count.positive? && error_log_id
         count
       end
 
-      # Write one row per BUCKET the producer recorded, not one row for the
-      # whole entry.
+      # One row per BUCKET the producer recorded, not one row for the whole
+      # entry. Written once every entry is counted (#write_event_buckets).
       #
       # The buffer tallies events per 15-minute bucket precisely so this does
       # not have to guess: assigning the entry's whole total to last_seen_at's
       # bucket put an event from 23:59:59 and one from 00:00:01 on the same
       # day. A payload from an older release carries no buckets, so it falls
       # back to the old behaviour rather than losing the count.
-      def write_event_buckets(entry, error_log_id, count)
+      def add_to_event_buckets(entry, error_log_id, count)
         buckets = entry["buckets"]
         buckets = nil unless buckets.is_a?(Hash) && buckets.any?
 
@@ -444,9 +458,17 @@ module RailsErrorDashboard
             [ [ parse_time(entry["last_seen_at"]) || Time.current, count ] ]
           end
 
-        pairs.each do |bucket_at, n|
-          next unless n.positive?
+        pairs.each do |at, n|
+          @bucket_counts[[ error_log_id, EventCount.bucket_for(at) ]] += n if n.positive?
+        end
+      end
 
+      # The chunk's buckets, by group and time: the order every writer of
+      # several buckets takes them in (hardening-1-0-rc2/REQ-110). Occurrence
+      # retention adds to buckets, and deleting a group deletes them, without
+      # holding the group, so the group's lock doesn't keep them apart.
+      def write_event_buckets
+        @bucket_counts.sort.each do |(error_log_id, bucket_at), n|
           # Three outcomes, three responses.
           #
           # :written     -- done.
