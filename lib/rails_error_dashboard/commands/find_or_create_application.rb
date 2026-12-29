@@ -41,16 +41,48 @@ module RailsErrorDashboard
 
       def find_from_database
         found = Application.find_by(name: @name)
-        return nil unless found
-
-        Rails.cache.write(cache_key, found.id, expires_in: CACHE_EXPIRY)
-        found
+        found && remember(found)
       end
 
+      # Another process can store the application between the lookup and the
+      # INSERT. The unique index then refuses ours, or the uniqueness
+      # validation does if it was stored a moment earlier. Theirs is the row
+      # both use (hardening-1-0-rc2/REQ-112). The savepoint keeps a caller's
+      # transaction usable on PostgreSQL after the refused INSERT.
+      #
+      # Deadlocked is MySQL's and MariaDB's, when an earlier INSERT of the name
+      # was rolled back or its row deleted a moment ago: both INSERTs share the
+      # lock on the old index entry, each waits for the other, and one is rolled
+      # back. A caller's transaction goes with it, so only the caller can start
+      # again.
       def create_new
-        created = Application.create!(name: @name)
-        Rails.cache.write(cache_key, created.id, expires_in: CACHE_EXPIRY)
-        created
+        remember(Application.transaction(requires_new: true) { Application.create!(name: @name) })
+      rescue ActiveRecord::RecordNotUnique, ActiveRecord::RecordInvalid, ActiveRecord::Deadlocked => e
+        raise if e.is_a?(ActiveRecord::Deadlocked) && Application.connection.transaction_open?
+
+        stored = stored_by_another_process
+        raise unless stored
+
+        remember(stored)
+      end
+
+      # A caller's transaction on MySQL and MariaDB (REPEATABLE READ) keeps the
+      # snapshot it read before the row was committed; only a locking read sees
+      # past it. This spelling works on every version of both. The other
+      # adapters need no lock.
+      def stored_by_another_process
+        scope = Application.where(name: @name)
+        scope = scope.lock("LOCK IN SHARE MODE") if mysql?
+        scope.first
+      end
+
+      def mysql?
+        Application.connection.adapter_name.match?(/mysql|trilogy/i)
+      end
+
+      def remember(application)
+        Rails.cache.write(cache_key, application.id, expires_in: CACHE_EXPIRY)
+        application
       end
     end
   end
