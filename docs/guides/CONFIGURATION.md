@@ -841,6 +841,12 @@ end
 `config.isolate_capture_writes = false` turns all of this off: captures are written as in
 1.0.0-rc.1, inside your transaction and role, waiting up to the pool's `checkout_timeout`.
 
+With it off, two errors reported inside one of your transactions are written in that transaction, in the
+order your code reports them, and their groups stay locked until it ends. A storm flush that writes the same
+two groups at that moment takes them in its own order (by id), so the two can deadlock, and the database
+rolls one of them back: the flush, which its job retries, or your transaction. RED can't order writes your
+code makes, so keep it on unless you need the rc.1 behaviour.
+
 ---
 
 ## Advanced Analytics Features
