@@ -113,9 +113,12 @@ module QueryGrowth
       next unless model < ActiveRecord::Base && !model.abstract_class?
       next unless model.table_exists?
 
+      # The model's and the connection's: a model keeps its columns and its
+      # primary key when a migration spec empties the schema cache, and an
+      # upsert asks the cache (on Rails 7.2 for the columns too: PRAGMA
+      # table_xinfo and the table's sql, seed 19037).
       model.columns_hash
-      # Both: a model keeps its primary key when a migration spec empties the
-      # schema cache, and an upsert asks the cache.
+      model.connection.schema_cache.columns_hash(model.table_name)
       model.primary_key
       model.connection.schema_cache.primary_keys(model.table_name)
       model.connection.schema_cache.indexes(model.table_name)
