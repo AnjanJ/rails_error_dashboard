@@ -65,6 +65,7 @@ RSpec.describe "The guide for a host that runs Prosopite or Bullet" do
       Commands::ScrubInvalidEncoding#scrub_model
       Services::BaselineCalculator#stored_baselines
       Services::BaselineCalculator#events_by_pair
+      Services::CascadeDetector#each_slice
     ])
     named_methods.each { |named| expect { source_of.call(named) }.not_to raise_error, named.join }
   end
@@ -79,7 +80,7 @@ RSpec.describe "The guide for a host that runs Prosopite or Bullet" do
       allowed = Dir[root.join("{lib,app}/**/*.rb")].select { |file| file.match?(pattern) }
                                                   .map { |file| Pathname(file).relative_path_from(root).to_s }
 
-      expect(allow_paths.size).to eq(19)
+      expect(allow_paths.size).to eq(20)
       expect(allowed).to match_array(named_methods.map(&source_of).uniq)
     end
 
@@ -305,6 +306,25 @@ RSpec.describe "The guide for a host that runs Prosopite or Bullet" do
 
         Prosopite.allow_stack_paths = allow_paths
         expect(reported_from { calculator.calculate_all_baselines }).to eq([])
+      end
+
+      # hardening-1-0-rc2/REQ-115
+      it "reads cascade detection's lookback an hour at a time, and reports nothing once the guide's paths are allowed" do
+        detector = RailsErrorDashboard::Services::CascadeDetector
+        parent, child = %w[SlicedParent SlicedChild].map { |name| create(:error_log, application: application, error_type: name) }
+        3.times do |index|
+          at = (index * 40 + 30).minutes.ago
+          create(:error_occurrence, error_log: parent, occurred_at: at)
+          create(:error_occurrence, error_log: child, occurred_at: at + 5.seconds)
+        end
+
+        # The last hour has no end, so it is a statement of its own.
+        expect(reported_from { expect(detector.call(lookback_hours: 2)).to eq(detected: 1, updated: 0) }).to eq([])
+        expect(reported_from { expect(detector.call(lookback_hours: 3)).to eq(detected: 0, updated: 1) })
+          .to eq(%w[rails_error_dashboard/services/cascade_detector])
+
+        Prosopite.allow_stack_paths = allow_paths
+        expect(reported_from { detector.call(lookback_hours: 3) }).to eq([])
       end
     end
   end

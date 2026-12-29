@@ -420,11 +420,13 @@ mode, in development and in your system tests.
 
 ### Jobs, Flushes and Batch Actions
 
-What these read does not grow with the entries they work through: cascade detection, the digest, the
-storm flush, the flushes of missing translations, Rack::Attack events and swallowed exceptions, and
-batch resolve, mute, unmute and delete. The baseline calculation works through 50 error types at a
+What these read does not grow with the entries they work through: the digest, the storm
+flush, the flushes of missing translations, Rack::Attack events and swallowed exceptions, and batch
+resolve, mute, unmute and delete. The baseline calculation works through 50 error types at a
 time: seven SELECTs more for each 50, whatever the number of platforms and events, which Prosopite
-reports from 100 types on and the paths below allow. Retention, the backfills, the
+reports from 100 types on and the paths below allow. Cascade detection reads its lookback an hour at a
+time: one SELECT more for each hour, whatever the number of occurrences and pairs, which Prosopite
+reports from three hours on and the paths below allow. Retention, the backfills, the
 encoding scrub and the rake tasks that walk rows read 1,000 rows at a time: one SELECT more for each
 1,000, which Prosopite reports past two batches and the paths below allow. Where each entry needs a
 statement of its own, they write once for each: a count added by the database, a row with its own
@@ -456,6 +458,7 @@ These are the statements, and why each stays:
 | The rows retention deletes, 1,000 at a time | `RetentionCleanupJob.delete_with_dependents`, `.delete_old_occurrences`, and its other cleanups | The job's memory stays at one batch |
 | The rows the backfills and the encoding scrub update, 1,000 at a time | `Commands::BackfillResolvedAt#call`, `Commands::BackfillEnvironments#call`, `Commands::ScrubInvalidEncoding#scrub_model` | The same |
 | The stored baselines and the event counts of 50 error types at a time | `Services::BaselineCalculator#stored_baselines`, `#events_by_pair` | The job's memory stays at one slice of the types |
+| The occurrences cascade detection looks through, an hour at a time | `Services::CascadeDetector#each_slice` | The job's memory stays at one hour of occurrences |
 
 The rake tasks that walk rows (`rails_error_dashboard:backfill_application` and `rails_error_dashboard:digest_session_ids`)
 read 1,000 rows at a time too, from `lib/tasks/error_dashboard.rake`.
@@ -471,6 +474,7 @@ Prosopite.allow_stack_paths = [
   "rails_error_dashboard/commands/flush_storm_counts",
   "rails_error_dashboard/services/priority_score_calculator",
   "rails_error_dashboard/services/baseline_calculator",
+  "rails_error_dashboard/services/cascade_detector",
   "rails_error_dashboard/queries/deprecation_warnings",
   "rails_error_dashboard/queries/n_plus_one_summary",
   "rails_error_dashboard/queries/cache_health_summary",

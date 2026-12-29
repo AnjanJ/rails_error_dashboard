@@ -16,6 +16,13 @@ module RailsErrorDashboard
       # Minimum probability threshold (% of time parent leads to child)
       MIN_CASCADE_PROBABILITY = 0.7
 
+      # How much of the lookback is read at a time. The rows of one slice, and
+      # of the DETECTION_WINDOW after it, are all that is in memory, however
+      # long the lookback (hardening-1-0-rc2/REQ-115).
+      READ_SLICE = 1.hour
+
+      MICROSECONDS = 1_000_000.0
+
       def self.call(lookback_hours: 24)
         new(lookback_hours: lookback_hours).detect_cascades
       end
@@ -28,55 +35,22 @@ module RailsErrorDashboard
       def detect_cascades
         return { detected: 0, updated: 0 } unless can_detect?
 
-        # Pluck (error_log_id, occurred_at) for every occurrence in the window
-        # ordered chronologically. Using pluck instead of loading full
-        # ActiveRecord rows keeps memory bounded to ~16 bytes/row instead of
-        # ~5KB/row, which matters because the host app schedules this job and
-        # the lookback window may contain a lot of occurrences.
-        start_time = @lookback_hours.hours.ago
-        rows = ErrorOccurrence
-          .where("occurred_at >= ?", start_time)
-          .order(:occurred_at)
-          .pluck(:error_log_id, :occurred_at)
-
-        # Two-pointer sweep: occurrences are time-sorted, so for each parent we
-        # only advance the child pointer forward through occurrences within the
-        # detection window. O(N + pairs) instead of O(N) inner SQL queries.
-        patterns_found = Hash.new { |h, k| h[k] = { delays: [], count: 0 } }
-
-        rows.each_with_index do |(parent_id, parent_time), i|
-          window_end = parent_time + DETECTION_WINDOW
-          j = i + 1
-          while j < rows.length
-            child_id, child_time = rows[j]
-            break if child_time > window_end
-
-            # Match the original SQL `occurred_at > parent` — strict, so two
-            # occurrences with identical timestamps don't form a cascade pair.
-            if child_id != parent_id && child_time > parent_time
-              key = [ parent_id, child_id ]
-              patterns_found[key][:delays] << (child_time - parent_time).to_f
-              patterns_found[key][:count] += 1
-            end
-            j += 1
-          end
-        end
+        counts, delays = tally_pairs
 
         # Filter and persist cascade patterns via Command. What the command
         # needs to read is read once for every pair, not once for each.
         updated_count = 0
-        frequent = patterns_found.select { |_pair, data| data[:count] >= MIN_CASCADE_FREQUENCY }
+        frequent = counts.select { |_pair, count| count >= MIN_CASCADE_FREQUENCY }
         return { detected: 0, updated: 0 } if frequent.empty?
 
         batch = Commands::UpsertCascadePattern::Batch.new(frequent.keys)
-        frequent.each do |(parent_id, child_id), data|
-          avg_delay = data[:delays].sum / data[:delays].size
-
+        frequent.each do |pair, count|
+          parent_id, child_id = pair
           result = Commands::UpsertCascadePattern.call(
             parent_error_id: parent_id,
             child_error_id: child_id,
-            frequency: data[:count],
-            avg_delay_seconds: avg_delay,
+            frequency: count,
+            avg_delay_seconds: delays[pair] / (count * MICROSECONDS),
             batch: batch
           )
 
@@ -91,6 +65,69 @@ module RailsErrorDashboard
       end
 
       private
+
+      # How often each [parent_id, child_id] was seen, and its delays added up,
+      # in microseconds. Two numbers a pair: a list of the delays grew with
+      # every repetition, by several hundred for one parent in a busy minute.
+      # The database keeps microseconds, so the whole-number total is exact.
+      #
+      # @return [Array(Hash, Hash)] pair => count, pair => total delay
+      def tally_pairs
+        counts = Hash.new(0)
+        delays = Hash.new(0)
+
+        each_slice do |rows, slice_end|
+          # Two-pointer sweep: the rows are time-sorted, so each parent looks
+          # only at the ones after it, up to the end of its detection window.
+          rows.each_with_index do |(parent_id, parent_time), i|
+            # The rest is the overlap: children for this slice's parents, and
+            # parents of the next slice, which counts them.
+            break if slice_end && parent_time >= slice_end
+
+            window_end = parent_time + DETECTION_WINDOW
+            j = i + 1
+            while j < rows.length
+              child_id, child_time = rows[j]
+              break if child_time > window_end
+
+              # Strictly after: two occurrences with identical timestamps
+              # don't form a cascade pair.
+              if child_id != parent_id && child_time > parent_time
+                pair = [ parent_id, child_id ]
+                counts[pair] += 1
+                delays[pair] += ((child_time - parent_time) * MICROSECONDS).round
+              end
+              j += 1
+            end
+          end
+        end
+
+        [ counts, delays ]
+      end
+
+      # Yields the lookback's occurrences a READ_SLICE at a time, oldest first,
+      # each slice with the DETECTION_WINDOW after it, and the time the slice
+      # ends. The last slice has no end (nil): it takes whatever is dated after
+      # now too. Plucked, not loaded: an occurrence is an id and a time here.
+      def each_slice
+        # Whole microseconds, as the database compares them. A slice's end with
+        # nanoseconds would put a parent on that microsecond in both slices.
+        now = Time.current.floor(6)
+        slice_start = now - @lookback_hours.hours
+
+        while slice_start
+          slice_end = slice_start + READ_SLICE
+          slice_end = nil if slice_end >= now
+
+          rows = ErrorOccurrence.where("occurred_at >= ?", slice_start)
+          rows = rows.where("occurred_at < ?", slice_end + DETECTION_WINDOW) if slice_end
+          # Uncached: a job runs with the query cache on, which would keep every
+          # slice's rows until the job ends.
+          yield ErrorOccurrence.uncached { rows.order(:occurred_at).pluck(:error_log_id, :occurred_at) }, slice_end
+
+          slice_start = slice_end
+        end
+      end
 
       def can_detect?
         defined?(CascadePattern) && CascadePattern.table_exists? &&

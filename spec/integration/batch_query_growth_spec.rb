@@ -172,6 +172,7 @@ RSpec.describe "Batch query growth" do
     end
 
     it "asks the same of the database for 3 pairs and for 12, and writes each pair once" do
+      stub_const("#{detector}::READ_SLICE", 25.hours) # one slice: the next example is about more
       first = cascading_pairs(3, 0)
       small = QueryGrowth.measure { expect(detector.call(lookback_hours: 24)).to eq(detected: 3, updated: 0) }
       second = cascading_pairs(9, 3)
@@ -184,6 +185,22 @@ RSpec.describe "Batch query growth" do
       expect(large.count - large.lookups.size).to eq(12)
       expect(patterns.where(parent_error_id: first.map(&:first)).pluck(:frequency)).to eq([ 4, 4, 4 ])
       expect(patterns.where(parent_error_id: second.map(&:first)).pluck(:frequency, :cascade_probability)).to eq([ [ 3, 1.0 ] ] * 9)
+    end
+
+    # hardening-1-0-rc2/REQ-115: past one slice of the window the occurrences
+    # are read once more for each, which is what keeps one slice in memory.
+    # Never once more for a pair or an occurrence.
+    it "reads the occurrences once more for each slice of the window, and asks nothing more" do
+      cascading_pairs(3, 0)
+      one_slice = QueryGrowth.measure { detector.call(lookback_hours: 1) }
+      day = QueryGrowth.measure { expect(detector.call(lookback_hours: 24)).to eq(detected: 3, updated: 0) }
+      cascading_pairs(9, 3)
+      more_pairs = QueryGrowth.measure { expect(detector.call(lookback_hours: 24)).to eq(detected: 9, updated: 3) }
+
+      window_reads = ->(run) { run.lookups.count { |sql| sql.match?(/occurred_at\W+FROM\W+rails_error_dashboard_error_occurrences/) } }
+      expect(window_reads.call(one_slice)).to eq(1)
+      expect(window_reads.call(day)).to eq(24)
+      expect(QueryGrowth.lookup_difference(day, more_pairs)).to eq([])
     end
   end
 

@@ -217,28 +217,26 @@ RSpec.describe RailsErrorDashboard::Services::CascadeDetector do
       expect(result[:updated]).to eq(0)
     end
 
-    it "issues O(1) SQL queries regardless of occurrence count" do
+    it "reads the occurrences once an hour of the lookback, however many there are" do
       # Regression: the original implementation ran one inner SQL query per
       # parent occurrence to find children in the time window. With N
       # occurrences in the lookback window we issued N+1 queries, scaling
-      # linearly with traffic. The fix loads (error_log_id, occurred_at)
-      # once via pluck and walks the sorted array with a two-pointer sweep.
-      #
-      # The before block creates ~10 occurrences. Pre-fix this method would
-      # have issued ~11 read queries on error_occurrences. The fix should
-      # issue one — but we tolerate up to 2 to allow for one schema-cache
-      # check on cold runs in the spec environment.
-      query_count = 0
-      subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |_, _, _, _, payload|
-        next if payload[:name] == "SCHEMA"
-        next if payload[:sql].include?("schema_migrations")
-        query_count += 1 if payload[:sql].include?('"rails_error_dashboard_error_occurrences"')
+      # linearly with traffic. The window is read an hour at a time, and the
+      # parents' occurrences are counted once.
+      occurrence_reads = lambda do
+        count = 0
+        recorder = lambda do |*, payload|
+          count += 1 if payload[:name] != "SCHEMA" && payload[:sql].match?(/\A\s*SELECT.*FROM ["`]rails_error_dashboard_error_occurrences["`]/m)
+        end
+        ActiveSupport::Notifications.subscribed(recorder, "sql.active_record") { described_class.call(lookback_hours: 24) }
+        count
       end
 
-      described_class.call(lookback_hours: 24)
-      ActiveSupport::Notifications.unsubscribe(subscriber)
+      before = occurrence_reads.call
+      30.times { |index| create(:error_occurrence, error_log: parent_error, occurred_at: 90.minutes.ago + index.seconds) }
 
-      expect(query_count).to be <= 2
+      expect(before).to eq(24 + 1)
+      expect(occurrence_reads.call).to eq(before)
     end
 
     it "treats simultaneous (same-timestamp) occurrences as not cascading" do
@@ -337,6 +335,183 @@ RSpec.describe RailsErrorDashboard::Services::CascadeDetector do
 
       expect(patterns.order(:parent_error_id).map { |pattern| pattern.attributes.slice(*figures) }).to eq(one_at_a_time)
       expect(one_at_a_time.size).to eq(2)
+    end
+  end
+
+  # hardening-1-0-rc2/REQ-115. The window was read whole, and every delay of
+  # every pair kept to be averaged at the end.
+  describe "reading the window a slice at a time" do
+    let(:patterns) { RailsErrorDashboard::CascadePattern }
+    let(:occurrences) { RailsErrorDashboard::ErrorOccurrence }
+    let(:now) { Time.utc(2026, 11, 5, 17, 30, 0) }
+    # With ten-minute slices and an hour's lookback, a slice starts at each of these.
+    let(:boundaries) { Array.new(5) { |index| now - 50.minutes + (index * 10).minutes } }
+
+    around { |example| travel_to(now) { example.run } }
+
+    before { stub_const("#{described_class}::READ_SLICE", 10.minutes) }
+
+    def error(name)
+      create(:error_log, error_type: name)
+    end
+
+    def occur(group, *times)
+      occurrences.insert_all(times.map { |at| { error_log_id: group.id, occurred_at: at, created_at: at, updated_at: at } })
+    end
+
+    def stored
+      patterns.all.to_h { |row| [ [ row.parent_error_id, row.child_error_id ], [ row.frequency, row.avg_delay_seconds.round(4) ] ] }
+    end
+
+    # Every pair worked out from the definition, with no slices and no sweep.
+    def pairs_by_definition
+      rows = occurrences.where("occurred_at >= ?", now - 1.hour).pluck(:error_log_id, :occurred_at)
+      delays = Hash.new { |hash, pair| hash[pair] = [] }
+      rows.product(rows) do |(parent, parent_at), (child, child_at)|
+        delay = child_at - parent_at
+        delays[[ parent, child ]] << delay if parent != child && delay.positive? && delay <= 60
+      end
+      delays.select { |_pair, seen| seen.size >= 3 }.transform_values { |seen| [ seen.size, (seen.sum / seen.size).round(4) ] }
+    end
+
+    it "counts a pair once when a slice starts between its parent and its child (hardening-1-0-rc2/REQ-115)" do
+      parent = error("StraddleParent")
+      child = error("StraddleChild")
+      occur(parent, *boundaries.first(4).map { |at| at - 30.seconds })
+      occur(child, *boundaries.first(4).map { |at| at + 20.seconds })
+
+      expect(described_class.call(lookback_hours: 1)).to eq(detected: 1, updated: 0)
+      expect(stored).to eq([ parent.id, child.id ] => [ 4, 50.0 ])
+    end
+
+    it "counts a pair once when both are in the overlap two slices read (hardening-1-0-rc2/REQ-115)" do
+      parent = error("OverlapParent")
+      child = error("OverlapChild")
+      # The first parent is on the boundary itself.
+      occur(parent, *boundaries.first(3).each_with_index.map { |at, index| at + (index * 10).seconds })
+      occur(child, *boundaries.first(3).each_with_index.map { |at, index| at + (index * 10 + 15).seconds })
+
+      expect(described_class.call(lookback_hours: 1)).to eq(detected: 1, updated: 0)
+      expect(stored).to eq([ parent.id, child.id ] => [ 3, 15.0 ])
+    end
+
+    # The database keeps microseconds and the clock has nanoseconds: a slice's
+    # end has to mean the same to the query and to the sweep.
+    it "counts a parent on a slice's first microsecond once when the clock is between two (hardening-1-0-rc2/REQ-115)" do
+      parent = error("MicrosecondParent")
+      child = error("MicrosecondChild")
+      occur(parent, *boundaries.first(3))
+      occur(child, *boundaries.first(3).map { |at| at + 15.seconds })
+
+      allow(Time).to receive(:now).and_return(now + Rational(500, 1_000_000_000))
+      described_class.call(lookback_hours: 1)
+
+      expect(stored).to eq([ parent.id, child.id ] => [ 3, 15.0 ])
+    end
+
+    it "does not pair errors at the same instant, on a slice's start or inside one (hardening-1-0-rc2/REQ-115)" do
+      first = error("SameInstantA")
+      second = error("SameInstantB")
+      times = boundaries.first(3) + boundaries.first(3).map { |at| at + 5.minutes }
+      occur(first, *times)
+      occur(second, *times)
+
+      expect(described_class.call(lookback_hours: 1)).to eq(detected: 0, updated: 0)
+      expect(stored).to eq({})
+    end
+
+    it "counts every child of one parent across a slice's start (hardening-1-0-rc2/REQ-115)" do
+      parent = error("BusyParent")
+      child = error("BusyChild")
+      occur(parent, boundaries.first - 30.seconds)
+      # 1 to 60 seconds after the parent, and one a second too late.
+      occur(child, *(1..61).map { |second| boundaries.first - 30.seconds + second })
+
+      described_class.call(lookback_hours: 1)
+
+      expect(stored).to eq([ parent.id, child.id ] => [ 60, 30.5 ])
+    end
+
+    it "counts an occurrence dated after now, as one read did (hardening-1-0-rc2/REQ-115)" do
+      parent = error("AheadParent")
+      child = error("AheadChild")
+      ahead = [ now + 5.minutes, now + 25.minutes, now + 45.minutes ]
+      occur(parent, *ahead)
+      occur(child, *ahead.map { |at| at + 10.seconds })
+
+      described_class.call(lookback_hours: 1)
+
+      expect(stored).to eq([ parent.id, child.id ] => [ 3, 10.0 ])
+    end
+
+    it "stores what one read of the window stores, and what the definition gives (hardening-1-0-rc2/REQ-115)" do
+      random = Random.new(115)
+      5.times { |index| occur(error("MixedError#{index}"), *Array.new(80) { now - random.rand(3_600.0).round(6) }) }
+      known = patterns.create!(parent_error_id: occurrences.minimum(:error_log_id), child_error_id: occurrences.maximum(:error_log_id),
+                               frequency: 7, avg_delay_seconds: 12.0, last_detected_at: 2.days.ago)
+
+      runs = [ 10.minutes, 7.minutes, 2.hours ].map do |slice|
+        stub_const("#{described_class}::READ_SLICE", slice)
+        result = nil
+        patterns.transaction(requires_new: true) do
+          result = [ described_class.call(lookback_hours: 1), stored ]
+          raise ActiveRecord::Rollback
+        end
+        result
+      end
+
+      expect(runs.uniq.size).to eq(1)
+      counts, figures = runs.first
+      expected = pairs_by_definition
+      expect(expected.size).to eq(20)
+      expect(counts).to eq(detected: 19, updated: 1)
+      new_pairs = ->(rows) { rows.except([ known.parent_error_id, known.child_error_id ]) }
+      expect(new_pairs.call(figures).transform_values(&:first)).to eq(new_pairs.call(expected).transform_values(&:first))
+      new_pairs.call(figures).each { |pair, (_, delay)| expect(delay).to be_within(0.001).of(expected[pair].last) }
+    end
+
+    it "holds one slice of occurrences at a time, and no list that grows with a pair's repetitions (hardening-1-0-rc2/REQ-115)", :aggregate_failures do
+      parent = error("RepeatedParent")
+      child = error("RepeatedChild")
+      # Thirty slices. One pair of errors every minute, 7.25 seconds apart: 120 rows.
+      stub_const("#{described_class}::READ_SLICE", 2.minutes)
+      starts = Array.new(60) { |index| now - 1.hour + index.minutes }
+      occur(parent, *starts)
+      occur(child, *starts.map { |at| at + 7.25 })
+      ids = [ parent.id, child.id ]
+
+      reads = []
+      rows_held = []
+      recorder = lambda do |*, payload|
+        next unless payload[:sql].match?(/\A\s*SELECT.*occurred_at.*FROM ["`]rails_error_dashboard_error_occurrences["`]/m)
+
+        reads << [ payload[:sql], payload[:binds] ]
+        GC.start
+        rows_held << ObjectSpace.each_object(Array).count { |row| row.size == 2 && ids.include?(row[0]) && (row[1].is_a?(String) || row[1].acts_like?(:time)) }
+      end
+      # Every pair's figures are held when the command's batch is built.
+      longest_list = nil
+      allow(RailsErrorDashboard::Commands::UpsertCascadePattern::Batch).to receive(:new).and_wrap_original do |original, *args|
+        delay = ->(item) { item.is_a?(Numeric) && [ 7.25, 7_250_000 ].include?(item) }
+        longest_list = ObjectSpace.each_object(Array).select { |list| list.size > 1 && list.all?(&delay) }.map(&:size).max.to_i
+        original.call(*args)
+      end
+
+      # As a job runs it: Rails turns the query cache on around every job, and
+      # a cached read stays in memory until the job ends.
+      ActiveSupport::Notifications.subscribed(recorder, "sql.active_record") do
+        occurrences.cache { described_class.call(lookback_hours: 1) }
+      end
+
+      expect(stored).to eq([ parent.id, child.id ] => [ 60, 7.25 ], [ child.id, parent.id ] => [ 59, 52.75 ])
+      sizes = reads.map { |sql, binds| occurrences.connection.select_all(sql, "Replay", binds).length }
+      # Four rows a slice, and the two in the overlap of all but the last.
+      expect(sizes).to eq([ 6 ] * 29 + [ 4 ])
+      # Read so far and still in memory, as the driver returned them and as
+      # plucked: a few slices, as the garbage collector leaves them, never the
+      # window. A detector that kept what it read held 188 or more.
+      expect(rows_held.max).to be < 120
+      expect(longest_list).to be < 3
     end
   end
 end
