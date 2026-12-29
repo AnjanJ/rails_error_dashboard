@@ -61,6 +61,8 @@ RSpec.describe "The guide for a host that runs Prosopite or Bullet" do
       Commands::BackfillResolvedAt#call
       Commands::BackfillEnvironments#call
       Commands::ScrubInvalidEncoding#scrub_model
+      Services::BaselineCalculator#stored_baselines
+      Services::BaselineCalculator#events_by_pair
     ])
     named_methods.each { |named| expect { source_of.call(named) }.not_to raise_error, named.join }
   end
@@ -75,7 +77,7 @@ RSpec.describe "The guide for a host that runs Prosopite or Bullet" do
       allowed = Dir[root.join("{lib,app}/**/*.rb")].select { |file| file.match?(pattern) }
                                                   .map { |file| Pathname(file).relative_path_from(root).to_s }
 
-      expect(allow_paths.size).to eq(18)
+      expect(allow_paths.size).to eq(19)
       expect(allowed).to match_array(named_methods.map(&source_of).uniq)
     end
 
@@ -260,6 +262,24 @@ RSpec.describe "The guide for a host that runs Prosopite or Bullet" do
         seed.call
         Prosopite.allow_stack_paths = allow_paths
         expect(reported_from { job.delete_old_occurrences(1.year.ago) }).to eq([])
+      end
+
+      # hardening-1-0-rc2/REQ-109
+      it "works the baselines out 50 error types at a time, and reports nothing once the guide's paths are allowed" do
+        calculator = RailsErrorDashboard::Services::BaselineCalculator
+        at = 9.days.ago
+        # Two whole slices: a last one that is not full is yielded from another
+        # frame, which Prosopite takes for another place.
+        100.times do |index|
+          group = create(:error_log, application: application, error_type: "SlicedError#{index}", platform: "Web", occurred_at: at)
+          create(:error_occurrence, error_log: group, occurred_at: at)
+        end
+
+        expect(reported_from { expect(calculator.calculate_all_baselines).to eq(calculated: 300) })
+          .to eq(%w[rails_error_dashboard/services/baseline_calculator])
+
+        Prosopite.allow_stack_paths = allow_paths
+        expect(reported_from { calculator.calculate_all_baselines }).to eq([])
       end
     end
   end
