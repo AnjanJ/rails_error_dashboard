@@ -487,7 +487,9 @@ RSpec.describe RailsErrorDashboard::Services::CascadeDetector do
 
         reads << [ payload[:sql], payload[:binds] ]
         GC.start
-        rows_held << ObjectSpace.each_object(Array).count { |row| row.size == 2 && ids.include?(row[0]) && (row[1].is_a?(String) || row[1].acts_like?(:time)) }
+        # Integer first: the process holds other specs' arrays too, and comparing an
+        # id with one of their objects can raise.
+        rows_held << ObjectSpace.each_object(Array).count { |row| row.size == 2 && row[0].is_a?(Integer) && ids.include?(row[0]) && (row[1].is_a?(String) || row[1].acts_like?(:time)) }
       end
       # Every pair's figures are held when the command's batch is built.
       longest_list = nil
