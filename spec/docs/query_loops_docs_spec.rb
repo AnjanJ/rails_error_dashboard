@@ -48,6 +48,8 @@ RSpec.describe "The guide for a host that runs Prosopite or Bullet" do
       Commands::FlushStormCounts#reconcile_entry_count
       Commands::FlushStormCounts#wont_fix_target
       Commands::FlushStormCounts#unresolved_target
+      Commands::FlushStormCounts#known_groups
+      Commands::FlushStormCounts#in_lock_order
       Queries::DeprecationWarnings#aggregated_deprecations
       Queries::NplusOneSummary#aggregated_patterns
       Queries::CacheHealthSummary#aggregated_entries
@@ -191,6 +193,24 @@ RSpec.describe "The guide for a host that runs Prosopite or Bullet" do
       resolve_all.call
       Prosopite.allow_stack_paths = allow_paths
       expect(reported_from { flush.call(entries: entries, batch_id: "reopen-2") }).to eq([])
+    end
+
+    # hardening-1-0-rc2/REQ-116 (T104): a flush past one chunk reads each
+    # chunk's groups with the same statements, from the same lines.
+    it "gives it a storm flush of three chunks, and nothing once the guide's paths are allowed" do
+      stub_const("RailsErrorDashboard::Commands::FlushStormCounts::CHUNK_SIZE", 2)
+      flush = RailsErrorDashboard::Commands::FlushStormCounts
+      now = Time.current.iso8601
+      entries = %w[alpha beta gamma delta epsilon zeta].map do |name|
+        { "error_class" => "GuideChunk", "message" => "chunk #{name}", "first_app_frame" => "app/models/chunk.rb",
+          "controller_name" => "c", "action_name" => "a", "count" => 2, "first_seen_at" => now, "last_seen_at" => now }
+      end
+      flush.call(entries: entries, batch_id: "chunks-seed")
+
+      expect(reported_from { flush.call(entries: entries, batch_id: "chunks-1") }).to eq(%w[rails_error_dashboard/commands/flush_storm_counts])
+
+      Prosopite.allow_stack_paths = allow_paths
+      expect(reported_from { flush.call(entries: entries, batch_id: "chunks-2") }).to eq([])
     end
 
     # hardening-1-0-rc2/REQ-95, REQ-96, REQ-98, REQ-103 (T99). The batched

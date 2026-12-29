@@ -43,25 +43,109 @@ module RailsErrorDashboard
         @batch_id = batch_id
       end
 
+      # The groups a flush holds locked at once: one transaction for each chunk
+      # of this many, so a capture of a group in the flush waits for one chunk,
+      # not for the whole flush (hardening-1-0-rc2/REQ-116).
+      CHUNK_SIZE = 100
+
       def call
         application = resolve_application
-        counted = 0
+        @batch_entries = @entries
+        chunks = in_chunks(application)
+        committed = 0
+        skipped = 0
         failed = 0
         aborted = false
 
-        # Counts are applied additively (occurrence_count + N), which is not
-        # idempotent: delivering the same snapshot twice counted it twice. The
-        # realistic replay is this job's own retry -- StormFlushJob raises when
-        # a batch reconciles nothing, and ApplicationJob retries it three times
-        # with the identical payload -- and a queue that redelivers does the
-        # same.
+        # A flush of more than one chunk claims each in the ledger on its own,
+        # so the batch's own digest is never written for it. One that is
+        # already there was applied whole, by this release for a batch of one
+        # chunk or by rc.2 for any: a queue that redelivers it after an
+        # upgrade must not count it again.
+        return already_applied_result if chunks.size > 1 && recorded?(batch_digest)
+
+        chunks.each do |chunk|
+          outcome = apply_chunk(chunk, application, single: chunks.size == 1)
+          committed += outcome[:counted]
+          skipped += outcome[:skipped]
+          failed += outcome[:failed]
+        rescue StandardError
+          failed += @chunk_failed.to_i
+          aborted = true
+          raise
+        end
+
+        return already_applied_result if committed.zero? && skipped.positive? && failed.zero?
+
+        # Every entry failed and none was written. Reporting success with
+        # reconciled: 0 made a total loss indistinguishable from an empty
+        # batch, so the job acknowledged counts that never reached the
+        # database.
         #
-        # The batch digest is inserted in the SAME transaction as the
-        # increments, so either both land or neither does. A replay violates
-        # the unique index and is reported as already applied rather than
-        # counted again.
-        ledger = batch_ledger_entry
-        return already_applied_result if ledger == :already_applied
+        # Reaching here means every failure was PERMANENT -- a transient store
+        # failure re-raises and rolls its chunk back. Partial success over
+        # permanent failures stays successful: the entries that were written
+        # are written, replaying would double them, and retrying a corrupt
+        # payload only loops forever.
+        if failed.positive? && committed.zero? && skipped.zero?
+          return { success: false, retryable: false, reconciled: 0, failed: failed, overflow: @overflow,
+                   buckets_incomplete: @buckets_incomplete,
+                   error: "all #{failed} entries failed to reconcile" }
+        end
+
+        # A chunk skipped here was committed by an earlier attempt of this
+        # batch that failed later on, before it reached the episode: its
+        # counts belong to the episode as much as this attempt's do.
+        upsert_storm_event(committed + skipped)
+        result = { success: true, reconciled: committed, failed: failed, overflow: @overflow }
+        result[:buckets_incomplete] = true if @buckets_incomplete
+        result
+      rescue => e
+        RailsErrorDashboard::Services::CaptureFailureLog.report("Commands::FlushStormCounts#call", e) do
+          "FlushStormCounts failed: #{e.class} - #{e.message}"
+        end
+        # retryable: true says "the rest of the batch is intact, replay it" --
+        # the failed chunk was rolled back and the committed ones are in the
+        # ledger, so the job can retry without doubling. A permanent failure
+        # carries no such promise.
+        retryable = Commands::LogError::RETRYABLE_STORE_ERRORS.any? { |klass| e.is_a?(klass) }
+        result = { success: false, retryable: retryable, error: "#{e.class}: #{e.message}" }
+        # reconciled: what the chunks before the failure committed. The failed
+        # chunk rolled back, so whatever it counted in memory never reached the
+        # database.
+        result.merge!(reconciled: committed.to_i, failed: failed, overflow: @overflow) if aborted
+        result
+      end
+
+      private
+
+      # One chunk in one transaction, claimed in the ledger with its counts.
+      #
+      # Counts are applied additively (occurrence_count + N), which is not
+      # idempotent: delivering the same snapshot twice counted it twice. The
+      # realistic replay is this job's own retry -- StormFlushJob raises when
+      # a batch reconciles nothing, and ApplicationJob retries it three times
+      # with the identical payload -- and a queue that redelivers does the
+      # same.
+      #
+      # The chunk's digest is inserted in the SAME transaction as its
+      # increments, so either both land or neither does. A replay violates the
+      # unique index and is reported as already applied rather than counted
+      # again. A retry after a later chunk failed skips the chunks committed
+      # before it, and applies the rest.
+      def apply_chunk(chunk, application, single:)
+        @entries = chunk
+        @known_groups = nil
+        @written_hashes = nil
+        @chunk_failed = 0
+        counted = 0
+        failed = 0
+
+        ledger = batch_ledger_entry(single: single)
+        if ledger == :already_applied
+          return { counted: 0, skipped: StormFlushBatch.where(digest: @chunk_digest).pick(:occurrences_applied).to_i,
+                   failed: 0 }
+        end
 
         ErrorLog.transaction do
           claim_batch!(ledger)
@@ -70,8 +154,7 @@ module RailsErrorDashboard
             ordered = in_lock_order(application)
           rescue *Commands::LogError::RETRYABLE_STORE_ERRORS
             # The groups could not be read, so no entry was applied.
-            failed = @entries.size
-            aborted = true
+            @chunk_failed = @entries.size
             raise
           end
 
@@ -79,15 +162,14 @@ module RailsErrorDashboard
             entry = entry.with_indifferent_access if entry.respond_to?(:with_indifferent_access)
             counted += reconcile_entry(entry, application)
           rescue EventCountWriteFailed, *Commands::LogError::RETRYABLE_STORE_ERRORS => e
-            # A transient store failure is NOT a bad entry. Claiming the batch
+            # A transient store failure is NOT a bad entry. Claiming the chunk
             # here would commit the ledger row and strand every entry not yet
             # applied: the retry is then suppressed as a replay and those events
-            # are lost for good. Re-raise so the whole transaction rolls back --
-            # nothing was committed, so nothing can double -- and let the job
-            # retry the batch intact. The generic rescue below still keeps a
-            # permanently malformed entry from poisoning its batch.
-            failed += 1
-            aborted = true
+            # are lost for good. Re-raise so the chunk's transaction rolls back
+            # -- nothing of it was committed, so nothing can double -- and let
+            # the job retry the batch. The generic rescue below still keeps a
+            # permanently malformed entry from poisoning its chunk.
+            @chunk_failed = failed + 1
             RailsErrorDashboard::Services::CaptureFailureLog.report("Commands::FlushStormCounts#call (transient store failure)", e) do
               "Storm batch aborted by a transient store failure: #{e.class} - #{e.message}"
             end
@@ -104,7 +186,7 @@ module RailsErrorDashboard
           end
 
           # Nothing was written, so there is nothing to protect from a replay:
-          # roll the claim back and let the job retry the whole batch.
+          # roll the claim back and let the job retry the whole chunk.
           raise ActiveRecord::Rollback if failed.positive? && counted.zero?
 
           # INSIDE the transaction, deliberately.
@@ -116,60 +198,51 @@ module RailsErrorDashboard
           # -- the replay was then suppressed and the gap was never recorded,
           # so the dashboard reported completeness it could not vouch for.
           #
-          # If this write fails, the whole batch rolls back and stays
-          # replayable. Counts whose unreliability we cannot record are worth
-          # retrying, not committing silently.
+          # If this write fails, the chunk rolls back and stays replayable.
+          # Counts whose unreliability we cannot record are worth retrying, not
+          # committing silently.
           record_timing_gap!(counted) if @buckets_incomplete && counted.positive?
 
           finalize_batch!(ledger, counted)
         end
 
-        # Every entry failed and none was written. Reporting success with
-        # reconciled: 0 made a total loss indistinguishable from an empty
-        # batch, so the job acknowledged counts that never reached the
-        # database.
-        #
-        # Reaching here means every failure was PERMANENT -- a transient store
-        # failure re-raises above and rolls the whole batch back. Partial
-        # success over permanent failures stays successful: the entries that
-        # were written are written, replaying would double them, and retrying a
-        # corrupt payload only loops forever.
-        if failed.positive? && counted.zero?
-          return { success: false, retryable: false, reconciled: 0, failed: failed, overflow: @overflow,
-                   buckets_incomplete: @buckets_incomplete,
-                   error: "all #{failed} entries failed to reconcile" }
-        end
-
-        upsert_storm_event(counted)
-        result = { success: true, reconciled: counted, failed: failed, overflow: @overflow }
-        result[:buckets_incomplete] = true if @buckets_incomplete
-        result
-      rescue => e
-        RailsErrorDashboard::Services::CaptureFailureLog.report("Commands::FlushStormCounts#call", e) do
-          "FlushStormCounts failed: #{e.class} - #{e.message}"
-        end
-        # retryable: true says "the batch is intact, replay it" -- nothing was
-        # committed, so the job can retry without doubling. A permanent failure
-        # carries no such promise.
-        retryable = Commands::LogError::RETRYABLE_STORE_ERRORS.any? { |klass| e.is_a?(klass) }
-        result = { success: false, retryable: retryable, error: "#{e.class}: #{e.message}" }
-        # reconciled: 0 because the transaction rolled back -- whatever this
-        # batch had counted in memory never reached the database.
-        result.merge!(reconciled: 0, failed: failed, overflow: @overflow) if aborted
-        result
+        { counted: counted, skipped: 0, failed: failed }
       end
 
-      private
+      # The batch's entries in chunks of CHUNK_SIZE groups, cut from the payload
+      # alone: sorted by the entry's own hash and environment, never by what
+      # the database holds, so every attempt of a batch cuts the same chunks and
+      # finds the ones an earlier attempt committed. Entries with one hash and
+      # environment are one group, and stay in one chunk. An entry that can't
+      # be read goes in the first, where reconciling it reports it.
+      def in_chunks(application)
+        return [ @entries ] if @entries.size <= CHUNK_SIZE
+
+        keyed = @entries.each_with_index.map do |entry, index|
+          hashes, env = hashes_and_environment(entry, application)
+          [ entry, [ hashes.first.to_s, env.to_s ], index ]
+        end
+        keyed.sort_by { |_entry, key, index| [ key, index ] }
+             .chunk_while { |(_, key_a, _), (_, key_b, _)| key_a == key_b }
+             .each_slice(CHUNK_SIZE)
+             .map { |groups| groups.flatten(1).map(&:first) }
+      end
+
 
       # nil when the ledger is unavailable (table not migrated yet -- the
       # command then behaves exactly as it did before), :already_applied when
       # this exact batch is already recorded, otherwise the digest to claim.
-      def batch_ledger_entry
+      #
+      # A batch of one chunk is claimed under the batch's own digest, as it
+      # always was; each chunk of a larger one under a digest of its own.
+      def batch_ledger_entry(single:)
+        @chunk_digest = nil
         return nil unless ledger_available?
 
-        digest = StormFlushBatch.digest_for(
-          entries: @entries, overflow: @overflow, episode: @episode, batch_id: @batch_id
+        digest = single ? batch_digest : StormFlushBatch.digest_for(
+          entries: @entries, overflow: @overflow, episode: @episode, batch_id: @batch_id, chunk: true
         )
+        @chunk_digest = digest
         return :already_applied if StormFlushBatch.exists?(digest: digest)
 
         digest
@@ -180,6 +253,21 @@ module RailsErrorDashboard
           "Storm batch ledger unavailable: #{e.class} - #{e.message}"
         )
         nil
+      end
+
+      # The digest the whole batch is claimed under when it is one chunk.
+      def batch_digest
+        StormFlushBatch.digest_for(
+          entries: @batch_entries, overflow: @overflow, episode: @episode, batch_id: @batch_id
+        )
+      end
+
+      # Whether the ledger holds this digest. A ledger that can't be asked
+      # holds nothing, as in #batch_ledger_entry.
+      def recorded?(digest)
+        ledger_available? && StormFlushBatch.exists?(digest: digest)
+      rescue StandardError
+        false
       end
 
       def claim_batch!(digest)
@@ -799,7 +887,7 @@ module RailsErrorDashboard
         # always events_counted_only + events_overflow. Derive it rather than
         # accumulate so it can't drift from its two components.
         event.events_total = event.events_counted_only.to_i + event.events_overflow.to_i
-        event.fingerprints_affected = [ event.fingerprints_affected.to_i, @entries.size ].max
+        event.fingerprints_affected = [ event.fingerprints_affected.to_i, @batch_entries.size ].max
         event.peak_rate_per_minute = [ event.peak_rate_per_minute.to_i, @episode["peak_rate_per_minute"].to_i ].max
         event.reached_open ||= @episode["reached_open"] == true
         # Sticky, like reached_open: once an episode has lost bucket timing it
@@ -820,7 +908,7 @@ module RailsErrorDashboard
 
       def top_fingerprints_json(event)
         existing = event.top_fingerprints_list
-        fresh = @entries.map { |e|
+        fresh = @batch_entries.map { |e|
           e = e.with_indifferent_access if e.respond_to?(:with_indifferent_access)
           { "class" => e["error_class"], "message" => redact_message(e["message"]).to_s[0, 120], "count" => e["count"].to_i }
         }

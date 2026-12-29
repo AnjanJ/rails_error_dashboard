@@ -24,7 +24,19 @@ module RailsErrorDashboard
     # @param overflow [Integer]
     # @param episode [Hash, nil]
     # @return [String] 64-character hex digest
-    def self.digest_for(entries:, overflow: 0, episode: nil, batch_id: nil)
+    #
+    # chunk: true digests one chunk of a larger batch, which a flush claims on
+    # its own (hardening-1-0-rc2/REQ-116): the batch id with the chunk's
+    # contents, or the chunk's contents marked as a chunk, so it never takes
+    # the digest a whole batch of the same entries would have.
+    def self.digest_for(entries:, overflow: 0, episode: nil, batch_id: nil, chunk: false)
+      if chunk
+        contents = digest_for(entries: entries, overflow: overflow, episode: episode)
+        return Digest::SHA256.hexdigest("batch:#{batch_id}:chunk:#{contents}") if batch_id.present?
+
+        return Digest::SHA256.hexdigest("chunk:#{contents}")
+      end
+
       # A batch id minted when the buffer was swapped identifies this batch
       # exactly: a retry carries the same one, and two separate batches never
       # share one. The content digest below is the fallback for a caller that
