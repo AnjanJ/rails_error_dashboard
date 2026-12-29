@@ -471,8 +471,12 @@ RSpec.describe RailsErrorDashboard::Services::CascadeDetector do
     end
 
     it "holds one slice of occurrences at a time, and no list that grows with a pair's repetitions (hardening-1-0-rc2/REQ-115)", :aggregate_failures do
-      parent = error("RepeatedParent")
-      child = error("RepeatedChild")
+      # Ids no other example's rows have: the count below scans every array in
+      # the process, and arrays left by earlier examples, whose errors get the
+      # same low ids on SQLite, were counted as this example's rows (155
+      # against 120 in the full suite on Rails 7.2, seed 42944).
+      parent = create(:error_log, id: 9_000_000_001, error_type: "RepeatedParent")
+      child = create(:error_log, id: 9_000_000_002, error_type: "RepeatedChild")
       # Thirty slices. One pair of errors every minute, 7.25 seconds apart: 120 rows.
       stub_const("#{described_class}::READ_SLICE", 2.minutes)
       starts = Array.new(60) { |index| now - 1.hour + index.minutes }
