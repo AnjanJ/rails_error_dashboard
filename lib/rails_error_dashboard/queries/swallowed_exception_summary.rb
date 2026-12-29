@@ -69,9 +69,6 @@ module RailsErrorDashboard
 
           next unless ratio >= @threshold
 
-          last_seen = row.last_seen
-          last_seen = Time.zone.parse(last_seen) if last_seen.is_a?(String)
-
           {
             exception_class: row.exception_class,
             raise_location: row.raise_location,
@@ -79,7 +76,7 @@ module RailsErrorDashboard
             raise_count: raise_count,
             rescue_count: rescue_count,
             rescue_ratio: ratio,
-            last_seen: last_seen
+            last_seen: Services::StoredTime.read(row.last_seen)
           }
         end.sort_by { |e| -e[:rescue_count] }
       rescue => e

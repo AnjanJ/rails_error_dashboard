@@ -116,16 +116,12 @@ module RailsErrorDashboard
 
         rows.each_with_object({}) do |row, result|
           version = row.app_version
-          first_seen = row.first_seen_at
-          last_seen = row.last_seen_at
-          first_seen = Time.zone.parse(first_seen) if first_seen.is_a?(String)
-          last_seen = Time.zone.parse(last_seen) if last_seen.is_a?(String)
 
           result[version] = {
             total_errors: row.total_count.to_i,
             unique_error_types: row.unique_types.to_i,
-            first_seen: first_seen,
-            last_seen: last_seen,
+            first_seen: Services::StoredTime.read(row.first_seen_at),
+            last_seen: Services::StoredTime.read(row.last_seen_at),
             git_shas: sha_map[version] || []
           }
         end
@@ -175,16 +171,11 @@ module RailsErrorDashboard
         sha_map.each_value(&:uniq!)
 
         rows.each_with_object({}) do |row, result|
-          first_seen = row.first_seen_at
-          last_seen = row.last_seen_at
-          first_seen = Time.zone.parse(first_seen) if first_seen.is_a?(String)
-          last_seen = Time.zone.parse(last_seen) if last_seen.is_a?(String)
-
           result[row.app_version] = {
             total_errors: row.total_count.to_i,
             unique_error_types: row.unique_types.to_i,
-            first_seen: first_seen,
-            last_seen: last_seen,
+            first_seen: Services::StoredTime.read(row.first_seen_at),
+            last_seen: Services::StoredTime.read(row.last_seen_at),
             git_shas: sha_map[row.app_version] || []
           }
         end

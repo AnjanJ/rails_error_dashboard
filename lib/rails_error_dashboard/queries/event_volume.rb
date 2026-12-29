@@ -205,7 +205,7 @@ module RailsErrorDashboard
           # per render, so a per-window query count multiplies quickly.
           rows = ErrorLog.connection.select_all(untracked_sql(window(@scope, ErrorLog.table_name)))
           rows.map do |row|
-            [ row["id"], row["occurrence_count"].to_i - row["tracked"].to_i, to_time(row["occurred_at"]) ]
+            [ row["id"], row["occurrence_count"].to_i - row["tracked"].to_i, Services::StoredTime.read(row["occurred_at"]) ]
           end
         end
       end
@@ -246,14 +246,6 @@ module RailsErrorDashboard
           .to_sql
 
         "SELECT * FROM (#{counted}) candidates WHERE candidates.occurrence_count > candidates.tracked"
-      end
-
-      def to_time(value)
-        return value if value.respond_to?(:to_date) && !value.is_a?(String)
-
-        Time.zone ? Time.zone.parse(value.to_s) : Time.parse(value.to_s)
-      rescue StandardError
-        nil
       end
 
       # Grouped by the HOUR, never by the raw timestamp.
@@ -343,7 +335,7 @@ module RailsErrorDashboard
         return value.to_i % 24 if value.is_a?(Numeric)
         return value.to_i % 24 if value.is_a?(String) && value.match?(/\A\d+(\.\d+)?\z/)
 
-        time = to_time(value)
+        time = Services::StoredTime.read(value)
         time ? time.in_time_zone(zone).hour : 0
       end
 
