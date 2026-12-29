@@ -23,7 +23,8 @@ RSpec.describe "The guide for a host that runs Prosopite or Bullet" do
       [ owner, separator, name ]
     end
   end
-  allow_paths = section[/Prosopite\.allow_stack_paths = \[(.*?)\]/m, 1].to_s.scan(/"([^"]+)"/).flatten
+  # Up to the bracket that closes the list, on a line of its own: a path may hold a bracket.
+  allow_paths = section[/Prosopite\.allow_stack_paths = \[\n(.*?)^\]/m, 1].to_s.scan(/"([^"]+)"/).flatten
 
   # Where a named method is defined, relative to the gem's root.
   source_of = lambda do |(owner, separator, name)|
@@ -47,6 +48,19 @@ RSpec.describe "The guide for a host that runs Prosopite or Bullet" do
       Commands::FlushStormCounts#reconcile_entry_count
       Commands::FlushStormCounts#wont_fix_target
       Commands::FlushStormCounts#unresolved_target
+      Queries::DeprecationWarnings#aggregated_deprecations
+      Queries::NplusOneSummary#aggregated_patterns
+      Queries::CacheHealthSummary#aggregated_entries
+      Queries::ActionCableSummary#aggregated_channels
+      Queries::ActiveStorageSummary#aggregated_services
+      Queries::LlmHealthSummary#aggregated_models
+      Queries::JobHealthSummary#aggregated_entries
+      Queries::DatabaseHealthSummary#aggregated_entries
+      RetentionCleanupJob.delete_with_dependents
+      RetentionCleanupJob.delete_old_occurrences
+      Commands::BackfillResolvedAt#call
+      Commands::BackfillEnvironments#call
+      Commands::ScrubInvalidEncoding#scrub_model
     ])
     named_methods.each { |named| expect { source_of.call(named) }.not_to raise_error, named.join }
   end
@@ -61,8 +75,23 @@ RSpec.describe "The guide for a host that runs Prosopite or Bullet" do
       allowed = Dir[root.join("{lib,app}/**/*.rb")].select { |file| file.match?(pattern) }
                                                   .map { |file| Pathname(file).relative_path_from(root).to_s }
 
-      expect(allow_paths.size).to eq(5)
+      expect(allow_paths.size).to eq(18)
       expect(allowed).to match_array(named_methods.map(&source_of).uniq)
+    end
+
+    # The rake tasks have no method to name: their file is matched where the
+    # gem is checked out and where Bundler installs it, and nothing else of
+    # the gem's is.
+    it "allows the rake file wherever the gem is installed, and no other file of the gem" do
+      rake = allow_paths.grep(/tasks/)
+      pattern = Regexp.union(rake.map { |path| Regexp.new(path) })
+      rake_file = root.join("lib/tasks/error_dashboard.rake").to_s
+      others = Dir[root.join("{lib,app}/**/*.{rb,rake}")] - [ rake_file ]
+
+      expect(rake.size).to eq(1)
+      expect(rake_file).to match(pattern)
+      expect("/usr/local/bundle/gems/rails_error_dashboard-1.0.0/lib/tasks/error_dashboard.rake").to match(pattern)
+      expect(others.grep(pattern)).to eq([])
     end
 
     # Why the guide says not to allow the gem as a whole: Prosopite skips a
@@ -110,8 +139,8 @@ RSpec.describe "The guide for a host that runs Prosopite or Bullet" do
     # What Prosopite reports for a block, as the gem files its statements came from.
     def reported_from
       QueryGrowth.measure { yield }.n_plus_ones.flat_map do |notification|
-        notification[:call_stack].map(&:to_s).grep(%r{/lib/rails_error_dashboard/(?:commands|services)/})
-                                 .first(1).map { |frame| frame[%r{rails_error_dashboard/(?:commands|services)/\w+}] }
+        notification[:call_stack].map(&:to_s).grep(%r{/(?:lib/rails_error_dashboard/(?:commands|services|queries)|app/jobs/rails_error_dashboard)/})
+                                 .first(1).map { |frame| frame[%r{rails_error_dashboard/(?:commands|services|queries)/\w+|jobs/rails_error_dashboard/\w+}] }
       end.uniq
     end
 
@@ -151,6 +180,78 @@ RSpec.describe "The guide for a host that runs Prosopite or Bullet" do
       resolve_all.call
       Prosopite.allow_stack_paths = allow_paths
       expect(reported_from { flush.call(entries: entries, batch_id: "reopen-2") }).to eq([])
+    end
+
+    # hardening-1-0-rc2/REQ-95, REQ-96, REQ-98, REQ-103 (T99). The batched
+    # reads only show past the batch size: Rails' first batch is a statement
+    # of its own, so Prosopite needs two more of the same, from one line.
+    describe "past the batch size", type: :request do
+      let(:application) { create(:application) }
+
+      before do
+        config.authenticate_with = -> { true }
+        %i[enable_breadcrumbs enable_system_health enable_llm_observability enable_actioncable_tracking
+           enable_activestorage_tracking].each { |flag| config.public_send("#{flag}=", true) }
+      end
+
+      # +count+ error groups in the window, each with a deprecation in its
+      # breadcrumbs and a job queue and a pool in its system health.
+      def seed_error_rows(count)
+        now = Time.current
+        crumbs = [ { "c" => "deprecation", "m" => "old call", "meta" => { "caller" => "app/models/old.rb:1" } } ].to_json
+        health = { "job_queue" => { "adapter" => "sidekiq", "enqueued" => 1 }, "connection_pool" => { "size" => 5, "busy" => 1 } }.to_json
+        rows = Array.new(count) do |index|
+          { application_id: application.id, error_type: "PagedError", message: "paged #{index}", error_hash: "paged-#{index}",
+            occurred_at: now - 1.hour, resolved: false, breadcrumbs: crumbs, system_health: health, created_at: now, updated_at: now }
+        end
+        RailsErrorDashboard::ErrorLog.insert_all(rows)
+      end
+
+      paged_pages = {
+        "/errors/deprecations" => "rails_error_dashboard/queries/deprecation_warnings",
+        "/errors/n_plus_one_summary" => "rails_error_dashboard/queries/n_plus_one_summary",
+        "/errors/cache_health_summary" => "rails_error_dashboard/queries/cache_health_summary",
+        "/errors/job_health_summary" => "rails_error_dashboard/queries/job_health_summary",
+        "/errors/database_health_summary" => "rails_error_dashboard/queries/database_health_summary",
+        "/errors/actioncable_health_summary" => "rails_error_dashboard/queries/action_cable_summary",
+        "/errors/activestorage_health_summary" => "rails_error_dashboard/queries/active_storage_summary",
+        "/errors/llm_health_summary" => "rails_error_dashboard/queries/llm_health_summary"
+      }
+
+      it "pages the eight pages' rows 500 at a time, counting every row, and reports nothing once the guide's paths are allowed" do
+        seed_error_rows(1_001)
+        expect(RailsErrorDashboard::Queries::DeprecationWarnings.call(30)[:deprecations].sum { |entry| entry[:count] }).to eq(1_001)
+
+        paged_pages.each do |path, file|
+          reported = reported_from { get "/error_dashboard#{path}" }
+          expect(response).to have_http_status(:ok), path
+          expect(reported).to eq([ file ]), path
+        end
+
+        Prosopite.allow_stack_paths = allow_paths
+        paged_pages.each_key do |path|
+          expect(reported_from { get "/error_dashboard#{path}" }).to eq([]), path
+        end
+      end
+
+      it "deletes old occurrences 1,000 at a time, and reports nothing once the guide's paths are allowed" do
+        job = RailsErrorDashboard::RetentionCleanupJob
+        group = create(:error_log, application: application)
+        old = 2.years.ago
+        seed = lambda do
+          RailsErrorDashboard::ErrorOccurrence.insert_all(Array.new(2_000) do
+            { error_log_id: group.id, occurred_at: old, created_at: old, updated_at: old }
+          end)
+        end
+
+        seed.call
+        expect(reported_from { expect(job.delete_old_occurrences(1.year.ago)).to eq(2_000) })
+          .to eq(%w[jobs/rails_error_dashboard/retention_cleanup_job])
+
+        seed.call
+        Prosopite.allow_stack_paths = allow_paths
+        expect(reported_from { job.delete_old_occurrences(1.year.ago) }).to eq([])
+      end
     end
   end
 

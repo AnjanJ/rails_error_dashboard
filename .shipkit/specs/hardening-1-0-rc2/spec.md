@@ -494,6 +494,13 @@ specs that scan every page keep them out".
   Measured 2026-12-24 with 2 and then 5 of each: Overview 77 → 138 statements (catalog 12 → 28), Platform
   Comparison 50 → 113 (11 → 26), Correlation 41 → 80, Analytics 64 → 79, User Impact 14 → 20. The other 19
   pages measured stayed flat; the live-updates stream was not measured.
+
+  Amended 2026-12-29, after the pre-release audit: the eight pages that read breadcrumbs or system health
+  row by row (Deprecations, N+1 Queries, Cache Health, Job Health, Database Health, Action Cable, Active
+  Storage, LLM Health) read the window's error rows 500 at a time, so they run one SELECT more for each 500
+  rows. That paging stays: it keeps a page's memory to one batch, and the counts cover every row. It is
+  the exception to this requirement, named in the guide (REQ-103). The suite seeded 2 and 5 rows and
+  never reached a second batch; at 1,674 rows each page ran 3 statements more.
 - **REQ-96.** When a host runs Prosopite or Bullet in raise mode, no dashboard page shall raise. One request
   to a dashboard GET route shall run no statement twice from one call site with only its values changed
   (Prosopite's N+1), shall load no association row by row, and shall preload no association it doesn't read.
@@ -502,6 +509,11 @@ specs that scan every page keep them out".
   Analytics, and one on User Impact and on the error list. Bullet reports the error list (`application`
   loaded per row when two applications are listed) and the error page (`parent_cascade_patterns` and
   `child_cascade_patterns` preloaded, never read).
+
+  Amended 2026-12-29: with 1,000 or more rows in the window, Prosopite reports the 500-row paging of the
+  eight pages in REQ-95's amendment (the second and later batches are one statement from one line). Those
+  pages shall raise in no host that allows the paths the guide lists, and the guide shall list them. RED's
+  own code shall not refer to Prosopite: it stays a development and test gem of RED's (discussion #402).
 - **REQ-97.** Every GET route the engine draws shall be in the tests for REQ-95 and REQ-96, and a route
   that is in neither shall fail them, so a new page cannot ship unchecked.
 - **REQ-98.** While a job, a flush command or a batch action works through N entries, the number of SELECT
@@ -515,6 +527,11 @@ specs that scan every page keep them out".
   extra entry: baselines +7 SELECT and +4.5 catalog per (error type, platform) pair; cascades 4 SELECT and
   2 writes per pair; the flushes 1 SELECT per key (2 for swallowed exceptions); the storm flush 4 SELECT
   and about 2 catalog per new fingerprint; batch mute with a reason 1 SELECT per row.
+
+  Amended 2026-12-29, after the pre-release audit, with two exceptions the guide names (REQ-103):
+  `in_batches` paging, one SELECT for each batch of 1,000 (retention, the backfills, the encoding scrub and
+  the rake tasks), which keeps memory to one batch; and the crash import's three locked group lookups for
+  each crash file, which are the capture's own (REQ-99), one capture per file.
 - **REQ-99.** A capture shall run no SELECT for a row it already holds. With default settings a new error
   shall take at most 4 SELECTs (5 when it carries a user id) and a recurrence at most 3.
 
@@ -542,6 +559,11 @@ specs that scan every page keep them out".
   stands.
 - **REQ-103.** The guides shall say what a host that runs Prosopite or Bullet can expect on RED's pages and
   jobs, and name every statement RED repeats on purpose.
+
+  Amended 2026-12-29: the guide said every page "runs the same statements whatever the amount of data",
+  that a host could open the dashboard in raise mode, and that what retention and the rake tasks read
+  "does not grow"; the pre-release audit showed all three false past one batch. Its allow-list shall cover
+  every repeat it names, and the suite shall show that the list silences each one, past the batch size.
 - **REQ-104.** An error's `user`, and an occurrence's, shall be the host's user for its `user_id`: a row of
   the model named in `config.user_model`, whatever that model is called, or of `::User` when the setting
   is left unset. Where the host has no such model, where the name set can't be found, or where the class

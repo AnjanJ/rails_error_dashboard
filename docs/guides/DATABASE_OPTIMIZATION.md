@@ -401,19 +401,26 @@ RED runs in your app's process, so a tool that watches your app's queries watche
 
 ### The Dashboard
 
-Every dashboard page runs the same statements whatever the amount of data. RED's suite loads each
-page at two data sizes, compares the statements, and runs Prosopite over each request: a page
-that grows, or that Prosopite reports, fails the build. Bullet, run over the same pages, reports
-nothing. With either tool in raise mode you can open the dashboard in development and in your
-system tests.
+Every dashboard page runs the same statements whatever the amount of data, except eight that read
+the window's errors 500 at a time: Deprecations, N+1 Queries, Cache Health, Job Health, Database
+Health, Action Cable, Active Storage and LLM Health. Each of those runs one SELECT more for each 500
+errors, so its memory stays at one batch and its counts cover every error. With 1,000 or more errors
+in the window Prosopite reports that paging; allow the paths below and it doesn't. RED's suite loads
+each page at two data sizes, compares the statements, and runs Prosopite over each request, and loads
+the eight past their batch size with the paths allowed: a page that grows otherwise, or that Prosopite
+reports, fails the build. Bullet, run over the same pages, reports nothing. With the paths below
+allowed, you can open the dashboard with either tool in raise mode, in development and in your system
+tests.
 
 ### Jobs, Flushes and Batch Actions
 
-What these read does not grow with the entries they work through: retention, the baseline
-calculation, cascade detection, the digest, the storm flush, the flushes of missing translations,
-Rack::Attack events and swallowed exceptions, batch resolve, mute, unmute and delete, and the rake
-tasks. Where each entry needs a statement of its own, they write once for each: a count added by
-the database, a row with its own values. Neither tool reports writes.
+What these read does not grow with the entries they work through: the baseline calculation, cascade
+detection, the digest, the storm flush, the flushes of missing translations, Rack::Attack events and
+swallowed exceptions, and batch resolve, mute, unmute and delete. Retention, the backfills, the
+encoding scrub and the rake tasks that walk rows read 1,000 rows at a time: one SELECT more for each
+1,000, which Prosopite reports past two batches and the paths below allow. Where each entry needs a
+statement of its own, they write once for each: a count added by the database, a row with its own
+values. Neither tool reports writes.
 
 ### What RED Repeats on Purpose
 
@@ -435,6 +442,13 @@ These are the statements, and why each stays:
 | The stored contexts past the newest few, with a context feature on | `Commands::RecordOccurrenceContext#trim` | To delete them |
 | A resolved group that a storm flush reopens, read twice | `Commands::FlushStormCounts#reconcile_entry_count` | The lock is taken on the row as it is reopened, and the row is read again once its count is added |
 | An entry's own lookups of its group in a storm flush | `Commands::FlushStormCounts#wont_fix_target`, `#unresolved_target` | Only for an entry whose group an earlier entry of the batch wrote to, or whose group changed during the flush |
+| The window's errors with breadcrumbs, 500 at a time | `Queries::DeprecationWarnings#aggregated_deprecations`, `Queries::NplusOneSummary#aggregated_patterns`, `Queries::CacheHealthSummary#aggregated_entries`, `Queries::ActionCableSummary#aggregated_channels`, `Queries::ActiveStorageSummary#aggregated_services`, `Queries::LlmHealthSummary#aggregated_models` | A page's memory stays at one batch, and its counts cover every error |
+| The window's errors with system health, 500 at a time | `Queries::JobHealthSummary#aggregated_entries`, `Queries::DatabaseHealthSummary#aggregated_entries` | The same |
+| The rows retention deletes, 1,000 at a time | `RetentionCleanupJob.delete_with_dependents`, `.delete_old_occurrences`, and its other cleanups | The job's memory stays at one batch |
+| The rows the backfills and the encoding scrub update, 1,000 at a time | `Commands::BackfillResolvedAt#call`, `Commands::BackfillEnvironments#call`, `Commands::ScrubInvalidEncoding#scrub_model` | The same |
+
+The rake tasks that walk rows (`rails_error_dashboard:backfill_application` and `rails_error_dashboard:digest_session_ids`)
+read 1,000 rows at a time too, from `lib/tasks/error_dashboard.rake`.
 
 If Prosopite reports one of these in your app, allow the files they are in:
 
@@ -445,7 +459,20 @@ Prosopite.allow_stack_paths = [
   "rails_error_dashboard/commands/find_or_increment_error",
   "rails_error_dashboard/commands/record_occurrence_context",
   "rails_error_dashboard/commands/flush_storm_counts",
-  "rails_error_dashboard/services/priority_score_calculator"
+  "rails_error_dashboard/services/priority_score_calculator",
+  "rails_error_dashboard/queries/deprecation_warnings",
+  "rails_error_dashboard/queries/n_plus_one_summary",
+  "rails_error_dashboard/queries/cache_health_summary",
+  "rails_error_dashboard/queries/job_health_summary",
+  "rails_error_dashboard/queries/database_health_summary",
+  "rails_error_dashboard/queries/action_cable_summary",
+  "rails_error_dashboard/queries/active_storage_summary",
+  "rails_error_dashboard/queries/llm_health_summary",
+  "jobs/rails_error_dashboard/retention_cleanup_job",
+  "rails_error_dashboard/commands/backfill_resolved_at",
+  "rails_error_dashboard/commands/backfill_environments",
+  "rails_error_dashboard/commands/scrub_invalid_encoding",
+  "rails_error_dashboard[^/]*/lib/tasks/error_dashboard"
 ]
 ```
 
@@ -454,7 +481,8 @@ call stack matches, and RED's middleware is a frame of every request your app se
 entry would silence Prosopite for your whole app.
 
 Bullet needs no setting. It reports an association loaded a row at a time and eager loading that
-goes unused, and it reports neither on RED's pages, jobs, batch actions or captures.
+goes unused, and it reports neither on RED's pages, jobs, batch actions or captures. It doesn't
+report reading rows in batches.
 
 ### Older `load_defaults`
 
