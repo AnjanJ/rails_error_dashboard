@@ -10,7 +10,8 @@ module RailsErrorDashboard
     #      (the gate's key deliberately omits application_id — resolved here)
     #   2. Unresolved match  → the ONE row FindOrIncrementError would pick
     #      (last seen within 24 h, exact environment first): occurrence_count += N
-    #   3. Resolved match    → reopen (mirrors FindOrIncrementError semantics)
+    #   3. Resolved match    → reopen (mirrors FindOrIncrementError semantics),
+    #      or count on the open group that already holds its identity
     #   4. No match          → create a minimal ErrorLog from the exemplar
     #
     # A chunk locks the groups it knows before it writes any, by id, and only
@@ -352,9 +353,9 @@ module RailsErrorDashboard
 
       # The groups the chunk will write to, read before its transaction opens:
       # the ones its entries' counts go to and, for a chunk that starts over,
-      # the ones its INSERTs would be refused for, which the lookups can't see
-      # (another flush's, or an open group past the group window that still has
-      # the identity).
+      # the ones its INSERTs and its reopenings would be refused for, which the
+      # lookups can't see (another flush's, or an open group past the group
+      # window that still has the identity).
       def groups_to_hold(application, again:)
         known = []
         refusing = []
@@ -364,6 +365,8 @@ module RailsErrorDashboard
 
           if (group = known_group(hashes, application, env))
             known << group
+            twin = open_twin(group.id, env) if again && group.status == "resolved"
+            refusing << twin if twin
           elsif again && (group = existing_target(hashes, application, env))
             refusing << group
           end
@@ -580,33 +583,8 @@ module RailsErrorDashboard
           resolved = resolved_scope.lock(ErrorLog.row_lock).find_by(id: resolved_id)
         end
         if resolved
-          # The count is incremented in SQL, never read into Ruby and written
-          # back. This branch used to compute `resolved.occurrence_count + count`
-          # and write that ABSOLUTE value, so two concurrent batches both read N
-          # and both wrote N+count -- one batch's events vanished while both
-          # reported success. The .lock above serializes the pair on
-          # PostgreSQL/MySQL; the atomic increment below conserves the count on
-          # every adapter, including SQLite where FOR UPDATE is a no-op.
-          ErrorLog.where(id: resolved.id).update_all([
-            "occurrence_count = occurrence_count + ?", count
-          ])
-
-          # The reopen is a state transition the dashboard must see, so it stays
-          # an update! -- update_all would skip the after_update_commit
-          # broadcast. Reload first so this write does not clobber the increment
-          # just made with a stale in-memory occurrence_count.
-          resolved.reload
-          attrs = {
-            resolved: false,
-            status: "new",
-            resolved_at: nil,
-            last_seen_at: last_seen
-          }
-          attrs[:reopened_at] = Time.current if ErrorLog.column_names.include?("reopened_at")
-          attrs[:environment] = env if env && resolved.environment.blank?
-          resolved.update!(attrs)
-          move_to_current_hash(resolved, hashes)
-          yield resolved.id if block_given?
+          target = reopen(resolved, count, last_seen, env, hashes)
+          yield target.id if block_given?
           return count
         end
 
@@ -705,7 +683,68 @@ module RailsErrorDashboard
         count
       end
 
-      # Adds an entry's count to the group that refused its INSERT.
+      # Reopens a resolved group the chunk holds, with an entry's count, and
+      # returns the group that took the count.
+      #
+      # An open group may hold the identity already: groups from before
+      # group_window existed keep it NULL, and share one. The unique index then
+      # refuses, the resolved group stays as it was, and the count goes to the
+      # open one, as in FindOrIncrementError#claim_conflicting_row
+      # (hardening-1-0-rc2/REQ-122). The savepoint undoes the increment with
+      # the reopen, and keeps the chunk's transaction usable on PostgreSQL.
+      def reopen(resolved, count, last_seen, env, hashes)
+        ErrorLog.transaction(requires_new: true) do
+          # The count is incremented in SQL, never read into Ruby and written
+          # back. This branch used to compute `resolved.occurrence_count + count`
+          # and write that ABSOLUTE value, so two concurrent batches both read N
+          # and both wrote N+count -- one batch's events vanished while both
+          # reported success. The caller's lock serializes the pair on
+          # PostgreSQL/MySQL; the atomic increment below conserves the count on
+          # every adapter, including SQLite where FOR UPDATE is a no-op.
+          ErrorLog.where(id: resolved.id).update_all([
+            "occurrence_count = occurrence_count + ?", count
+          ])
+
+          # The reopen is a state transition the dashboard must see, so it stays
+          # an update! -- update_all would skip the after_update_commit
+          # broadcast. Reload first so this write does not clobber the increment
+          # just made with a stale in-memory occurrence_count.
+          resolved.reload
+          attrs = {
+            resolved: false,
+            status: "new",
+            resolved_at: nil,
+            last_seen_at: last_seen
+          }
+          attrs[:reopened_at] = Time.current if ErrorLog.column_names.include?("reopened_at")
+          attrs[:environment] = env if env && resolved.environment.blank?
+          resolved.update!(attrs)
+        end
+        move_to_current_hash(resolved, hashes)
+        resolved
+      rescue ActiveRecord::RecordNotUnique
+        unless (target = open_twin(resolved.id, env))
+          # MySQL's repeatable read, as for a refused INSERT.
+          raise GroupsChanged if @may_start_over
+
+          raise
+        end
+
+        add_to_refusing_group(target, count, last_seen, hashes)
+        target
+      end
+
+      # The open group holding the identity a resolved one would take if this
+      # entry reopened it: with the entry's environment, where it has none.
+      def open_twin(id, env)
+        return unless (resolved = ErrorLog.find_by(id: id))
+
+        resolved.environment = env if env && resolved.environment.blank?
+        Queries::UnresolvedTwin.call(resolved)
+      end
+
+      # Adds an entry's count to the group that refused its INSERT, or its
+      # reopening of another.
       def add_to_refusing_group(target, count, last_seen, hashes)
         hold!(target.id)
         ErrorLog.where(id: target.id).update_all([
