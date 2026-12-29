@@ -141,7 +141,8 @@ RSpec.describe "Error list search count", :search_matches, type: :request do
 
       list(search: "needle")
 
-      expect(total).to eq("1000")
+      expect(total).to eq("1,000")
+      expect(range_text).to eq("Showing 1–25 of 1,000 errors")
       expect(page_numbers.max).to eq(40)
     end
   end
@@ -151,8 +152,8 @@ RSpec.describe "Error list search count", :search_matches, type: :request do
 
     [ {}, { search: " " } ].each do |params|
       list(**params)
-      expect(total).to eq("1030")
-      expect(range_text).to eq("Showing 1–25 of 1030 errors")
+      expect(total).to eq("1,030")
+      expect(range_text).to eq("Showing 1–25 of 1,030 errors")
       expect(page_numbers.max).to eq(42)
     end
   end
@@ -164,6 +165,21 @@ RSpec.describe "Error list search count", :search_matches, type: :request do
       RailsErrorDashboard.configuration.dashboard_locale = locale.to_s
       list(search: "needle")
       expect(total).to eq("1,000+"), "#{locale} shows #{total.inspect}"
+    end
+  ensure
+    RailsErrorDashboard.configuration.dashboard_locale = nil
+  end
+
+  # The same separator as the capped count, in the summary line and the pager.
+  it "writes an exact total as 1,000 in every language the dashboard ships (hardening-1-0-rc2/REQ-117)" do
+    create_search_matches(1_000, application: application)
+
+    RailsErrorDashboard::I18nStore.available_locales.each do |locale|
+      RailsErrorDashboard.configuration.dashboard_locale = locale.to_s
+      list(search: "needle")
+      pager = page_html.at_css("nav.pagy-bootstrap").parent.previous_element.text
+      expect(total).to eq("1,000"), "#{locale} shows #{total.inspect}"
+      expect(pager).to match(/(?<!\d)1,000(?!\d)/), "#{locale} shows #{pager.inspect}"
     end
   ensure
     RailsErrorDashboard.configuration.dashboard_locale = nil

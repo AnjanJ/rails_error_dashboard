@@ -67,7 +67,7 @@
   <%
     # No count: a search with more matches than the list counts (REQ-117).
     search_count_cap = RailsErrorDashboard::Queries::ErrorsList::SEARCH_COUNT_CAP
-    total_label = @pagy.count || red_t("red.errors.index.summary.capped_count", count: number_with_delimiter(search_count_cap))
+    total_label = @pagy.count ? number_with_delimiter(@pagy.count) : red_t("red.errors.index.summary.capped_count", count: number_with_delimiter(search_count_cap))
   %>
 
   <!-- Summary line + batch actions -->
