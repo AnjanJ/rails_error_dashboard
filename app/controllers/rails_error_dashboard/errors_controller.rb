@@ -50,6 +50,9 @@ module RailsErrorDashboard
     # "nothing" is remembered for the TTL like any other answer.
     NO_PLATFORM_DATA = "none"
 
+    # Past any real page, and small enough that its OFFSET fits every database.
+    MAX_COUNTLESS_PAGE = 1_000_000_000
+
     # The initializer every "not enabled" notice points at. A path, not prose.
     INITIALIZER_PATH = "config/initializers/rails_error_dashboard.rb"
 
@@ -92,14 +95,7 @@ module RailsErrorDashboard
       errors_query = Queries::ErrorsList.call(filter_params)
       errors_query = errors_query.includes(:application) if show_application_column?
 
-      # Paginate with Pagy. raise_range_error makes pagy 43.x raise Pagy::RangeError
-      # on out-of-range pages (e.g. ?page=999999) so application_controller.rb's
-      # rescue_from can redirect to a valid page. Without this, pagy 43.x silently
-      # returns an empty result and users see "All clear!" instead of their data.
-      @pagy, @errors = pagy(:offset, errors_query, limit: per_page_param, raise_range_error: true)
-      # Loaded here, so the view's `any?` reads the page it is about to list
-      # instead of asking the database a question of its own first.
-      @errors.load
+      @pagy, @errors = paginate_errors(errors_query)
 
       # Get dashboard stats using Query (pass application filter)
       @stats = Queries::DashboardStats.call(application_id: @current_application_id)
@@ -893,6 +889,41 @@ module RailsErrorDashboard
 
     def filter_params
       scalar_params(FILTERABLE_PARAMS)
+    end
+
+    # The list's page of rows, loaded: the view's `any?` then reads the page it
+    # is about to list instead of asking the database a question of its own.
+    #
+    # raise_range_error makes pagy 43.x raise Pagy::RangeError on out-of-range
+    # pages (e.g. ?page=999999) so application_controller.rb's rescue_from can
+    # redirect to a valid page. Without this, pagy 43.x silently returns an
+    # empty result and users see "All clear!" instead of their data.
+    #
+    # A search is counted up to a cap (hardening-1-0-rc2/REQ-117). Above it the
+    # last page is unknown, so Pagy's countless paginator reads one row past the
+    # page to learn whether there is a next one, and @pagy.count stays nil.
+    def paginate_errors(errors_query)
+      options = { limit: per_page_param, raise_range_error: true }
+
+      if filter_params[:search].present?
+        count = Queries::ErrorsList.search_count(errors_query)
+        if count > Queries::ErrorsList::SEARCH_COUNT_CAP
+          return pagy(:countless, errors_query, page: countless_page_param, **options)
+        end
+
+        options[:count] = count
+      end
+
+      pagy_object, errors = pagy(:offset, errors_query, **options)
+      [ pagy_object, errors.load ]
+    end
+
+    # The page as an Integer. Left to read the param itself, the countless
+    # paginator also takes the last page from it ("2+9999" in the URL) and
+    # numbers pages that may not exist; and before pagy 43.9 it passes a page
+    # of any size on to the database, which refuses the OFFSET.
+    def countless_page_param
+      params[:page].to_s.to_i.clamp(1, MAX_COUNTLESS_PAGE)
     end
 
     # True when NotificationThrottler claimed a notification for this error

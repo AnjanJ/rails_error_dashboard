@@ -147,6 +147,11 @@ RailsErrorDashboard::Queries::ErrorsList.call(search: "payment failed")
 searching all errors): 992 ms without the index, 0.012 ms with it. A common
 term looks fast either way because the query stops at the first page of hits.
 
+**The total is capped.** Counting every match of a common term would test each
+row, so on every database the list counts at most 1,001 matches of a search.
+Above 1,000 it shows "1,000+" and pages with next and previous, without
+numbering the pages ahead; every match is still reachable.
+
 **Upgrading:** installs created from the squashed migration before 0.11.8 had
 no usable search index (0.11.7 added one on `message` alone, which the search
 never matches). [Upgrade](/rails_error_dashboard/docs/upgrading/#the-upgrade) to 0.11.8 or later to

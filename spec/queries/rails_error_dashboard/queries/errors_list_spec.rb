@@ -177,6 +177,31 @@ RSpec.describe RailsErrorDashboard::Queries::ErrorsList do
       end
     end
 
+    describe ".search_count", :search_matches do
+      let(:application) { create(:application) }
+
+      # A COUNT over every match recomputes to_tsvector (or LIKE) for the whole
+      # table. The order goes too: sorting first would read every match.
+      it "counts in one statement that stops at 1,001 rows (hardening-1-0-rc2/REQ-117)" do
+        create_search_matches(3, application: application)
+        query = described_class.call(search: "needle", sort_by: "occurrence_count")
+
+        result = nil
+        counts = group_counts { result = described_class.search_count(query) }
+
+        expect(result).to eq(3)
+        expect(counts.map { |count| count[:limit] }).to eq([ 1_001 ])
+        expect(counts.first[:sql]).not_to match(/ORDER BY/i)
+      end
+
+      it "answers one more than the cap for any number of matches above it (hardening-1-0-rc2/REQ-117)" do
+        stub_const("#{described_class}::SEARCH_COUNT_CAP", 5)
+        create_search_matches(9, application: application)
+
+        expect(described_class.search_count(described_class.call(search: "needle"))).to eq(6)
+      end
+    end
+
     describe "filtering by search" do
       let!(:searchable_error) { create(:error_log, message: "User not found in database", occurred_at: 30.minutes.ago) }
 

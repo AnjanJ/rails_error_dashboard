@@ -133,6 +133,7 @@ fr:
             one: "%{value} erreur"
             other: "%{value} erreurs"
             many: "%{value} erreurs"
+          capped_count: "%{count}+"
           unresolved_html: "%{value} non résolues"
           all_time: Depuis le début
         spike:

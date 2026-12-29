@@ -131,6 +131,7 @@ de:
           errors_html:
             one: "%{value} Fehler"
             other: "%{value} Fehler"
+          capped_count: "%{count}+"
           unresolved_html: "%{value} offen"
           all_time: Gesamter Zeitraum
         spike:

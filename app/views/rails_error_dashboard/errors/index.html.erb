@@ -64,11 +64,17 @@
     </div>
   </div>
 
+  <%
+    # No count: a search with more matches than the list counts (REQ-117).
+    search_count_cap = RailsErrorDashboard::Queries::ErrorsList::SEARCH_COUNT_CAP
+    total_label = @pagy.count || red_t("red.errors.index.summary.capped_count", count: number_with_delimiter(search_count_cap))
+  %>
+
   <!-- Summary line + batch actions -->
   <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--space-4);">
     <span style="font-size: 13px; color: var(--text-secondary);">
-      <%= red_tp("red.errors.index.summary.errors_html", count: @pagy.count,
-            value: tag.strong(@pagy.count, style: "color: var(--text-primary);")) %>
+      <%= red_tp("red.errors.index.summary.errors_html", count: @pagy.count || search_count_cap,
+            value: tag.strong(total_label, style: "color: var(--text-primary);")) %>
       <span style="margin: 0 6px; color: var(--border-secondary);">&middot;</span>
       <%= red_t("red.errors.index.summary.unresolved_html",
             value: tag.strong(@stats[:unresolved], style: "color: var(--status-critical);")) %>
@@ -313,7 +319,7 @@
         <!-- Pagination -->
         <% if @pagy.pages > 1 %>
           <div style="padding: var(--space-4); border-top: 1px solid var(--border-primary); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-3);">
-            <span style="font-size: 12px; color: var(--text-tertiary);"><%= red_t("red.errors.index.pagination", from: @pagy.from, to: @pagy.to, count: @pagy.count) %></span>
+            <span style="font-size: 12px; color: var(--text-tertiary);"><%= red_t("red.errors.index.pagination", from: @pagy.from, to: @pagy.to, count: total_label) %></span>
             <div><%== @pagy.series_nav(:bootstrap) %></div>
           </div>
         <% end %>

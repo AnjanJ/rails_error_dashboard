@@ -132,6 +132,7 @@ ru:
             other: "%{value} ошибки"
             few: "%{value} ошибки"
             many: "%{value} ошибок"
+          capped_count: "%{count}+"
           unresolved_html: "%{value} не решено"
           all_time: За всё время
         spike:

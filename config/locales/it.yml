@@ -132,6 +132,7 @@ it:
             one: "%{value} errore"
             other: "%{value} errori"
             many: "%{value} errori"
+          capped_count: "%{count}+"
           unresolved_html: "%{value} non risolti"
           all_time: Da sempre
         spike:

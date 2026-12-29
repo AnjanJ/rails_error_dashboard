@@ -132,6 +132,7 @@ pl:
             other: "%{value} błędu"
             few: "%{value} błędy"
             many: "%{value} błędów"
+          capped_count: "%{count}+"
           unresolved_html: "%{value} nierozwiązanych"
           all_time: Od początku
         spike:

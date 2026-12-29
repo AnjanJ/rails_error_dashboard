@@ -8,8 +8,22 @@ module RailsErrorDashboard
       # Escape character for LIKE patterns; see filter_by_search.
       LIKE_ESCAPE = "!"
 
+      # The most matches of a search the list counts exactly
+      # (hardening-1-0-rc2/REQ-117). Above it the page says "1,000+".
+      SEARCH_COUNT_CAP = 1_000
+
       def self.call(filters = {})
         new(filters).call
+      end
+
+      # How many rows a searched list has, up to SEARCH_COUNT_CAP + 1, which
+      # means "more than the cap". A plain COUNT tests every row: to_tsvector
+      # again for each match on PostgreSQL, LIKE over the table elsewhere. This
+      # one stops at the first row past the cap. The list's order goes: the
+      # database would sort every match by it before it could stop, and
+      # Rails 7.2 keeps it in a limited count (8.0 on drops it).
+      def self.search_count(query)
+        query.unscope(:order).limit(SEARCH_COUNT_CAP + 1).count(:all)
       end
 
       def initialize(filters = {})

@@ -229,6 +229,10 @@ en:
           errors_html:
             one: "%{value} error"
             other: "%{value} errors"
+          # The number when a search matches more than the list counts: "1,000+".
+          # %{count} is already formatted with delimiters. It takes the place of
+          # the number in errors_html and in pagination below.
+          capped_count: "%{count}+"
           unresolved_html: "%{value} unresolved"
           all_time: "All time"
 

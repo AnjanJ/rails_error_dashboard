@@ -133,6 +133,7 @@ es:
             one: "%{value} error"
             other: "%{value} errores"
             many: "%{value} errores"
+          capped_count: "%{count}+"
           unresolved_html: "%{value} sin resolver"
           all_time: Todo el periodo
         spike:

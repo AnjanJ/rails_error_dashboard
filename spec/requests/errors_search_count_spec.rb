@@ -1,0 +1,171 @@
+# frozen_string_literal: true
+
+require "rails_helper"
+
+# hardening-1-0-rc2/REQ-117. The pagination COUNT of a search that matches
+# every row recomputed to_tsvector for each one on PostgreSQL, and ran LIKE
+# over the whole table elsewhere: seconds at 50,000 groups, on every page.
+RSpec.describe "Error list search count", :search_matches, type: :request do
+  let!(:application) { create(:application) }
+
+  before { RailsErrorDashboard.configuration.authenticate_with = -> { true } }
+  after { RailsErrorDashboard.configuration.authenticate_with = nil }
+
+  def list(**params)
+    get "/error_dashboard/errors", params: params
+  end
+
+  def page_html
+    Nokogiri::HTML(response.body)
+  end
+
+  def rows
+    page_html.css("#error_list tr").map { |row| row.text[/row-(\d+)\./, 1].to_i }
+  end
+
+  def total
+    page_html.css("main strong").first.text
+  end
+
+  def range_text
+    response.body[/Showing [^<]*/]
+  end
+
+  def next_link
+    page_html.at_css("nav.pagy-bootstrap li.next:not(.disabled) a[href]")
+  end
+
+  def page_numbers
+    page_html.css("nav.pagy-bootstrap li.page-item:not(.previous):not(.next):not(.gap)").map { |item| item.text.to_i }
+  end
+
+  describe "above 1,000 matches" do
+    it "shows 1,000+ and a next link, from one count that stops at 1,001 (hardening-1-0-rc2/REQ-117)" do
+      create_search_matches(1_001, application: application)
+
+      counts = group_counts { list(search: "needle") }
+
+      expect(counts.map { |count| count[:limit] }).to eq([ 1_001 ])
+      expect(response).to have_http_status(:ok)
+      expect(total).to eq("1,000+")
+      expect(range_text).to eq("Showing 1–25 of 1,000+ errors")
+      expect(rows).to eq((1..25).to_a)
+      expect(next_link).to be_present
+    end
+
+    it "shows the row after the 1,000th on page 41, the last, with no next (hardening-1-0-rc2/REQ-117)" do
+      create_search_matches(1_001, application: application)
+
+      list(search: "needle", page: 40)
+      expect(rows).to eq((976..1_000).to_a)
+      get next_link["href"]
+
+      expect(rows).to eq([ 1_001 ])
+      expect(range_text).to eq("Showing 1001–1001 of 1,000+ errors")
+      expect(next_link).to be_nil
+    end
+
+    # 1,030 rows: page 42 lies past the 41 pages that a count of 1,001 has.
+    it "pages on past what the capped count covers, keeping the search (hardening-1-0-rc2/REQ-117)" do
+      create_search_matches(1_030, application: application)
+
+      list(search: "needle", page: 41)
+      expect(rows).to eq((1_001..1_025).to_a)
+      expect(next_link["href"]).to include("search=needle")
+      get next_link["href"]
+
+      expect(response).to have_http_status(:ok)
+      expect(rows).to eq((1_026..1_030).to_a)
+      expect(next_link).to be_nil
+    end
+
+    it "preloads the applications when the list shows them (hardening-1-0-rc2/REQ-117)" do
+      create_search_matches(1_001, application: application)
+      create(:application)
+
+      list(search: "needle")
+
+      expect(rows.size).to eq(25)
+      expect(page_html.at_css("#error_list").text).to include(application.name)
+    end
+
+    it "answers odd page params without an error (hardening-1-0-rc2/REQ-117)" do
+      create_search_matches(1_001, application: application)
+
+      [ "abc", "-3", "0", "", " " ].each do |page|
+        list(search: "needle", page: page)
+        expect(response).to have_http_status(:ok), "page=#{page.inspect} answered #{response.status}"
+        expect(rows.first).to eq(1)
+      end
+      list(search: "needle", page: [ "2" ])
+      expect(response).to have_http_status(:ok)
+      list(search: "needle", page: { a: "2" })
+      expect(response).to have_http_status(:ok)
+
+      # Past the end: back to the first page of the same search.
+      [ "42", "999999", "9" * 30 ].each do |page|
+        list(search: "needle", page: page)
+        expect(response).to have_http_status(:see_other), "page=#{page} answered #{response.status}"
+        expect(response.location).to end_with("/error_dashboard/errors?search=needle")
+      end
+      list(search: "needle", per_page: "-1")
+      expect(response).to have_http_status(:see_other)
+    end
+
+    # Pagy's countless links carry "page+last"; the last is only a hint, so a
+    # made-up one must not become page numbers that don't exist.
+    it "takes no page numbers from the URL's own last page (hardening-1-0-rc2/REQ-117)" do
+      create_search_matches(1_001, application: application)
+
+      list(search: "needle", page: "2 9999")
+
+      expect(rows).to eq((26..50).to_a)
+      expect(page_numbers.max).to eq(3)
+    end
+  end
+
+  describe "at 1,000 matches or fewer" do
+    it "shows the exact count and every page number for 999 (hardening-1-0-rc2/REQ-117)" do
+      create_search_matches(999, application: application)
+
+      counts = group_counts { list(search: "needle") }
+
+      expect(total).to eq("999")
+      expect(range_text).to eq("Showing 1–25 of 999 errors")
+      expect(page_numbers.max).to eq(40)
+      expect(counts.size).to eq(1)
+    end
+
+    it "still shows the exact count for 1,000 (hardening-1-0-rc2/REQ-117)" do
+      create_search_matches(1_000, application: application)
+
+      list(search: "needle")
+
+      expect(total).to eq("1000")
+      expect(page_numbers.max).to eq(40)
+    end
+  end
+
+  it "counts every row and numbers every page without a search (hardening-1-0-rc2/REQ-117)" do
+    create_search_matches(1_030, application: application)
+
+    [ {}, { search: " " } ].each do |params|
+      list(**params)
+      expect(total).to eq("1030")
+      expect(range_text).to eq("Showing 1–25 of 1030 errors")
+      expect(page_numbers.max).to eq(42)
+    end
+  end
+
+  it "says 1,000+ in every language the dashboard ships (hardening-1-0-rc2/REQ-117)" do
+    create_search_matches(1_001, application: application)
+
+    RailsErrorDashboard::I18nStore.available_locales.each do |locale|
+      RailsErrorDashboard.configuration.dashboard_locale = locale.to_s
+      list(search: "needle")
+      expect(total).to eq("1,000+"), "#{locale} shows #{total.inspect}"
+    end
+  ensure
+    RailsErrorDashboard.configuration.dashboard_locale = nil
+  end
+end

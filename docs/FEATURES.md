@@ -113,6 +113,7 @@ All optional features are disabled by default and can be toggled on/off at any t
 - **Pagy-powered** (40x faster than Kaminari)
 - **Configurable page size** (25, 50, 100 errors)
 - **Jump to page** functionality
+- **Capped search totals**: a search with more than 1,000 matches shows "1,000+" and pages with next and previous
 - **Responsive** on mobile and desktop
 
 ### Keyboard Shortcuts

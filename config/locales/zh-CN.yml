@@ -125,6 +125,7 @@ zh-CN:
         summary:
           errors_html:
             other: "%{value} 个错误"
+          capped_count: "%{count}+"
           unresolved_html: "%{value} 个未解决"
           all_time: 全部时间
         spike:

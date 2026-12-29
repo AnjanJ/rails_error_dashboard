@@ -132,6 +132,7 @@ uk:
             other: "%{value} помилки"
             few: "%{value} помилки"
             many: "%{value} помилок"
+          capped_count: "%{count}+"
           unresolved_html: "%{value} не вирішено"
           all_time: За весь час
         spike:

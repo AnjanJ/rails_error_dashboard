@@ -133,6 +133,7 @@ pt-BR:
             one: "%{value} erro"
             other: "%{value} erros"
             many: "%{value} erros"
+          capped_count: "%{count}+"
           unresolved_html: "%{value} não resolvidos"
           all_time: Todo o período
         spike:

@@ -127,6 +127,7 @@ ja:
         summary:
           errors_html:
             other: "%{value}件のエラー"
+          capped_count: "%{count}+"
           unresolved_html: "%{value}件が未解決"
           all_time: 全期間
         spike:
