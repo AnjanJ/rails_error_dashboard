@@ -13,8 +13,10 @@ module RailsErrorDashboard
     #   3. Resolved match    → reopen (mirrors FindOrIncrementError semantics)
     #   4. No match          → create a minimal ErrorLog from the exemplar
     #
-    # The groups are taken in one order across all flushes (#in_lock_order), so
-    # two flushes that hold the same ones wait in turn instead of deadlocking.
+    # A chunk locks the groups it knows before it writes any, by id, and only
+    # then opens or renames groups, in one order (#hold_groups,
+    # #in_lock_order), so two flushes that share groups wait in turn instead of
+    # deadlocking.
     #
     # Counts are exact. Notifications are NOT dispatched from here — during a
     # storm they're suppressed by design; the storm notification covers it.
@@ -24,6 +26,12 @@ module RailsErrorDashboard
       # transient COUNT failure: roll the batch back, leave the ledger
       # unclaimed, let the job retry the whole batch intact.
       class EventCountWriteFailed < StandardError; end
+
+      # A group is not as the chunk's read saw it, or is one the chunk does not
+      # hold. Waiting for it now, with others held, is how two flushes
+      # deadlock, so the chunk rolls back, reads its groups again and starts
+      # over (hardening-1-0-rc2/REQ-110). Never leaves #apply_chunk.
+      class GroupsChanged < StandardError; end
 
       def self.call(entries:, overflow: 0, episode: nil, batch_id: nil)
         new(entries: entries, overflow: overflow, episode: episode, batch_id: batch_id).call
@@ -47,6 +55,15 @@ module RailsErrorDashboard
       # of this many, so a capture of a group in the flush waits for one chunk,
       # not for the whole flush (hardening-1-0-rc2/REQ-116).
       CHUNK_SIZE = 100
+
+      # How often a chunk is applied from the start when its groups change
+      # under it. The last attempt takes what it finds, waiting where it must:
+      # a deadlock is then possible, a chunk that never ends is not.
+      CHUNK_ATTEMPTS = 5
+
+      # What the chunk's read takes of a group, and what must still be so once
+      # the group is locked.
+      GROUP_STATE = %i[id environment error_hash status resolved].freeze
 
       def call
         application = resolve_application
@@ -135,11 +152,8 @@ module RailsErrorDashboard
       # before it, and applies the rest.
       def apply_chunk(chunk, application, single:)
         @entries = chunk
-        @known_groups = nil
-        @written_hashes = nil
         @chunk_failed = 0
-        counted = 0
-        failed = 0
+        @refused = Set.new
 
         ledger = batch_ledger_entry(single: single)
         if ledger == :already_applied
@@ -147,20 +161,39 @@ module RailsErrorDashboard
                    failed: 0 }
         end
 
-        ErrorLog.transaction do
-          claim_batch!(ledger)
+        attempt = 0
+        begin
+          attempt += 1
+          @may_start_over = attempt < CHUNK_ATTEMPTS
+          apply_entries(ledger, application, again: attempt > 1)
+        rescue GroupsChanged
+          retry
+        end
+      end
 
-          begin
-            ordered = in_lock_order(application)
-          rescue *Commands::LogError::RETRYABLE_STORE_ERRORS
-            # The groups could not be read, so no entry was applied.
-            @chunk_failed = @entries.size
-            raise
-          end
+      # One attempt at a chunk: nothing of it is left when GroupsChanged leaves
+      # here. requires_new, because inside a caller's transaction a plain one
+      # only joins it, and neither the locks nor the writes would be undone.
+      def apply_entries(ledger, application, again:)
+        @known_groups = nil
+        @written_hashes = nil
+        counted = 0
+        failed = 0
+        # What the chunk could not store if its groups can't be read or locked.
+        @chunk_failed = @entries.size
+        known, refusing = groups_to_hold(application, again: again)
+        ordered = in_lock_order(application)
+
+        ErrorLog.transaction(requires_new: true) do
+          claim_batch!(ledger)
+          hold_groups(known, refusing)
+          @chunk_failed = 0
 
           ordered.each do |entry|
             entry = entry.with_indifferent_access if entry.respond_to?(:with_indifferent_access)
             counted += reconcile_entry(entry, application)
+          rescue GroupsChanged
+            raise
           rescue EventCountWriteFailed, *Commands::LogError::RETRYABLE_STORE_ERRORS => e
             # A transient store failure is NOT a bad entry. Claiming the chunk
             # here would commit the ledger row and strand every entry not yet
@@ -303,38 +336,68 @@ module RailsErrorDashboard
       end
 
 
-      # The batch's entries in the order every flush takes their groups
+      # The groups the chunk will write to, read before its transaction opens:
+      # the ones its entries' counts go to and, for a chunk that starts over,
+      # the ones its INSERTs would be refused for, which the lookups can't see
+      # (another flush's, or an open group past the group window that still has
+      # the identity).
+      def groups_to_hold(application, again:)
+        known = []
+        refusing = []
+        @entries.each do |entry|
+          hashes, env = hashes_and_environment(entry, application)
+          next if hashes.empty?
+
+          if (group = known_group(hashes, application, env))
+            known << group
+          elsif again && (group = existing_target(hashes, application, env))
+            refusing << group
+          end
+        end
+        [ known, refusing ]
+      end
+
+      # Locks them, in one statement and by id, before the chunk writes to any
       # (hardening-1-0-rc2/REQ-110).
       #
-      # Each group stays locked until the batch commits: an open one by its
-      # UPDATE, a resolved one by the read that reopens it, a new one by its
-      # INSERT, which another flush's INSERT of the same identity waits for.
-      # Every process flushes its own buffer, so in buffer order two flushes
-      # took the same groups in opposite orders and deadlocked.
+      # Every process flushes its own buffer, so two flushes that took the same
+      # groups in different orders deadlocked. The id is the one thing about a
+      # group that never changes: the hash it is stored under does, once, when
+      # it moves from v1 to v2, so flushes that read it before and after the
+      # move sorted it differently.
       #
-      # The order is the hash the group is stored under, then the environment:
-      # the group's identity, which reads the same to a flush that finds the
-      # group and to one whose read is too old to know it. Not the entry's own
-      # hash, since a group still stored under v1 is reached by entries with
-      # different ones, and not the row's id, which a new group does not have.
-      #
-      # Two entries with one hash stay together even when only one of them
-      # carries the v1 hash the group is stored under: the other would
-      # otherwise come first and create a second group.
+      # What is left to wait for once the rows are held is a group identity
+      # another transaction is about to commit: by an INSERT, or by a move to
+      # the v2 hash. Those are taken in #in_lock_order, and nothing waits for a
+      # row while holding one, so no cycle can form.
+      def hold_groups(known, refusing)
+        ids = (known + refusing).map(&:id).uniq
+        held = ids.empty? ? {} : ErrorLog.where(id: ids).lock_by_id.select(*GROUP_STATE).index_by(&:id)
+        @held = held.keys.to_set
+        return unless @may_start_over
+
+        raise GroupsChanged unless known.all? { |group| held[group.id]&.attributes == group.attributes }
+      end
+
+      # A group the chunk is about to write to. One it does not hold was found
+      # after the locks were taken.
+      def hold!(id)
+        return if @held.include?(id)
+        raise GroupsChanged if @may_start_over
+
+        @held << id
+      end
+
+      # The chunk's entries in the order every flush takes the identities it
+      # writes: the hash an entry's group ends up under, then the environment.
+      # An INSERT, and a group's move to its v2 hash, wait for another
+      # transaction that has written the same identity.
       #
       # An entry that can't be read goes first, and reconciling it reports it.
-      # The batch's read is not rescued here: a store failure ends the flush.
       def in_lock_order(application)
-        stored_under = {}
-        keyed = @entries.each_with_index.map do |entry, index|
+        @entries.each_with_index.sort_by do |entry, index|
           hashes, env = hashes_and_environment(entry, application)
-          group = known_group(hashes, application, env) if hashes.any?
-          stored_under[[ hashes.first, env ]] ||= group&.error_hash
-          [ entry, hashes.first, env, index ]
-        end
-
-        keyed.sort_by do |_entry, hash, env, index|
-          [ (stored_under[[ hash, env ]] || hash).to_s, env.to_s, hash.to_s, index ]
+          [ hashes.first.to_s, env.to_s, index ]
         end.map(&:first)
       end
 
@@ -450,12 +513,14 @@ module RailsErrorDashboard
         # see #known_groups). `alone` is an entry that can't use that read.
         alone = looked_up_alone?(hashes)
         target, still = alone ? open_target_now(hashes, application, env) : known_open_target(hashes, application, env)
+        hold!(target.id) if target
         if target && !add_to_open_group(target, count, last_seen, env, still)
           # No row took the count: the group was resolved, reopened or deleted
           # after it was read. Look this entry up on its own, now, and carry on
           # from what the database holds.
           alone = true
           target, = open_target_now(hashes, application, env)
+          hold!(target.id) if target
           target = nil if target && !add_to_open_group(target, count, last_seen, env)
         end
         if target
@@ -473,8 +538,8 @@ module RailsErrorDashboard
           resolved_scope = resolved_scope.where(environment: [ env, nil ])
             .order(Arel.sql("CASE WHEN environment IS NULL THEN 1 ELSE 0 END"))
         end
-        # .lock (SELECT ... FOR UPDATE) held to commit by the transaction opened
-        # in #call, exactly as FindOrIncrementError does for the same reopen.
+        # Locked, and held to commit by the chunk's transaction, as
+        # FindOrIncrementError does for the same reopen.
         # Without it this branch read occurrence_count into Ruby and wrote an
         # ABSOLUTE value back, so two concurrent batches both read N and both
         # wrote N+count -- one batch's events vanished while both reported
@@ -484,11 +549,14 @@ module RailsErrorDashboard
         # after_update_commit broadcast.
         #
         # This read is the one lookup still made for an entry on its own, and
-        # only for an entry the batch's read found a resolved group for (or one
-        # that is looked up alone): the lock has to be taken on the row, at the
-        # moment it is reopened, which no read made earlier can do. A new
-        # fingerprint has no resolved group and skips it.
-        resolved = resolved_scope.lock.order(last_seen_at: :desc).first if alone || known_resolved?(hashes, application, env)
+        # only for an entry the chunk's read found a resolved group for (or one
+        # that is looked up alone). It takes the row by its id, one the chunk
+        # already holds. A new fingerprint has no resolved group and skips it.
+        resolved_id = alone ? resolved_scope.order(last_seen_at: :desc).pick(:id) : known_resolved(hashes, application, env)&.id
+        if resolved_id
+          hold!(resolved_id)
+          resolved = resolved_scope.lock(ErrorLog.row_lock).find_by(id: resolved_id)
+        end
         if resolved
           # The count is incremented in SQL, never read into Ruby and written
           # back. This branch used to compute `resolved.occurrence_count + count`
@@ -517,6 +585,14 @@ module RailsErrorDashboard
           resolved.update!(attrs)
           move_to_current_hash(resolved, hashes)
           yield resolved.id if block_given?
+          return count
+        end
+
+        # An INSERT of this entry was refused in an earlier attempt, and the
+        # group that refused it is held now.
+        if @refused.include?([ hashes, env ]) && (target = existing_target(hashes, application, env))
+          add_to_refusing_group(target, count, last_seen, hashes)
+          yield target.id if block_given?
           return count
         end
 
@@ -576,6 +652,7 @@ module RailsErrorDashboard
             created = ErrorLog.create!(**ErrorLog.clamp_text_attributes(ErrorLog.clamp_string_attributes(Services::SensitiveDataFilter.filter_attributes(create_attrs)))) do |record|
               record.application = application
             end
+            @held << created.id
             yield created.id if block_given?
           end
         rescue ActiveRecord::RecordNotUnique
@@ -588,18 +665,31 @@ module RailsErrorDashboard
           #
           # Nested in its own transaction because the failed INSERT poisons the
           # surrounding one on PostgreSQL.
-          raise unless (target = existing_target(hashes, application, env))
+          @refused << [ hashes, env ]
+          unless (target = existing_target(hashes, application, env))
+            # MySQL's repeatable read: the group is newer than this
+            # transaction's snapshot. A new attempt sees it.
+            raise GroupsChanged if @may_start_over
 
-          ErrorLog.where(id: target.id).update_all([
-            "occurrence_count = occurrence_count + ?, last_seen_at = ?", count, last_seen
-          ])
-          move_to_current_hash(target, hashes)
+            raise
+          end
+
+          add_to_refusing_group(target, count, last_seen, hashes)
           # Yield on the RECOVERY path too: these counts are as real as the ones
           # the winning INSERT wrote, so they need a time bucket as well, or a
           # raced create silently loses its volume from every window query.
           yield target.id if block_given?
         end
         count
+      end
+
+      # Adds an entry's count to the group that refused its INSERT.
+      def add_to_refusing_group(target, count, last_seen, hashes)
+        hold!(target.id)
+        ErrorLog.where(id: target.id).update_all([
+          "occurrence_count = occurrence_count + ?, last_seen_at = ?", count, last_seen
+        ])
+        move_to_current_hash(target, hashes)
       end
 
       # The row a retried INSERT should add to: any row holding this group
@@ -689,16 +779,15 @@ module RailsErrorDashboard
         end
       end
 
-      def known_resolved?(hashes, application, env)
-        resolved = known_groups(application, env)[:resolved]
-        hashes.any? { |hash| resolved.include?(hash) }
+      def known_resolved(hashes, application, env)
+        first_holding(known_groups(application, env)[:resolved], hashes)
       end
 
       # The group the batch's read says an entry's counts go to: the open one,
       # else the resolved one they reopen, else nil for a group to create.
       def known_group(hashes, application, env)
         open_group, = known_open_target(hashes, application, env)
-        open_group || first_holding(known_groups(application, env)[:resolved], hashes)
+        open_group || known_resolved(hashes, application, env)
       end
 
       # The groups holding any hash of the batch, read once for the entries
@@ -729,7 +818,7 @@ module RailsErrorDashboard
           scope = scope.where(environment: [ env, nil ])
             .order(Arel.sql("CASE WHEN environment IS NULL THEN 1 ELSE 0 END"))
         end
-        scope.order(last_seen_at: :desc).select(:id, :environment, :error_hash)
+        scope.order(last_seen_at: :desc).select(*GROUP_STATE)
              .each_with_index.group_by { |row, _position| row.error_hash }
       end
 

@@ -271,6 +271,8 @@ RSpec.describe RailsErrorDashboard::Commands::FlushStormCounts, "the group an en
     end
 
     it "counts an entry looked up on its own in a new group when each group it finds is deleted before the count lands" do
+      # A chunk starts over when a group it holds goes, all but the last time.
+      stub_const("#{described_class}::CHUNK_ATTEMPTS", 1)
       group("a", last_seen: 20.minutes.ago)
       group("a", last_seen: 3.hours.ago, occurred_at: 2.days.ago)
       # The group the entry's own lookup has just found goes, twice over: the

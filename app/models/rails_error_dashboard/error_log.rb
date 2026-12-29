@@ -234,6 +234,23 @@ module RailsErrorDashboard
       Services::SeverityClassifier.classify(error_type)
     end
 
+    # A scope's groups, locked until the transaction ends, in the one order
+    # every writer of several groups takes them: by id, which is the one thing
+    # about a group that never changes. Two writers that share groups wait in
+    # turn; in any other order each can hold what the other waits for, and the
+    # database kills one (hardening-1-0-rc2/REQ-110). A caller that will delete
+    # them passes true, for the lock a DELETE takes.
+    def self.lock_by_id(lock = row_lock)
+      reorder(:id).lock(lock)
+    end
+
+    # The lock an UPDATE of a group takes. On PostgreSQL FOR UPDATE is stronger:
+    # it also refuses the KEY SHARE lock that storing an occurrence, a comment
+    # or a cascade pattern takes on its group.
+    def self.row_lock
+      connection.adapter_name.downcase == "postgresql" ? "FOR NO KEY UPDATE" : true
+    end
+
     # Find existing error by hash or create new one — delegates to Command
     def self.find_or_increment_by_hash(error_hash, attributes = {})
       Commands::FindOrIncrementError.call(error_hash, attributes)
