@@ -114,7 +114,10 @@ module QueryGrowth
       next unless model.table_exists?
 
       model.columns_hash
+      # Both: a model keeps its primary key when a migration spec empties the
+      # schema cache, and an upsert asks the cache.
       model.primary_key
+      model.connection.schema_cache.primary_keys(model.table_name)
       model.connection.schema_cache.indexes(model.table_name)
       # The first record a process builds of a model defines its attribute
       # methods, which asks whether the table exists. EventCount answers that
