@@ -86,12 +86,21 @@ RSpec.describe "The guide for a host that runs Prosopite or Bullet" do
       rake = allow_paths.grep(/tasks/)
       pattern = Regexp.union(rake.map { |path| Regexp.new(path) })
       rake_file = root.join("lib/tasks/error_dashboard.rake").to_s
-      others = Dir[root.join("{lib,app}/**/*.{rb,rake}")] - [ rake_file ]
+      # Where a host's frames put the file: a checkout of the repository, a
+      # gem Bundler installed, a git source. Written out, because the folder
+      # this suite runs in may have any name (a worktree's does not start
+      # with rails_error_dashboard).
+      inside = ->(file) { file.sub("#{root}/", "/") }
+      others = (Dir[root.join("{lib,app}/**/*.{rb,rake}")] - [ rake_file ]).map(&inside)
 
       expect(rake.size).to eq(1)
-      expect(rake_file).to match(pattern)
-      expect("/usr/local/bundle/gems/rails_error_dashboard-1.0.0/lib/tasks/error_dashboard.rake").to match(pattern)
-      expect(others.grep(pattern)).to eq([])
+      expect(File.exist?(rake_file)).to be(true)
+      %w[
+        /home/dev/rails_error_dashboard/lib/tasks/error_dashboard.rake
+        /usr/local/bundle/gems/rails_error_dashboard-1.0.0/lib/tasks/error_dashboard.rake
+        /usr/local/bundle/bundler/gems/rails_error_dashboard-0c9b42bef94d/lib/tasks/error_dashboard.rake
+      ].each { |path| expect(path).to match(pattern) }
+      expect(others.map { |file| "/home/dev/rails_error_dashboard#{file}" }.grep(pattern)).to eq([])
     end
 
     # Why the guide says not to allow the gem as a whole: Prosopite skips a
