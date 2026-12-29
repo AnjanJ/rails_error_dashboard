@@ -225,11 +225,16 @@ RSpec.describe "The guide for a host that runs Prosopite or Bullet" do
            enable_activestorage_tracking].each { |flag| config.public_send("#{flag}=", true) }
       end
 
-      # +count+ error groups in the window, each with a deprecation in its
-      # breadcrumbs and a job queue and a pool in its system health.
+      # +count+ error groups in the window, each with a crumb of every kind a
+      # page reads in its breadcrumbs, and a job queue and a pool in its system
+      # health: a page reads only the errors that hold what it shows
+      # (hardening-1-0-rc2/REQ-118).
       def seed_error_rows(count)
         now = Time.current
-        crumbs = [ { "c" => "deprecation", "m" => "old call", "meta" => { "caller" => "app/models/old.rb:1" } } ].to_json
+        crumbs = [
+          { "c" => "deprecation", "m" => "old call", "meta" => { "caller" => "app/models/old.rb:1" } },
+          *%w[sql cache action_cable active_storage llm].map { |category| { "c" => category, "m" => "a #{category} crumb" } }
+        ].to_json
         health = { "job_queue" => { "adapter" => "sidekiq", "enqueued" => 1 }, "connection_pool" => { "size" => 5, "busy" => 1 } }.to_json
         rows = Array.new(count) do |index|
           { application_id: application.id, error_type: "PagedError", message: "paged #{index}", error_hash: "paged-#{index}",

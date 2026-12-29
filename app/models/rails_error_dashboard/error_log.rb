@@ -91,6 +91,22 @@ module RailsErrorDashboard
     scope :last_24_hours, -> { where("occurred_at >= ?", 24.hours.ago) }
     scope :last_week, -> { where("occurred_at >= ?", 1.week.ago) }
 
+    # The errors with a breadcrumb of one of these categories, and the errors
+    # whose system-health snapshot holds a value under this key, not null
+    # (hardening-1-0-rc2/REQ-118). For the pages that read one kind of crumb or
+    # one part of the snapshot out of every error in their window. LogError is
+    # the one writer of both columns, with to_json: no spaces, a crumb's
+    # category under "c", the snapshot's keys at the top. A quote inside a
+    # crumb's text is stored escaped, so it can't look like a category. "!"
+    # escapes the "_" of a name, as in Queries::ErrorsList#filter_by_search.
+    scope :with_breadcrumb, ->(*categories) {
+      where(([ "breadcrumbs LIKE ? ESCAPE '!'" ] * categories.size).join(" OR "),
+            *categories.map { |category| "%#{sanitize_sql_like(%("c":"#{category}"), "!")}%" })
+    }
+    scope :with_health_section, ->(key) {
+      where("system_health LIKE ? ESCAPE '!'", "%#{sanitize_sql_like(%("#{key}":{), "!")}%")
+    }
+
     # Phase 3: Workflow Integration scopes
     scope :active, -> { where("snoozed_until IS NULL OR snoozed_until < ?", Time.current) }
     scope :snoozed, -> { where("snoozed_until IS NOT NULL AND snoozed_until >= ?", Time.current) }

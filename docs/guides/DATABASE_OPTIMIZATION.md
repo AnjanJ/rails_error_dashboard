@@ -408,14 +408,15 @@ RED runs in your app's process, so a tool that watches your app's queries watche
 
 Every dashboard page runs the same statements whatever the amount of data, except eight that read
 the window's errors 500 at a time: Deprecations, N+1 Queries, Cache Health, Job Health, Database
-Health, Action Cable, Active Storage and LLM Health. Each of those runs one SELECT more for each 500
-errors, so its memory stays at one batch and its counts cover every error. With 1,000 or more errors
-in the window Prosopite reports that paging; allow the paths below and it doesn't. RED's suite loads
-each page at two data sizes, compares the statements, and runs Prosopite over each request, and loads
-the eight past their batch size with the paths allowed: a page that grows otherwise, or that Prosopite
-reports, fails the build. Bullet, run over the same pages, reports nothing. With the paths below
-allowed, you can open the dashboard with either tool in raise mode, in development and in your system
-tests.
+Health, Action Cable, Active Storage and LLM Health. Each of those reads only the errors that hold
+what it shows (Deprecations, the errors with a deprecation in their breadcrumbs) and runs one SELECT
+more for each 500 of them, so its memory stays at one batch and its counts cover every such error.
+From 1,000 of them in the window Prosopite reports that paging; allow the paths below and it
+doesn't. RED's suite loads each page at two data sizes, compares the statements, and runs Prosopite
+over each request, and loads the eight past their batch size with the paths allowed: a page that
+grows otherwise, or that Prosopite reports, fails the build. Bullet, run over the same pages,
+reports nothing. With the paths below allowed, you can open the dashboard with either tool in raise
+mode, in development and in your system tests.
 
 ### Jobs, Flushes and Batch Actions
 
@@ -450,8 +451,8 @@ These are the statements, and why each stays:
 | A resolved group that a storm flush reopens, read twice | `Commands::FlushStormCounts#reconcile_entry_count` | The lock is taken on the row as it is reopened, and the row is read again once its count is added |
 | An entry's own lookups of its group in a storm flush | `Commands::FlushStormCounts#wont_fix_target`, `#unresolved_target` | Only for an entry whose group an earlier entry of the batch wrote to, or whose group changed during the flush |
 | The groups of a storm flush, read once for each chunk of 100 | `Commands::FlushStormCounts#known_groups`, `#in_lock_order` | A capture of a group in the flush waits for one chunk's locks, not for the whole flush |
-| The window's errors with breadcrumbs, 500 at a time | `Queries::DeprecationWarnings#aggregated_deprecations`, `Queries::NplusOneSummary#aggregated_patterns`, `Queries::CacheHealthSummary#aggregated_entries`, `Queries::ActionCableSummary#aggregated_channels`, `Queries::ActiveStorageSummary#aggregated_services`, `Queries::LlmHealthSummary#aggregated_models` | A page's memory stays at one batch, and its counts cover every error |
-| The window's errors with system health, 500 at a time | `Queries::JobHealthSummary#aggregated_entries`, `Queries::DatabaseHealthSummary#aggregated_entries` | The same |
+| The window's errors with a breadcrumb of the kind the page shows, 500 at a time | `Queries::DeprecationWarnings#aggregated_deprecations`, `Queries::NplusOneSummary#aggregated_patterns`, `Queries::CacheHealthSummary#aggregated_entries`, `Queries::ActionCableSummary#aggregated_channels`, `Queries::ActiveStorageSummary#aggregated_services`, `Queries::LlmHealthSummary#aggregated_models` | A page's memory stays at one batch, and its counts cover every error with such a breadcrumb |
+| The window's errors with job queue counts, or connection pool counts, in their system health, 500 at a time | `Queries::JobHealthSummary#aggregated_entries`, `Queries::DatabaseHealthSummary#aggregated_entries` | The same |
 | The rows retention deletes, 1,000 at a time | `RetentionCleanupJob.delete_with_dependents`, `.delete_old_occurrences`, and its other cleanups | The job's memory stays at one batch |
 | The rows the backfills and the encoding scrub update, 1,000 at a time | `Commands::BackfillResolvedAt#call`, `Commands::BackfillEnvironments#call`, `Commands::ScrubInvalidEncoding#scrub_model` | The same |
 | The stored baselines and the event counts of 50 error types at a time | `Services::BaselineCalculator#stored_baselines`, `#events_by_pair` | The job's memory stays at one slice of the types |

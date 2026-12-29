@@ -51,7 +51,7 @@ module RailsErrorDashboard
 
       def base_query
         scope = ErrorLog.where("occurred_at >= ?", @start_date)
-                        .where.not(breadcrumbs: nil)
+                        .with_breadcrumb("llm", "llm_tool")
         scope = scope.where(application_id: @application_id) if @application_id.present?
         scope
       end
