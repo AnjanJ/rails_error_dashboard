@@ -160,4 +160,49 @@ RSpec.describe RailsErrorDashboard::Services::DigestBuilder do
       end
     end
   end
+
+  # hardening-1-0-rc2/REQ-98. The digest asked for each top type's sample
+  # group in a query of its own, and counted the current period twice.
+  describe "the statements it runs" do
+    around { |example| travel_to(Time.utc(2026, 11, 3, 17, 0, 0)) { example.run } }
+
+    it "are the same for 2 and for 5 error types" do
+      seed = DashboardSeed.new.grow_to(2)
+      small = QueryGrowth.measure { described_class.call(period: :weekly) }
+      seed.grow_to(5)
+      large = QueryGrowth.measure { described_class.call(period: :weekly) }
+
+      expect(QueryGrowth.difference(small, large)).to eq([])
+      expect(QueryGrowth.n_plus_one_report(large)).to eq([])
+      expect(described_class.call(period: :weekly)[:top_errors].size).to eq(5)
+    end
+
+    it "show, for each top error, the group its own query used to pick" do
+      DashboardSeed.new.grow_to(4)
+      # A resolved group of a top type, seen after every unresolved one: not the sample.
+      create(:error_log, :resolved, error_type: "SeedError0", occurred_at: 1.minute.ago)
+      unresolved = RailsErrorDashboard::ErrorLog.where(resolved: false)
+
+      top = described_class.call(period: :weekly)[:top_errors]
+
+      expect(top.size).to eq(5)
+      top.each do |error|
+        sample = unresolved.where(error_type: error[:error_type])
+                           .order(Arel.sql("COALESCE(last_seen_at, occurred_at) DESC"), id: :desc).first
+        expect(error).to include(id: sample.id, message: sample.message.to_s.truncate(100))
+      end
+    end
+
+    it "count the current period's events once, and the previous period's once" do
+      DashboardSeed.new.grow_to(2)
+      volume = RailsErrorDashboard::Queries::EventVolume
+      allow(volume).to receive(:in_window).and_call_original
+
+      digest = described_class.call(period: :weekly)
+
+      expect(volume).to have_received(:in_window).twice
+      expect(digest[:stats][:total_occurrences]).to eq(digest[:comparison][:current_count])
+      expect(digest[:stats][:total_occurrences]).to be_positive
+    end
+  end
 end

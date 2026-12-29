@@ -162,8 +162,7 @@ RSpec.describe RailsErrorDashboard::Queries::FilterOptions do
     end
 
     it "returns an empty list when the column is not migrated yet" do
-      without = RailsErrorDashboard::ErrorLog.column_names - [ "environment" ]
-      allow(RailsErrorDashboard::ErrorLog).to receive(:column_names).and_return(without)
+      stub_column_names(RailsErrorDashboard::ErrorLog, without: %w[environment])
 
       expect(described_class.call[:environments]).to eq([])
     end

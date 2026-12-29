@@ -68,6 +68,12 @@ group :development, :test do
   # Not loaded into the test process either. bin/benchmark enqueues through it
   # when BENCHMARK_QUEUE=sidekiq, to measure a real queue.
   gem "sidekiq", require: false
+  # The N+1 detector hosts run. The query-growth specs use its own assertion to
+  # scan one request or one job at a time (hardening-1-0-rc2/REQ-96), so a page
+  # that would raise in a host running it in raise mode fails here first.
+  # spec/support/query_growth.rb loads it on first use; no other example is
+  # scanned.
+  gem "prosopite", require: false
 end
 
 # Start debugger with binding.b [https://github.com/ruby/debug]

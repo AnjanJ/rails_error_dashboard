@@ -39,15 +39,16 @@ module RailsErrorDashboard
 
       # Calculate baselines for all error types and platforms
       # @return [Hash] Summary of calculated baselines
+      #
+      # One round of queries for each of the three periods, whatever the number
+      # of (error type, platform) pairs. Each pair used to be worked out on its
+      # own: two grouped queries, a catalog query and a lookup of the stored
+      # row, three times over (hardening-1-0-rc2/REQ-98).
       def calculate_all_baselines
         return { calculated: 0, message: "ErrorBaseline table not available" } unless can_calculate?
 
-        # Get all unique combinations of error_type and platform
-        combinations = ErrorLog.distinct.pluck(:error_type, :platform).compact
-
-        combinations.each do |(error_type, platform)|
-          calculate_for_error_type(error_type, platform)
-        end
+        stored = stored_baselines(periods)
+        periods.each_value { |period| calculate_period(*period, stored: stored) }
 
         { calculated: @calculated_count }
       end
@@ -59,11 +60,9 @@ module RailsErrorDashboard
       def calculate_for_error_type(error_type, platform)
         return {} unless can_calculate?
 
-        {
-          hourly: calculate_hourly_baseline(error_type, platform),
-          daily: calculate_daily_baseline(error_type, platform),
-          weekly: calculate_weekly_baseline(error_type, platform)
-        }
+        pair = [ error_type, platform ]
+        stored = stored_baselines(periods, only: pair)
+        periods.transform_values { |period| calculate_period(*period, stored: stored, only: pair)[pair] }
       end
 
       private
@@ -121,24 +120,23 @@ module RailsErrorDashboard
         end
       end
 
-      # Calculate hourly baseline (last 4 weeks, one sample per calendar hour)
-      def calculate_hourly_baseline(error_type, platform)
-        calculate_baseline(error_type, platform, "hourly", :hour,
-                           HOURLY_LOOKBACK.ago.beginning_of_hour, Time.current.beginning_of_hour)
+      # baseline type => what calculate_period takes: its name, the groupdate
+      # period that is one sample, and the lookback's bounds.
+      #   hourly: the last 4 weeks, one sample per calendar hour
+      #   daily:  the last 12 weeks, one sample per calendar day
+      #   weekly: the last year, one sample per calendar week
+      def periods
+        now = Time.current
+        {
+          hourly: [ "hourly", :hour, HOURLY_LOOKBACK.ago.beginning_of_hour, now.beginning_of_hour ],
+          daily: [ "daily", :day, DAILY_LOOKBACK.ago.beginning_of_day, now.beginning_of_day ],
+          weekly: [ "weekly", :week, WEEKLY_LOOKBACK.ago.beginning_of_week, now.beginning_of_week ]
+        }
       end
 
-      # Calculate daily baseline (last 12 weeks, one sample per calendar day)
-      def calculate_daily_baseline(error_type, platform)
-        calculate_baseline(error_type, platform, "daily", :day,
-                           DAILY_LOOKBACK.ago.beginning_of_day, Time.current.beginning_of_day)
-      end
-
-      # Calculate weekly baseline (last 1 year, one sample per calendar week)
-      def calculate_weekly_baseline(error_type, platform)
-        calculate_baseline(error_type, platform, "weekly", :week,
-                           WEEKLY_LOOKBACK.ago.beginning_of_week, Time.current.beginning_of_week)
-      end
-
+      # The baselines of one type for every pair with events in the lookback,
+      # or for the one pair in +only+: { [error_type, platform] => ErrorBaseline }.
+      #
       # One sample per DATED bucket across the whole lookback, zero buckets
       # included, so the statistics describe "how many events in an hour /
       # day / week" — the unit the anomaly check compares against.
@@ -148,44 +146,137 @@ module RailsErrorDashboard
       # days: mean 7, sample size 1), dropped quiet periods, and embedded a
       # SQLite-only date function so it could not run on PostgreSQL or MySQL
       # at all. Groupdate does the bucketing per adapter.
-      def calculate_baseline(error_type, platform, baseline_type, period, period_start, period_end)
-        return nil if period_end <= period_start
+      def calculate_period(baseline_type, period, period_start, period_end, stored:, only: nil)
+        return {} if period_end <= period_start
 
-        counts = bucket_counts(error_type, platform, period, period_start, period_end)
-        return nil if counts.sum.zero?
+        events = events_by_pair(period, period_start, period_end, only)
+        return {} if events.empty?
 
-        stats = calculate_statistics(counts)
+        buckets = lookback_buckets(period, period_start, period_end)
+        stored_for_type = stored.fetch(baseline_type, {})
 
-        baseline = Commands::UpsertBaseline.call(
-          error_type: error_type, platform: platform, baseline_type: baseline_type,
-          period_start: period_start, period_end: period_end,
-          stats: stats, count: counts.sum, sample_size: counts.size
-        )
+        events.each_with_object({}) do |(pair, events_by_bucket), baselines|
+          error_type, platform = pair
+          # ErrorBaseline requires a platform. A group stored without one (a
+          # row from before the column was always set, or written directly)
+          # gets no baseline; raising on it left every later pair without one.
+          next if platform.blank?
 
-        @calculated_count += 1
-        baseline
+          counts = buckets.map { |bucket| events_by_bucket.fetch(bucket, 0) }
+          next if counts.sum.zero?
+
+          baselines[pair] = Commands::UpsertBaseline.call(
+            error_type: error_type, platform: platform, baseline_type: baseline_type,
+            period_start: period_start, period_end: period_end,
+            stats: calculate_statistics(counts), count: counts.sum, sample_size: counts.size, stored: stored_for_type
+          )
+          @calculated_count += 1
+        end
       end
 
-      # @return [Array<Integer>] one count per bucket in [period_start, period_end)
+      # { [error_type, platform] => { bucket => events } } for the buckets that
+      # had events: occurrence rows and event-count buckets, summed. Two
+      # grouped queries for every pair, where each pair ran its own two.
       #
+      # Only the buckets with events come back (`series: false`); the quiet
+      # ones are filled in per pair from lookback_buckets. Asking groupdate to
+      # fill them here would hold every pair's whole lookback in memory at once.
+      def events_by_pair(period, period_start, period_end, only)
+        logs = ErrorLog.table_name
+        pair_columns = [ "#{logs}.error_type", "#{logs}.platform" ]
+        options = groupdate_options(period, period_start, period_end).merge(series: false)
+        events = Hash.new { |by_pair, pair| by_pair[pair] = Hash.new(0) }
+
+        occurrence_rows(only).group(*pair_columns).group_by_period(period, self.class.time_column, **options).count
+                             .each { |(error_type, platform, bucket), rows| events[[ error_type, platform ]][bucket] += rows }
+        if event_counts_available?
+          scoped(EventCount.joins(:error_log), only)
+            .group(*pair_columns).group_by_period(period, self.class.bucket_column, **options).sum(:count)
+            .each { |(error_type, platform, bucket), shed| events[[ error_type, platform ]][bucket] += shed.to_i }
+        end
+        events
+      end
+
+      # Every bucket of the lookback, keyed as groupdate keys them: the
+      # samples of a baseline, the quiet ones included. Built by groupdate
+      # from the same options as the counts, so the two always agree on where
+      # an hour, a day or a week starts; it runs no query for this.
+      def lookback_buckets(period, period_start, period_end)
+        ErrorLog.none.group_by_period(period, :occurred_at, **groupdate_options(period, period_start, period_end)).count.keys
+      end
+
       # Week boundaries and time zone are passed explicitly so the buckets
       # line up with the Rails `beginning_of_week` / `Time.current` calls the
       # period bounds and the anomaly check use. Groupdate's own default week
       # starts on Sunday; Rails' starts on Monday, and with the two disagreeing
       # a Sunday event and a Monday event landed in one bucket instead of two.
-      def bucket_counts(error_type, platform, period, period_start, period_end)
+      def groupdate_options(period, period_start, period_end)
         options = { range: period_start...period_end, time_zone: Time.zone }
         options[:week_start] = Date.beginning_of_week if period == :week # groupdate rejects it for other periods
+        options
+      end
 
-        counts = self.class.counting_relation(error_type, platform)
-                     .group_by_period(period, self.class.time_column, **options)
-                     .count
-        buckets = self.class.bucket_relation(error_type, platform)
-        if buckets
-          shed = buckets.group_by_period(period, self.class.bucket_column, **options).sum(:count)
-          counts = counts.merge(shed) { |_period, rows, bucketed| rows + bucketed.to_i }
+      # The baselines already stored for these periods, read in one query for
+      # the three types and every pair:
+      # { baseline_type => { [error_type, platform] => ErrorBaseline } }.
+      def stored_baselines(periods, only: nil)
+        rows = periods.each_value.map do |baseline_type, _period, period_start, _period_end|
+          ErrorBaseline.where(baseline_type: baseline_type, period_start: period_start)
+        end.reduce(:or)
+        rows = rows.where(error_type: only.first, platform: only.last) if only
+
+        rows.each_with_object({}) do |baseline, by_type|
+          (by_type[baseline.baseline_type] ||= {})[[ baseline.error_type, baseline.platform ]] = baseline
         end
-        counts.values
+      end
+
+      # The single-pair, single-period entry points, and one pair's samples.
+      def calculate_hourly_baseline(error_type, platform)
+        calculate_one(:hourly, error_type, platform)
+      end
+
+      def calculate_daily_baseline(error_type, platform)
+        calculate_one(:daily, error_type, platform)
+      end
+
+      def calculate_weekly_baseline(error_type, platform)
+        calculate_one(:weekly, error_type, platform)
+      end
+
+      def calculate_one(kind, error_type, platform)
+        pair = [ error_type, platform ]
+        one = periods.slice(kind)
+        calculate_period(*one.fetch(kind), stored: stored_baselines(one, only: pair), only: pair)[pair]
+      end
+
+      # @return [Array<Integer>] one count per bucket in [period_start, period_end)
+      def bucket_counts(error_type, platform, period, period_start, period_end)
+        pair = [ error_type, platform ]
+        events = events_by_pair(period, period_start, period_end, pair).fetch(pair, {})
+        lookback_buckets(period, period_start, period_end).map { |bucket| events.fetch(bucket, 0) }
+      end
+
+      # The events counting_relation counts, for every pair or for one.
+      def occurrence_rows(only)
+        if defined?(ErrorOccurrence) && ErrorOccurrence.table_exists?
+          scoped(ErrorOccurrence.joins(:error_log), only)
+        else
+          scoped(ErrorLog.all, only)
+        end
+      end
+
+      def scoped(relation, only)
+        return relation unless only
+
+        relation.where(ErrorLog.table_name => { error_type: only.first, platform: only.last })
+      end
+
+      # EventCount answers table_exists? from the database every time, so it
+      # is asked once for a run, not once for every pair and period.
+      def event_counts_available?
+        return @event_counts_available if defined?(@event_counts_available)
+
+        @event_counts_available = defined?(EventCount) && EventCount.table_exists?
       end
 
       # === Pure algorithm methods (no database access) ===

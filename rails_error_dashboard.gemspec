@@ -159,16 +159,16 @@ Documentation: https://AnjanJ.github.io/rails_error_dashboard
   spec.add_dependency "concurrent-ruby", "~> 1.3", ">= 1.3.7"
 
   # Development and testing dependencies
-  spec.add_development_dependency "rspec-rails", "~> 7.0"
+  spec.add_development_dependency "rspec-rails", "~> 8.1"
   spec.add_development_dependency "factory_bot_rails", "~> 6.4"
   spec.add_development_dependency "faker", "~> 3.0"
   spec.add_development_dependency "database_cleaner-active_record", "~> 2.0"
   spec.add_development_dependency "shoulda-matchers", "~> 8.0"
-  spec.add_development_dependency "webmock", "~> 3.0"
+  spec.add_development_dependency "webmock", "~> 6.0"
   spec.add_development_dependency "simplecov", "~> 1.1"
   # Note: sqlite3 is specified in the Gemfile
 
   # System tests (browser-based UI testing)
   spec.add_development_dependency "capybara", "~> 3.40"
-  spec.add_development_dependency "cuprite", "~> 0.15"
+  spec.add_development_dependency "cuprite", "~> 1.0"
 end

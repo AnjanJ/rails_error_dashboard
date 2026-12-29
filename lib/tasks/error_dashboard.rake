@@ -380,13 +380,13 @@ namespace :rails_error_dashboard do
     count = 0
     start_time = Time.current
 
-    # Process in batches with progress indicator
-    RailsErrorDashboard::ErrorLog.where(application_id: nil).find_in_batches(batch_size: 1000) do |batch|
-      batch.each do |error|
-        error.update_column(:application_id, app.id)
-        count += 1
-        print "." if count % 100 == 0
-      end
+    # One UPDATE for each batch of 1,000 rows, with a dot for each, not one a
+    # row: every row takes the same application (hardening-1-0-rc2/REQ-98).
+    # update_all, like the update_column it replaces, runs no callback and no
+    # validation.
+    RailsErrorDashboard::ErrorLog.where(application_id: nil).in_batches(of: 1000) do |batch|
+      count += batch.update_all(application_id: app.id)
+      print "."
     end
 
     elapsed = (Time.current - start_time).round(2)
@@ -394,7 +394,9 @@ namespace :rails_error_dashboard do
     puts "\n\n✓ Backfill complete!"
     puts "  Processed: #{count} errors"
     puts "  Time elapsed: #{elapsed} seconds"
-    puts "  Rate: #{(count / elapsed).round(0)} errors/sec"
+    # A backfill that takes under 5 ms has an elapsed time of 0.0, and a rate of
+    # Infinity can't be rounded: the task raised here, after its work was done.
+    puts "  Rate: #{(count / elapsed).round(0)} errors/sec" if elapsed.positive?
 
     puts "\n" + "=" * 80 + "\n"
   end
@@ -435,12 +437,17 @@ namespace :rails_error_dashboard do
     puts "\n" + "-" * 80
 
     # Error counts
+    # Counted once each: the total is also what every platform's share is of,
+    # and it was counted again for each platform printed
+    # (hardening-1-0-rc2/REQ-98).
     errors = app.error_logs
+    total = errors.count
+    resolved = errors.resolved.count
     puts "\nERROR COUNTS:"
-    puts "  Total: #{errors.count}"
+    puts "  Total: #{total}"
     puts "  Unresolved: #{errors.unresolved.count}"
-    puts "  Resolved: #{errors.resolved.count}"
-    puts "  Resolution Rate: #{errors.count.zero? ? 'N/A' : "#{(errors.resolved.count.to_f / errors.count * 100).round(1)}%"}"
+    puts "  Resolved: #{resolved}"
+    puts "  Resolution Rate: #{total.zero? ? 'N/A' : "#{(resolved.to_f / total * 100).round(1)}%"}"
 
     # Time-based stats
     puts "\nTIME-BASED STATS:"
@@ -465,13 +472,13 @@ namespace :rails_error_dashboard do
       puts "\nPLATFORM BREAKDOWN:"
       platforms.sort_by { |_, count| -count }.each do |platform, count|
         platform_name = platform || "Unknown"
-        percentage = (count.to_f / errors.count * 100).round(1)
+        percentage = (count.to_f / total * 100).round(1)
         puts "  #{platform_name}: #{count} (#{percentage}%)"
       end
     end
 
     # Recent activity
-    recent = errors.order(occurred_at: :desc).limit(5)
+    recent = errors.order(occurred_at: :desc).limit(5).to_a
     if recent.any?
       puts "\nRECENT ERRORS:"
       recent.each do |error|
@@ -687,15 +694,16 @@ namespace :rails_error_dashboard do
     digested = 0
     failed = 0
     scope.in_batches(of: 1000) do |batch|
-      batch.pluck(:id, :session_id).each do |id, raw|
+      # One UPDATE for each session in the batch, not one a row: a session's
+      # occurrences take the same digest (hardening-1-0-rc2/REQ-98).
+      batch.pluck(:id, :session_id).group_by(&:last).each do |raw, rows|
         digest = filter.digest_session_id(raw)
         next if digest == raw # already a digest that the SQL prefilter let through
 
         if digest
-          RailsErrorDashboard::ErrorOccurrence.where(id: id).update_all(session_id: digest)
-          digested += 1
+          digested += RailsErrorDashboard::ErrorOccurrence.where(id: rows.map(&:first)).update_all(session_id: digest)
         else
-          failed += 1
+          failed += rows.size
         end
       end
     end

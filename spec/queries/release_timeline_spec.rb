@@ -128,7 +128,7 @@ RSpec.describe RailsErrorDashboard::Queries::ReleaseTimeline do
 
       it "falls back to counting group rows when occurrences do not carry a release" do
         create(:error_log, :with_version, application: app, app_version: "1.0.0", occurred_at: 2.days.ago)
-        allow(RailsErrorDashboard::ErrorOccurrence).to receive(:column_names).and_return(%w[id error_log_id occurred_at])
+        stub_column_names(RailsErrorDashboard::ErrorOccurrence, only: %w[id error_log_id occurred_at])
 
         releases = described_class.call(30, application_id: app.id)[:releases]
         expect(releases.map { |r| [ r[:version], r[:total_errors] ] }).to eq([ [ "1.0.0", 1 ] ])
@@ -355,7 +355,7 @@ RSpec.describe RailsErrorDashboard::Queries::ReleaseTimeline do
 
     context "column guards" do
       it "returns empty results when app_version column does not exist" do
-        allow(RailsErrorDashboard::ErrorLog).to receive(:column_names).and_return([])
+        stub_column_names(RailsErrorDashboard::ErrorLog, only: [])
 
         result = described_class.call(30)
         expect(result[:releases]).to be_empty

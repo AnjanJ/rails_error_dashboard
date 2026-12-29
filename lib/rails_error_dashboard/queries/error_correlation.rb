@@ -26,36 +26,40 @@ module RailsErrorDashboard
 
       # Get error statistics grouped by app version
       # @return [Hash] Version => { count, error_types, critical_count, platforms }
+      #
+      # Five grouped queries for every version, read once: problematic_releases
+      # reads the same figures. It used to run four queries for each version
+      # (hardening-1-0-rc2/REQ-95).
       def errors_by_version
         return {} unless has_version_column?
 
-        versions = base_query
-          .where.not(app_version: nil)
-          .group(:app_version)
-          .count
+        @errors_by_version ||= begin
+          versioned = base_query.where.not(app_version: nil)
+          counts = versioned.group(:app_version).count
+          first_seen = versioned.group(:app_version).minimum(:occurred_at)
+          last_seen = versioned.group(:app_version).maximum(:occurred_at)
+          platforms = values_by(versioned.platform_listed.where.not(platform: nil).distinct.pluck(:app_version, :platform))
 
-        versions.each_with_object({}) do |(version, count), result|
-          errors = base_query.where(app_version: version)
+          # Groups per (version, error type). Both the unique-types count and
+          # the critical count come from it: severity is a Ruby-side reading of
+          # error_type, not a column.
+          groups_by_type = Hash.new { |by_version, version| by_version[version] = {} }
+          versioned.group(:app_version, :error_type).count.each do |(version, error_type), groups|
+            groups_by_type[version][error_type] = groups
+          end
 
-          # Pluck error_types once; both the unique-types count and the critical
-          # count classify off this string array. Avoids loading full ErrorLog
-          # records into memory just to compute counts (severity is a Ruby-side
-          # method on error_type, not a column).
-          types_for_version = errors.pluck(:error_type)
-          error_types = types_for_version.uniq.size
-          critical_count = types_for_version.count { |t| Services::SeverityClassifier.classify(t) == :critical }
+          counts.each_with_object({}) do |(version, count), result|
+            types = groups_by_type.fetch(version, {})
 
-          # Get platforms for this version
-          platforms = errors.platform_listed.distinct.pluck(:platform).compact
-
-          result[version] = {
-            count: count,
-            error_types: error_types,
-            critical_count: critical_count,
-            platforms: platforms,
-            first_seen: errors.minimum(:occurred_at),
-            last_seen: errors.maximum(:occurred_at)
-          }
+            result[version] = {
+              count: count,
+              error_types: types.size,
+              critical_count: types.sum { |error_type, groups| Services::SeverityClassifier.classify(error_type) == :critical ? groups : 0 },
+              platforms: platforms.fetch(version, []),
+              first_seen: first_seen[version],
+              last_seen: last_seen[version]
+            }
+          end
         end
       end
 
@@ -64,23 +68,22 @@ module RailsErrorDashboard
       def errors_by_git_sha
         return {} unless has_git_sha_column?
 
-        shas = base_query
-          .where.not(git_sha: nil)
-          .group(:git_sha)
-          .count
+        # Five grouped queries for every SHA, where there were four for each.
+        with_sha = base_query.where.not(git_sha: nil)
+        counts = with_sha.group(:git_sha).count
+        error_types = with_sha.group(:git_sha).distinct.count(:error_type)
+        first_seen = with_sha.group(:git_sha).minimum(:occurred_at)
+        last_seen = with_sha.group(:git_sha).maximum(:occurred_at)
+        # Associated versions (may be several)
+        versions = values_by(with_sha.where.not(app_version: nil).distinct.pluck(:git_sha, :app_version))
 
-        shas.each_with_object({}) do |(sha, count), result|
-          errors = base_query.where(git_sha: sha)
-
-          # Get associated version (may be multiple)
-          versions = errors.distinct.pluck(:app_version).compact
-
+        counts.each_with_object({}) do |(sha, count), result|
           result[sha] = {
             count: count,
-            error_types: errors.distinct.pluck(:error_type).count,
-            app_versions: versions,
-            first_seen: errors.minimum(:occurred_at),
-            last_seen: errors.maximum(:occurred_at)
+            error_types: error_types[sha] || 0,
+            app_versions: versions.fetch(sha, []),
+            first_seen: first_seen[sha],
+            last_seen: last_seen[sha]
           }
         end
       end
@@ -116,8 +119,13 @@ module RailsErrorDashboard
 
       # Find users affected by multiple different error types
       # @param min_error_types [Integer] Minimum number of different error types (default: 2)
+      # @param emails_for [Integer, nil] How many of the returned users, from
+      #   the top, get their email looked up; every one when nil. The rest keep
+      #   "User #<id>". The whole list is returned either way, so the caller
+      #   can count it, but a page that shows twenty rows asks the host's user
+      #   table for twenty users, in one query (hardening-1-0-rc2/REQ-95).
       # @return [Array<Hash>] Users with multiple error type exposure
-      def multi_error_users(min_error_types: 2)
+      def multi_error_users(min_error_types: 2, emails_for: nil)
         users_with_errors = base_query
           .where.not(user_id: nil)
           .group(:user_id, :error_type)
@@ -126,7 +134,7 @@ module RailsErrorDashboard
         # Group by user_id
         users_by_id = users_with_errors.group_by { |(user_id, _), _| user_id }
 
-        users_by_id
+        users = users_by_id
           .select { |_, error_data| error_data.count >= min_error_types }
           .map do |user_id, error_data|
             error_type_names = error_data.map { |(_, type), _| type }
@@ -134,13 +142,16 @@ module RailsErrorDashboard
 
             {
               user_id: user_id,
-              user_email: find_user_email(user_id),
+              user_email: "User ##{user_id}",
               error_types: error_type_names,
               error_type_count: error_type_names.count,
               total_errors: total_errors
             }
           end
           .sort_by { |u| -u[:error_type_count] }
+
+        emails = UserEmails.call(users.first(emails_for || users.size).map { |user| user[:user_id] })
+        users.each { |user| user[:user_email] = emails.fetch(user[:user_id], user[:user_email]) }
       end
 
       # Calculate user overlap between two error types
@@ -266,9 +277,12 @@ module RailsErrorDashboard
       # ranked a type with many one-off groups above one that fired all day.
       def platform_specific_errors
         platforms = app_scope.platform_listed.distinct.pluck(:platform).compact
-        counts_by_platform = platforms.index_with do |platform|
-          Queries::EventVolume.by_group_attribute(app_scope.where(platform: platform), :error_type, @start_date)
-                              .select { |_, count| count.positive? }
+        # One breakdown by platform and error type for every platform, not one
+        # by error type per platform.
+        counts_by_platform = platforms.index_with { {} }
+        Queries::EventVolume.by_group_attributes(app_scope.platform_listed, [ :platform, :error_type ], @start_date)
+                            .each do |(platform, error_type), count|
+          counts_by_platform[platform][error_type] = count if count.positive? && counts_by_platform.key?(platform)
         end
 
         counts_by_platform.each_with_object({}) do |(platform, counts_by_type), result|
@@ -318,13 +332,14 @@ module RailsErrorDashboard
         ErrorLog.column_names.include?("git_sha")
       end
 
-      # Find user email
-      def find_user_email(user_id)
-        user_model = RailsErrorDashboard.configuration.user_model
-        user = user_model.constantize.find_by(id: user_id)
-        user&.email || "User ##{user_id}"
-      rescue StandardError
-        "User ##{user_id}"
+      # [[key, value], ...] rows of a DISTINCT pluck, to { key => [values] }.
+      #
+      # The values are sorted, without regard to case. A DISTINCT has no order
+      # of its own, so the list used to come out in whatever order the
+      # database scanned the rows, which differs between adapters and changed
+      # when the per-version queries became one.
+      def values_by(pairs)
+        pairs.group_by(&:first).transform_values { |rows| rows.map(&:last).sort_by { |value| value.to_s.downcase } }
       end
 
       # Calculate percentage

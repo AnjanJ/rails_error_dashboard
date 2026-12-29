@@ -34,10 +34,9 @@ module RailsErrorDashboard
     # User association - works with both single and separate database
     # When using separate database, joins are not possible, but Rails
     # will automatically fetch users in a separate query when using includes()
-    # Only define association if User model exists
-    if defined?(::User)
-      belongs_to :user, optional: true
-    end
+    # The host's user model, or a `user` that answers nil where it has none
+    # (ErrorLogsRecord.belongs_to_host_user).
+    belongs_to_host_user
 
     # Association for tracking individual error occurrences
     has_many :error_occurrences, class_name: "RailsErrorDashboard::ErrorOccurrence", dependent: :destroy
@@ -56,7 +55,12 @@ module RailsErrorDashboard
 
     # Comments used as internal audit trail for workflow actions (snooze, mute, status changes).
     # Manual comment form removed in v0.6 — discussion now lives on issue tracker.
-    has_many :comments, class_name: "RailsErrorDashboard::ErrorComment", foreign_key: :error_log_id, dependent: :destroy
+    #
+    # inverse_of is spelled out: naming foreign_key turns off Rails' automatic
+    # inverse, and without one a comment built through `error.comments` loaded
+    # its error again to validate it (hardening-1-0-rc2/REQ-100).
+    has_many :comments, class_name: "RailsErrorDashboard::ErrorComment", foreign_key: :error_log_id,
+                        inverse_of: :error_log, dependent: :destroy
 
     # Cascade pattern associations
     # parent_cascade_patterns: patterns where this error is the CHILD (errors that cause this error)
@@ -492,38 +496,16 @@ module RailsErrorDashboard
       false
     end
 
-    private
-
-    # Override user association to use configured user model
-    def self.belongs_to(*args, **options)
-      if args.first == :user
-        user_model = RailsErrorDashboard.configuration.user_model
-        options[:class_name] = user_model if user_model.present?
-      end
-      super
-    end
-
-    # Public method: Get user impact percentage
-    def user_impact_percentage
-      return 0 unless user_id.present?
-
-      affected_users = Services::PriorityScoreCalculator.unique_users_affected(error_type)
-      return 0 if affected_users.zero?
-
-      # Get total active users from config or estimate
-      total_users = RailsErrorDashboard.configuration.total_users_for_impact || estimate_total_users
-      return 0 if total_users.zero?
-
-      ((affected_users.to_f / total_users) * 100).round(1)
-    end
-
-    def estimate_total_users
-      # Estimate based on users who had any activity in last 30 days
-      if defined?(::User)
-        ::User.where("created_at >= ?", 30.days.ago).count
-      else
-        100 # Default fallback
-      end
+    # The e-mail of the host's user for this error, or nil: no user model, no
+    # such user, a model without an e-mail. Never raises. The host's model is
+    # the host's code, and this is read while an alert is built and while the
+    # error page is drawn (hardening-1-0-rc2/REQ-104).
+    # @return [String, nil]
+    def user_email
+      host_user = user
+      host_user.email.presence if host_user.respond_to?(:email)
+    rescue StandardError
+      nil
     end
   end
 end

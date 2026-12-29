@@ -297,13 +297,14 @@ module RailsErrorDashboard
 
         # Dispatch flush asynchronously via background job (zero I/O in request path).
         # Falls back to synchronous command if job enqueue fails.
-        def dispatch_flush(raise_snapshot, rescue_snapshot, sync: false)
+        def dispatch_flush(raise_snapshot, rescue_snapshot, sync: false, application_id: :lookup)
           return if raise_snapshot.empty? && rescue_snapshot.empty?
 
           if sync
             Commands::FlushSwallowedExceptions.call(
               raise_counts: raise_snapshot,
-              rescue_counts: rescue_snapshot
+              rescue_counts: rescue_snapshot,
+              application_id: application_id
             )
           else
             SwallowedExceptionFlushJob.perform_later(raise_snapshot, rescue_snapshot)
@@ -320,6 +321,9 @@ module RailsErrorDashboard
 
         # Flush all threads on shutdown (best-effort)
         def flush_all_threads!
+          # The application every thread's rows are filed under, looked up
+          # once, by the first thread that has something to flush.
+          application_id = :lookup
           Thread.list.each do |thread|
             raises = thread[RAISE_THREAD_KEY]
             rescues = thread[RESCUE_THREAD_KEY]
@@ -333,7 +337,8 @@ module RailsErrorDashboard
             thread[FLUSH_THREAD_KEY] = nil
             thread[DEADLINE_THREAD_KEY] = nil
 
-            dispatch_flush(raise_snapshot, rescue_snapshot, sync: true)
+            application_id = Commands::FlushSwallowedExceptions.current_application_id if application_id == :lookup
+            dispatch_flush(raise_snapshot, rescue_snapshot, sync: true, application_id: application_id)
           end
         rescue => e
           RailsErrorDashboard::Logger.debug(

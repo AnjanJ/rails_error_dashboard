@@ -10,9 +10,10 @@ module RailsErrorDashboard
     # but history that never recurs would otherwise stay unbadged and
     # unfilterable forever.
     #
-    # Runs in batches, one UPDATE per row: the value is inside a JSON text
-    # column, so it has to be parsed in Ruby and no portable single UPDATE can
-    # do it across PostgreSQL, MySQL and SQLite.
+    # Runs in batches, and in each batch one UPDATE for the rows that take the
+    # same environment (hardening-1-0-rc2/REQ-98). The value is inside a JSON
+    # text column, so it has to be parsed in Ruby and no portable single UPDATE
+    # can do it across PostgreSQL, MySQL and SQLite.
     class BackfillEnvironments
       BATCH_SIZE = 500
       COLUMN_LIMIT = 64
@@ -34,12 +35,16 @@ module RailsErrorDashboard
         left = 0
         ErrorLog.where(environment: nil).where.not(environment_info: nil)
                 .in_batches(of: @batch_size) do |batch|
+          ids_by_environment = Hash.new { |ids, env| ids[env] = [] }
           batch.pluck(:id, :environment_info).each do |id, raw|
             env = rails_env_from(raw)
-            next if env.nil?
+            ids_by_environment[env] << id if env
+          end
 
-            changed = fill(id, env)
-            changed.nil? ? left += 1 : updated += changed
+          ids_by_environment.each do |env, ids|
+            changed, refused = fill_all(ids, env)
+            updated += changed
+            left += refused
           end
         end
         # Analytics groups by environment, and its result is cached.
@@ -48,6 +53,23 @@ module RailsErrorDashboard
       end
 
       private
+
+      # The rows of a batch that take one environment, in one UPDATE. When the
+      # unique index refuses it, at least one of the rows can't take the
+      # environment and the savepoint has undone the others with it, so each
+      # is tried on its own, as every row used to be: the ones that can are
+      # filled in and the others are left.
+      # @return [Array(Integer, Integer)] rows changed, rows the index refused
+      def fill_all(ids, env)
+        changed = fill(ids, env)
+        return [ changed, 0 ] if changed
+        return [ 0, 1 ] if ids.one?
+
+        ids.each_with_object([ 0, 0 ]) do |id, counts|
+          one = fill(id, env)
+          one.nil? ? counts[1] += 1 : counts[0] += one
+        end
+      end
 
       # Giving an open error an environment changes its group identity, and an
       # open error may hold that identity already: pre-0.12 history, reopened,

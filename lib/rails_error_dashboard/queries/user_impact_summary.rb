@@ -60,17 +60,17 @@ module RailsErrorDashboard
 
         total_users = effective_total_users
 
+        # Each row's message, severity and link: the most recently seen group
+        # of its type that has a user. Taken from app_scope for the same reason
+        # as the counts -- a first-seen scope has no sample for an older error,
+        # and the row rendered with no message and nothing to click. One query
+        # for every row; it was one per error type, for every type before the
+        # page was cut to size (hardening-1-0-rc2/REQ-95).
+        samples = LatestGroupByType.call(app_scope.where.not(user_id: nil), user_counts.keys)
+
         user_counts.map do |error_type, unique_users|
           occurrences = occurrence_counts[error_type] || 0
-          # The row's message, severity and link: the most recently seen group
-          # of this type. Taken from app_scope for the same reason as the
-          # counts -- a first-seen scope has no sample for an older error, and
-          # the row rendered with no message and nothing to click.
-          # COALESCE, not a bare last_seen_at DESC: PostgreSQL sorts NULLs
-          # FIRST in descending order, so a row from before the column existed
-          # would outrank every live one there.
-          sample = app_scope.where(error_type: error_type).where.not(user_id: nil)
-                            .order(Arel.sql("COALESCE(last_seen_at, occurred_at) DESC"), id: :desc).first
+          sample = samples[error_type]
           impact_pct = total_users && total_users > 0 ? (unique_users.to_f / total_users * 100).round(1) : nil
 
           {

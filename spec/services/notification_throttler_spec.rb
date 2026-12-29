@@ -251,8 +251,7 @@ RSpec.describe RailsErrorDashboard::Services::NotificationThrottler do
 
     context "when the last_notified_at column is absent (migration not run yet)" do
       before do
-        allow(RailsErrorDashboard::ErrorLog).to receive(:column_names)
-          .and_return(RailsErrorDashboard::ErrorLog.column_names - [ "last_notified_at" ])
+        stub_column_names(RailsErrorDashboard::ErrorLog, without: %w[last_notified_at])
       end
 
       it "falls back to the in-process cooldown without touching the column" do

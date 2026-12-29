@@ -58,6 +58,17 @@ module RailsErrorDashboard
         new(scope, from, to).by_group_attribute(column)
       end
 
+      # Same window, grouped by several columns of the GROUP row at once:
+      # { [value, value] => Integer }.
+      #
+      # A caller that needs two groupings (events by platform AND error type)
+      # asks here once. Filtering the scope by the first column and calling
+      # by_group_attribute for each of its values is the same answer at one
+      # round of queries per value, on every page load (hardening-1-0-rc2/REQ-95).
+      def self.by_group_attributes(scope, columns, from, to = nil)
+        new(scope, from, to).by_group_attributes(*columns)
+      end
+
       def initialize(scope, from, to = nil)
         @scope = scope
         @from = from
@@ -106,6 +117,32 @@ module RailsErrorDashboard
         occurrence_events_by_attribute(column).each { |k, n| totals[k] += n }
         bucketed_events_by_attribute(column).each { |k, n| totals[k] += n }
         untracked_events_by_attribute(column).each { |k, n| totals[k] += n }
+        totals
+      end
+
+      # Events in the window, grouped by two or more columns on the ErrorLog
+      # row: { [value, value] => Integer }. The same three terms as
+      # by_group_attribute, each grouped by every column in one query, so the
+      # parts of any one value sum to what by_group_attribute reports for it.
+      def by_group_attributes(*columns)
+        totals = Hash.new(0)
+        occurrence_events_by_attribute(columns).each { |k, n| totals[k] += n }
+        bucketed_events_by_attribute(columns).each { |k, n| totals[k] += n }
+        untracked_events_by_attribute(columns).each { |k, n| totals[k] += n }
+        totals
+      end
+
+      # Events in the window, bucketed by day within each value of a column on
+      # the ErrorLog row: { value => { Date => Integer } }.
+      #
+      # The day is the one by_day reports: the day each event HAPPENED, in the
+      # reporting zone, with the offset in force at that instant. A value's
+      # hash holds only the days it had events on.
+      def by_day_and_attribute(column)
+        totals = Hash.new { |by_value, value| by_value[value] = Hash.new(0) }
+        occurrence_events_by_day_and_attribute(column).each { |(value, day), n| totals[value][day] += n }
+        bucketed_events_by_day_and_attribute(column).each { |(value, day), n| totals[value][day] += n }
+        untracked_events_by_day_and_attribute(column).each { |(value, day), n| totals[value][day] += n }
         totals
       end
 
@@ -306,40 +343,111 @@ module RailsErrorDashboard
 
       # The three by-attribute terms. Each joins back to ErrorLog because the
       # attribute being grouped by lives on the GROUP, not on the event row.
-      def occurrence_events_by_attribute(column)
+      #
+      # `columns` is one column or an array of them. One column keys the
+      # result by its value; several key it by the array of their values,
+      # which is how ActiveRecord keys a count grouped by several columns.
+      def occurrence_events_by_attribute(columns)
         return {} unless occurrences_available?
 
+        occurrences_joined_to_groups.group(*group_columns(columns)).count
+      end
+
+      def bucketed_events_by_attribute(columns)
+        return {} unless buckets_available?
+
+        buckets_joined_to_groups.group(*group_columns(columns)).sum(:count)
+      end
+
+      # The untracked remainder is already resolved to (id, remainder), so the
+      # attribute is fetched for just those ids -- a bounded set, since only
+      # groups whose own occurred_at falls in the window can contribute.
+      def untracked_events_by_attribute(columns)
+        rows = untracked_groups
+        return {} if rows.empty?
+
+        attributes = untracked_group_attributes(columns)
+        totals = Hash.new(0)
+        rows.each { |id, remainder, _occurred_at| totals[attributes[id]] += remainder }
+        totals
+      end
+
+      # { group id => value }, or { group id => [value, value] } for several
+      # columns, for the groups with an untracked remainder.
+      def untracked_group_attributes(columns)
+        ids = untracked_groups.map(&:first)
+        return ErrorLog.where(id: ids).pluck(:id, columns).to_h unless columns.is_a?(Array)
+
+        ErrorLog.where(id: ids).pluck(:id, *columns).to_h { |id, *values| [ id, values ] }
+      end
+
+      # The three by-day-and-attribute terms, each keyed [value, Date].
+      def occurrence_events_by_day_and_attribute(column)
+        return {} unless occurrences_available?
+
+        table = ErrorOccurrence.table_name
+        fold_days(occurrences_joined_to_groups.group(*group_columns(column), day_expression(table, "occurred_at")).count)
+      end
+
+      def bucketed_events_by_day_and_attribute(column)
+        return {} unless buckets_available?
+
+        table = EventCount.table_name
+        fold_days(buckets_joined_to_groups.group(*group_columns(column), day_expression(table, "bucket_at")).sum(:count))
+      end
+
+      # Already in Ruby, as untracked_events_by_day is: the day is the one the
+      # group's own occurred_at falls on in the reporting zone.
+      def untracked_events_by_day_and_attribute(column)
+        rows = untracked_groups
+        return {} if rows.empty?
+
+        zone = self.class.reporting_zone
+        attributes = untracked_group_attributes(column)
+        totals = Hash.new(0)
+        rows.each do |id, remainder, occurred_at|
+          next unless occurred_at
+
+          totals[[ attributes[id], occurred_at.in_time_zone(zone).to_date ]] += remainder
+        end
+        totals
+      end
+
+      # { [value, day key] => n } with the day key the database returned, to
+      # { [value, Date] => n }. The key is turned into a day exactly as by_day
+      # turns it: folded in Ruby from a 15-minute UTC bin on SQLite, taken as
+      # the date the database computed elsewhere.
+      def fold_days(rows)
+        zone = self.class.reporting_zone
+        totals = Hash.new(0)
+        rows.each do |(value, key), n|
+          day = ruby_side_day_bucketing? ? to_utc_bin_time(key)&.in_time_zone(zone)&.to_date : to_date(key)
+          totals[[ value, day ]] += n if day
+        end
+        totals
+      end
+
+      def occurrences_joined_to_groups
         logs = ErrorLog.table_name
         window(
           ErrorOccurrence.where(error_log_id: group_ids)
                          .joins("INNER JOIN #{logs} ON #{logs}.id = #{ErrorOccurrence.table_name}.error_log_id"),
           ErrorOccurrence.table_name
-        ).group("#{logs}.#{column}").count
+        )
       end
 
-      def bucketed_events_by_attribute(column)
-        return {} unless buckets_available?
-
+      def buckets_joined_to_groups
         logs = ErrorLog.table_name
         window(
           EventCount.where(error_log_id: group_ids)
                     .joins("INNER JOIN #{logs} ON #{logs}.id = #{EventCount.table_name}.error_log_id"),
           EventCount.table_name,
           column: "bucket_at"
-        ).group("#{logs}.#{column}").sum(:count)
+        )
       end
 
-      # The untracked remainder is already resolved to (id, remainder), so the
-      # attribute is fetched for just those ids -- a bounded set, since only
-      # groups whose own occurred_at falls in the window can contribute.
-      def untracked_events_by_attribute(column)
-        rows = untracked_groups
-        return {} if rows.empty?
-
-        attributes = ErrorLog.where(id: rows.map(&:first)).pluck(:id, column).to_h
-        totals = Hash.new(0)
-        rows.each { |id, remainder, _occurred_at| totals[attributes[id]] += remainder }
-        totals
+      def group_columns(columns)
+        Array(columns).map { |column| "#{ErrorLog.table_name}.#{column}" }
       end
 
       def untracked_events

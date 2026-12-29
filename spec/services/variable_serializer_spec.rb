@@ -735,17 +735,17 @@ RSpec.describe RailsErrorDashboard::Services::VariableSerializer do
       RailsErrorDashboard.reset_configuration!
     end
 
+    # The flag is the check (hardening-1-0-rc2/REQ-106): it is set by any call
+    # to the nested inspect, the only slow code here, on any runner. A 25 ms
+    # wall-clock limit beside it failed on a slow runner with the flag unset,
+    # and its message said the nested inspect ran (run 42094206785).
     it "does not run a nested object's inspect through the default Struct allowlist" do
       struct = Struct.new(:payload).new(slow)
 
-      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       described_class.call({ wrapper: struct })
-      elapsed_ms = (Process.clock_gettime(Process::CLOCK_MONOTONIC) - started) * 1000
 
       expect($slow_inspect_called).to be(false),
         "Struct#inspect reached the nested object's own inspect"
-      expect(elapsed_ms).to be < 25,
-        "serialization took #{elapsed_ms.round(1)}ms -- the nested inspect ran"
     end
 
     it "still renders a plain Struct's own attributes" do

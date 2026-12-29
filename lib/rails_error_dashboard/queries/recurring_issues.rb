@@ -102,11 +102,14 @@ module RailsErrorDashboard
         return {} unless defined?(Services::PatternDetector)
 
         top_error_types = base_query.group(:error_type).count.sort_by { |_, count| -count }.first(5).to_h.keys
+        # One query for the five types' timestamps, not one each
+        # (hardening-1-0-rc2/REQ-95).
+        timestamps_by_type = base_query.where(error_type: top_error_types).pluck(:error_type, :occurred_at)
+                                       .group_by(&:first).transform_values { |rows| rows.map(&:last) }
 
         top_error_types.each_with_object({}) do |error_type, result|
-          timestamps = base_query.where(error_type: error_type).pluck(:occurred_at)
           pattern = Services::PatternDetector.analyze_cyclical_pattern(
-            timestamps: timestamps,
+            timestamps: timestamps_by_type.fetch(error_type, []),
             days: @days
           )
           result[error_type] = pattern if pattern[:pattern_strength] > 0.6

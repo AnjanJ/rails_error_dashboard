@@ -89,9 +89,15 @@ module RailsErrorDashboard
     # @return [Integer] number of occurrences deleted
     def self.delete_old_occurrences(cutoff)
       with_contexts = ErrorOccurrenceContext.table_exists?
+      buckets_usable = nil
       deleted = 0
 
       expired_occurrences(cutoff).in_batches(of: 1000) do |batch|
+        # Whether the bucket table is there, asked once for the pass, at its
+        # first batch. Each bucket write asked the database again: up to a
+        # thousand catalog queries a batch (hardening-1-0-rc2/REQ-98). A
+        # transient failure raises from here, as it did from the first write.
+        buckets_usable = EventCount.table_exists? if buckets_usable.nil?
         rows = batch.pluck(:id, :error_log_id, :occurred_at)
         events = Hash.new(0)
         rows.each { |_id, error_log_id, occurred_at| events[[ error_log_id, EventCount.bucket_for(occurred_at) ]] += 1 }
@@ -99,8 +105,9 @@ module RailsErrorDashboard
         # requires_new: inside a caller's transaction a plain one only joins
         # it, and the Rollback below would undo nothing.
         removed = ErrorOccurrence.transaction(requires_new: true) do
-          written = events.all? do |(error_log_id, bucket_at), count|
-            EventCount.accumulate(error_log_id: error_log_id, bucket_at: bucket_at, count: count) == :written
+          written = buckets_usable && events.all? do |(error_log_id, bucket_at), count|
+            EventCount.accumulate(error_log_id: error_log_id, bucket_at: bucket_at, count: count,
+                                  table_checked: true) == :written
           end
           raise ActiveRecord::Rollback unless written
 

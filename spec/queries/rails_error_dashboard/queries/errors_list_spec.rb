@@ -381,10 +381,18 @@ RSpec.describe RailsErrorDashboard::Queries::ErrorsList do
     end
 
     it "ignores the filter when the column is not migrated yet" do
-      without = RailsErrorDashboard::ErrorLog.column_names - [ "environment" ]
-      allow(RailsErrorDashboard::ErrorLog).to receive(:column_names).and_return(without)
+      stub_column_names(RailsErrorDashboard::ErrorLog, without: %w[environment])
 
       expect(described_class.call(environment: "staging")).to include(staging, production)
+    end
+  end
+
+  # hardening-1-0-rc2/REQ-96. The list reads each row's application only while
+  # it has an Application column, and never reads a row's user.
+  describe "what it preloads" do
+    it "is nothing: the caller preloads what it reads" do
+      expect(described_class.call({}).includes_values).to eq([])
+      expect(described_class.call(search: "boom").includes_values).to eq([])
     end
   end
 end

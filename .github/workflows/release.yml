@@ -33,7 +33,7 @@ jobs:
 
     steps:
       - name: Create Release PR or Publish Release
-        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
         id: release
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
@@ -85,7 +85,7 @@ jobs:
       # No bundler-cache anywhere in this workflow: what runs here is installed
       # fresh from RubyGems, never restored from a cache other workflows write.
       - name: Set up Ruby
-        uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
           ruby-version: ruby-3.4.12
           bundler-cache: false
@@ -93,12 +93,14 @@ jobs:
       - name: Install dependencies
         run: bundle install --jobs 4 --retry 3
 
+      # Same as test.yml: a fresh runner hasn't read Chrome's files from disk,
+      # and a cold start can pass the driver's limit; the 0.11.1 release run
+      # failed on exactly this (Ferrum::ProcessTimeoutError) with nothing wrong
+      # in the gem. Pay for the disk first, timed (hardening-1-0-rc2/T91).
+      - name: Read Chrome from disk
+        run: bundle exec bin/read-chrome
+
       - name: Run tests before publishing
-        env:
-          # Same as test.yml: Ferrum defaults to 10s waiting for Chrome's websocket
-          # URL and a cold runner can exceed it. The 0.11.1 release run failed on
-          # exactly this (Ferrum::ProcessTimeoutError) with nothing wrong in the gem.
-          FERRUM_PROCESS_TIMEOUT: 30
         run: bundle exec rspec
 
       - name: Run RuboCop before publishing
@@ -149,7 +151,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
           ruby-version: ruby-3.4.12
           bundler-cache: false

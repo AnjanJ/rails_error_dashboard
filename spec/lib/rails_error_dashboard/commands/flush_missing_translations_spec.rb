@@ -87,24 +87,32 @@ RSpec.describe RailsErrorDashboard::Commands::FlushMissingTranslations do
     app = create(:application, name: "Shop")
     RailsErrorDashboard.configuration.application_name = "Shop"
 
-    calls = 0
-    allow(model).to receive(:find_by).and_wrap_original do |m, *args, **kw|
-      calls += 1
-      if calls == 1
-        # Simulate the race: the row appears after our read, so our insert hits the unique index.
-        model.create!(locale: "en", translation_key: "k", application_id: app.id, miss_count: 10,
-                      first_seen_at: Time.current, last_seen_at: Time.current)
-        nil
-      else
-        m.call(*args, **kw)
-      end
+    # Simulate the race: the row appears right after the flush has read the
+    # table, so its insert hits the unique index. (Until
+    # hardening-1-0-rc2/REQ-98 the flush read each key with find_by, and this
+    # example hooked that call; it reads the snapshot's rows in one query now.)
+    inserts = 0
+    allow(model).to receive(:create!).and_wrap_original do |m, *args, **kw|
+      inserts += 1
+      m.call(*args, **kw)
+    end
+    raced = false
+    subscription = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+      next if raced || payload[:name] == "SCHEMA" || !payload[:sql].match?(/\A\s*SELECT\b.*#{model.table_name}/m)
+
+      raced = true
+      model.create!(locale: "en", translation_key: "k", application_id: app.id, miss_count: 10,
+                    first_seen_at: Time.current, last_seen_at: Time.current)
     end
 
     described_class.call(counts: { key("en", "k") => [ 1, nil ] })
 
-    expect(calls).to eq(2)
+    # The other writer's insert and this flush's own, which collided.
+    expect(inserts).to eq(2)
     expect(model.count).to eq(1)
     expect(model.last.miss_count).to eq(11)
+  ensure
+    ActiveSupport::Notifications.unsubscribe(subscription)
   end
 
   it "increments atomically in SQL rather than read-modify-write" do
