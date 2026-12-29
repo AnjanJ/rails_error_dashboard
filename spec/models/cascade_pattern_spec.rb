@@ -210,4 +210,25 @@ RSpec.describe RailsErrorDashboard::CascadePattern, type: :model do
       expect(pattern.strong_cascade?).to be true
     end
   end
+
+  # hardening-1-0-rc2/T103. What makes a cascade strong is set once, in
+  # CascadeDetector, and the model reads it there: its two copies of 0.7 and 3
+  # had left the detector's constants read by nothing.
+  describe "the thresholds it reads from CascadeDetector" do
+    before do
+      stub_const("RailsErrorDashboard::Services::CascadeDetector::MIN_CASCADE_PROBABILITY", 0.5)
+      stub_const("RailsErrorDashboard::Services::CascadeDetector::MIN_CASCADE_FREQUENCY", 2)
+    end
+
+    it "counts a pattern as high confidence from the detector's probability" do
+      pattern = create(:cascade_pattern, cascade_probability: 0.6)
+
+      expect(described_class.high_confidence).to include(pattern)
+    end
+
+    it "counts a pattern as strong from the detector's probability and frequency" do
+      expect(build(:cascade_pattern, cascade_probability: 0.6, frequency: 2).strong_cascade?).to be true
+      expect(build(:cascade_pattern, cascade_probability: 0.4, frequency: 2).strong_cascade?).to be false
+    end
+  end
 end
