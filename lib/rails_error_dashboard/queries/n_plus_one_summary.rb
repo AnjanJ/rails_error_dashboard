@@ -32,12 +32,13 @@ module RailsErrorDashboard
 
       def aggregated_patterns
         results = {}
+        fingerprints = Services::NplusOneDetector::Fingerprints.new
 
         base_query.select(:id, :breadcrumbs, :occurred_at).find_each(batch_size: 500) do |error_log|
           crumbs = parse_breadcrumbs(error_log.breadcrumbs)
           next if crumbs.empty?
 
-          patterns = Services::NplusOneDetector.call(crumbs)
+          patterns = Services::NplusOneDetector.call(crumbs, fingerprints: fingerprints)
           next if patterns.empty?
 
           patterns.each do |pattern|
