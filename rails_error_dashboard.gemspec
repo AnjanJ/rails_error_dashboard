@@ -170,5 +170,5 @@ Documentation: https://AnjanJ.github.io/rails_error_dashboard
 
   # System tests (browser-based UI testing)
   spec.add_development_dependency "capybara", "~> 3.40"
-  spec.add_development_dependency "cuprite", "~> 0.15"
+  spec.add_development_dependency "cuprite", "~> 1.0"
 end
