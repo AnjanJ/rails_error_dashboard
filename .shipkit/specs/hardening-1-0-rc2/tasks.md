@@ -1439,6 +1439,65 @@ Rules for these tasks, on top of the ones above:
     guide's 18 paths, nothing. Taking one path out fails two examples. Docs specs 212 examples, 0
     failures; full suite on SQLite 8,114 examples and on PostgreSQL 7,938, 0 failures, 29 pending.
 
+- [ ] **T100** The baseline calculation works through error types in slices → REQ-109
+  - Files: lib/rails_error_dashboard/services/baseline_calculator.rb, its spec
+  - Test: with the slice size made small, the buckets held at once stay within one slice while the number
+    of pairs grows, and every baseline equals what one pass over all pairs gives; it fails on main
+  - After: none
+  - Done when: the spec on SQLite and PostgreSQL, the baseline and query-growth specs, and a 1M-occurrence
+    run on PostgreSQL whose peak is far below main's +1,107 MB → 0 failures
+    Found 2026-12-29 by the pre-release performance test; agreed the same day ("yes to all", item 1).
+- [ ] **T101** Storm flushes take their groups in one order, and a failed drain says what it lost → REQ-110
+  - Files: lib/rails_error_dashboard/commands/flush_storm_counts.rb,
+    lib/rails_error_dashboard/services/storm_protection/gate.rb, their specs
+  - Test: two flushes of the same groups in opposite buffer order, run at once on PostgreSQL, both finish
+    with every count stored (they deadlock on main); a drain whose flush fails logs the counts it lost
+  - After: none
+  - Done when: the specs on PostgreSQL and SQLite, the storm and capture specs → 0 failures
+    Found 2026-12-29 by the pre-release performance test; agreed the same day ("yes to all", item 2).
+- [ ] **T102** Releases and co-occurring errors load only the rows they show → REQ-111
+  - Files: lib/rails_error_dashboard/queries/release_timeline.rb,
+    lib/rails_error_dashboard/queries/co_occurring_errors.rb, their specs
+  - Test: each returns what it returns on main, and the ErrorLog records it builds don't grow with the
+    groups in the window (Releases) or the frequent neighbours (co-occurring: at most the ones shown)
+  - After: none
+  - Done when: the specs and the dashboard query-growth spec on SQLite and PostgreSQL → 0 failures
+    Found 2026-12-29 by the pre-release performance test; agreed the same day ("yes to all", item 3).
+- [ ] **T103** Decide how cascade patterns stay bounded → (new requirement once decided)
+  - Files: to be decided
+  - Test: to be decided
+  - After: the maintainer's decision
+  - Done when: decided, and the change is in with its test
+    The performance test found every pair seen 3 or more times stored (64,535 patterns from one heavy
+    hour) and `CascadeDetector::MIN_CASCADE_PROBABILITY` read by nothing. Applying it at detection would hide
+    the 0.5 to 0.7 cascades the error page shows (`ErrorCascades` defaults to 0.5), and probability is only
+    known once a pattern is stored. Brought to the maintainer 2026-12-29.
+- [ ] **T104** A sync capture doesn't wait out a long storm flush's row lock
+  - Files: to be found (flush transaction size, or a lock timeout on the capture's write)
+  - Test: a sync capture behind a flush holding its group's lock returns within the capture budget
+  - After: none
+  - Done when: the test on PostgreSQL → 0 failures
+    Found 2026-12-29 by the pre-release performance test (1.51 s behind a 1.5 s lock). Also in rc.2.
+    Agreed 2026-12-29: due before 1.0.0, not rc.3.
+- [ ] **T105** Searching for a common word doesn't rescan the table to count it
+  - Files: to be found (a stored search column, or a capped count)
+  - Test: the count's plan on PostgreSQL uses an index at 50,000 groups, or the count is capped
+  - After: none
+  - Done when: the error list search specs → 0 failures and the 50,000-group time measured
+    Found 2026-12-29 (1.5 to 2.4 s at 50,000 groups). Also in rc.2. Due before 1.0.0, not rc.3.
+- [ ] **T106** The breadcrumb and system-health pages aggregate without parsing every row in Ruby
+  - Files: the eight queries of T99
+  - Test: to be designed per adapter
+  - After: none
+  - Done when: their specs pass on SQLite, PostgreSQL and MySQL, and the 50,000-group time is measured
+    Found 2026-12-29 (0.5 to 1.2 s at 50,000 groups, 2.3 s over 365 days). Also in rc.2. Due before 1.0.0.
+- [ ] **T107** Occurrence retention writes its buckets a batch at a time
+  - Files: app/jobs/rails_error_dashboard/retention_cleanup_job.rb
+  - Test: statements per 1,000 occurrences don't grow with the buckets they fall in
+  - After: none
+  - Done when: the retention specs → 0 failures and the 100,000-row time measured
+    Found 2026-12-29 (35 s for 100,000 rows, about 4 statements per occurrence). Also in rc.2. Due before 1.0.0.
+
 ## After the gate
 Release steps, not tasks: each needs the maintainer's yes.
 
