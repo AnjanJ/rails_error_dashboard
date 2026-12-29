@@ -149,6 +149,24 @@ RSpec.describe "GitHub Actions workflows" do
     end
   end
 
+  # hardening-1-0-rc2/REQ-123 (T94). Gemfile.lock isn't committed, so each run
+  # resolves the newest gems, as a host installing RED does. A gem release that
+  # breaks the suite showed only at the next push (Cuprite 0.21, run
+  # 45803437179); a daily run on main shows it within a day.
+  describe "test.yml: the daily run" do
+    let(:triggers) { workflow("test.yml").then { |file| file["on"] || file[true] } }
+
+    it "runs the suite on main once a day, resolving gems afresh (hardening-1-0-rc2/REQ-123)" do
+      crons = Array(triggers["schedule"]).map { |entry| entry["cron"] }
+
+      expect(crons.size).to eq(1)
+      minute, hour, day, month, weekday = crons.first.split
+      expect([ minute, hour ]).to all(match(/\A\d+\z/))
+      expect([ day, month, weekday ]).to eq(%w[* * *])
+      expect(File.read(File.join(repo_root, ".gitignore"))).to match(%r{^/?Gemfile\.lock$})
+    end
+  end
+
   # 1.0's floors are Rails 7.2 and Ruby 3.3 (decision 0003), so CI runs every
   # supported Ruby against every supported Rails, and nothing older. Each Ruby
   # is a series, so setup-ruby takes its latest patch: ubuntu-26.04 builds
