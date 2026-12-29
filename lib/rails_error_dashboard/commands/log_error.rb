@@ -1060,20 +1060,35 @@ module RailsErrorDashboard
         ]
       end
 
-      # A connection timeout skips the fallback: Application.first would wait
-      # on the same starved pool for checkout_timeout again, on the request's
-      # thread (hardening-1-0-rc2, REQ-21). It reaches #call's rescue, which
-      # returns nil, or re-raises it in a worker so the job retries.
+      # The application this capture is filed under. When it can't be looked up,
+      # see #stored_application; with none to take, the error reaches #call's
+      # rescue, as any failed write does: one failure line and nil, or a raise
+      # in a worker when it is the store's, so the job tries again.
+      #
+      # A connection timeout goes there at once: another read would wait on the
+      # same starved pool for checkout_timeout again, on the request's thread
+      # (hardening-1-0-rc2, REQ-21).
       def find_or_create_application
-        Application.find_or_create_by_name(RailsErrorDashboard.resolved_application_name)
+        name = RailsErrorDashboard.resolved_application_name
+        Application.find_or_create_by_name(name)
       rescue ActiveRecord::ConnectionTimeoutError
         raise
       rescue => e
         Services::CaptureFailureLog.report("Commands::LogError#find_or_create_application", e, @exception) do
           "Failed to find/create application: #{e.message}"
         end
-        # Fallback: try to find any application or create default
-        Application.first || Application.create!(name: "Default Application")
+        stored_application(name) || raise
+      end
+
+      # The capture's own application, or the only one there is. Never one of
+      # several: in a database that applications share, the error would be filed
+      # under another one (hardening-1-0-rc2/REQ-112).
+      def stored_application(name)
+        own = Application.find_by(name: name)
+        return own if own
+
+        stored = Application.limit(2).to_a
+        stored.first if stored.one?
       end
 
       # Trigger notification callbacks for error logging
