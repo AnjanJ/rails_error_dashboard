@@ -55,9 +55,8 @@ module RailsErrorDashboard
     # Add +count+ shed events to (error_log_id, bucket_at), creating the row if
     # it is not there yet.
     #
-    # Adapter-portable by hand rather than via upsert_all: the increment has to
-    # read the existing value, and the ON CONFLICT / ON DUPLICATE KEY syntaxes
-    # differ. The UPDATE-first shape means the common case (a storm flushing
+    # For one bucket at a time; accumulate_all adds many events in one
+    # statement. The UPDATE-first shape means the common case (a storm flushing
     # repeatedly into the same hour) is a single statement, and the INSERT race
     # is resolved by retrying the UPDATE once.
     #
@@ -125,6 +124,101 @@ module RailsErrorDashboard
       )
       :unavailable
     end
+
+    # Adds many events to their buckets in ONE statement, creating the rows
+    # that are not there yet and adding to the ones that are
+    # (hardening-1-0-rc2/REQ-119). All of them land or none does. The statement
+    # carries one row for each bucket, so a caller with many events passes them
+    # a batch at a time.
+    #
+    # It doesn't ask whether the table is there: that is a catalog query each
+    # time, so the caller asks table_exists? once for its whole pass.
+    #
+    # @param events [Array<Array(Integer, Time)>] each event's error_log_id and
+    #   the time it happened
+    # @return [Symbol] :written or :unavailable, as for accumulate. A TRANSIENT
+    #   failure raises, as there.
+    def self.accumulate_all(events)
+      return :unavailable if events.empty? || events.any? { |error_log_id, _at| error_log_id.nil? }
+
+      now = Time.current
+      # Tallied by bucket first: a statement that names one bucket twice is
+      # refused by PostgreSQL. Sorted, so two writers that share buckets lock
+      # them in the same order.
+      rows = events.map { |error_log_id, at| [ error_log_id, bucket_for(at) ] }.tally.sort
+        .map do |(error_log_id, bucket_at), count|
+          { error_log_id: error_log_id, bucket_at: bucket_at, count: count, created_at: now, updated_at: now }
+        end
+
+      write_rows(rows)
+      :written
+    rescue *Commands::LogError::RETRYABLE_STORE_ERRORS => e
+      RailsErrorDashboard::Logger.debug(
+        "EventCount.accumulate_all hit a transient failure: #{e.class} - #{e.message}"
+      )
+      raise
+    rescue StandardError => e
+      RailsErrorDashboard::Logger.debug(
+        "EventCount.accumulate_all failed permanently: #{e.class} - #{e.message}"
+      )
+      :unavailable
+    end
+
+    # The one statement of accumulate_all, in the form the server takes. What
+    # differs is how each names the row that couldn't be inserted:
+    #
+    # - PostgreSQL and SQLite call it "excluded". The stored count carries the
+    #   table's name because PostgreSQL finds a bare "count" ambiguous here.
+    # - MySQL, from 8.0.19 on, takes an alias for it (insert_with_row_alias).
+    # - MariaDB and older MySQL read it with VALUES().
+    def self.write_rows(rows)
+      return insert_with_row_alias(rows) if row_alias_supported?
+
+      if connection.supports_insert_conflict_target?
+        upsert_all(rows, on_duplicate: Arel.sql(add_to_stored_sql { |column| "excluded.#{column}" }),
+                         unique_by: %i[error_log_id bucket_at], returning: false)
+      else
+        # No conflict target here: any unique index will do.
+        upsert_all(rows, on_duplicate: Arel.sql(add_to_stored_sql { |column| "VALUES(#{column})" }), returning: false)
+      end
+    end
+    private_class_method :write_rows
+
+    # MySQL 8.0.20 deprecates VALUES() in an upsert and warns on each one, and
+    # a host whose db_warnings_action is :raise would get no retention at all.
+    # upsert_all can't send the alias: given SQL of ours for the update, Rails
+    # leaves the alias out of the statement. So this one is written here, with
+    # every value cast by its column and quoted by the connection, as Rails does.
+    def self.insert_with_row_alias(rows)
+      columns = rows.first.keys
+      values = rows.map do |row|
+        "(#{columns.map { |column| connection.quote(type_for_attribute(column).serialize(row[column])) }.join(", ")})"
+      end
+      new_row = connection.quote_table_name("new_events")
+
+      connection.insert(
+        "INSERT INTO #{quoted_table_name} (#{columns.map { |column| connection.quote_column_name(column) }.join(", ")}) " \
+        "VALUES #{values.join(", ")} AS #{new_row} " \
+        "ON DUPLICATE KEY UPDATE #{add_to_stored_sql { |column| "#{new_row}.#{column}" }}",
+        "#{name} Bulk Upsert"
+      )
+    end
+    private_class_method :insert_with_row_alias
+
+    def self.row_alias_supported?
+      connection.adapter_name.match?(/mysql|trilogy/i) && !connection.mariadb? &&
+        connection.database_version >= "8.0.19"
+    end
+    private_class_method :row_alias_supported?
+
+    # What to do with a bucket that already has a row. The block names a quoted
+    # column of the row that couldn't be inserted.
+    def self.add_to_stored_sql
+      count = connection.quote_column_name("count")
+      updated_at = connection.quote_column_name("updated_at")
+      "#{count} = #{quoted_table_name}.#{count} + #{yield count}, #{updated_at} = #{yield updated_at}"
+    end
+    private_class_method :add_to_stored_sql
 
     # Whether the rollup table is usable.
     #

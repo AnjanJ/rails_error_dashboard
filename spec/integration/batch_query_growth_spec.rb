@@ -52,6 +52,29 @@ RSpec.describe "Batch query growth" do
       expect(occurrences.where(error_log_id: (few + many).map(&:id)).count).to eq(12)
     end
 
+    # hardening-1-0-rc2/REQ-119. Writes too, not only lookups: retention wrote
+    # each bucket on its own, up to four statements an occurrence.
+    it "runs the same statements for a batch that falls in 1 bucket and one that falls in 200 (hardening-1-0-rc2/REQ-119)" do
+      group = create(:error_log, occurred_at: 60.days.ago, last_seen_at: 1.day.ago)
+      edge = event_counts.bucket_for(40.days.ago)
+      seed = lambda do |spacing|
+        now = Time.current
+        occurrences.insert_all(Array.new(200) do |index|
+          { error_log_id: group.id, occurred_at: edge - (index * spacing), created_at: now, updated_at: now }
+        end)
+      end
+
+      seed.call(0)
+      one = QueryGrowth.measure { expect(job.delete_old_occurrences(cutoff)).to eq(200) }
+      expect(event_counts.pluck(:count)).to eq([ 200 ])
+      seed.call(event_counts::BUCKET_SECONDS)
+      many = QueryGrowth.measure { expect(job.delete_old_occurrences(cutoff)).to eq(200) }
+
+      expect(event_counts.order(:bucket_at).pluck(:count)).to eq([ 1 ] * 199 + [ 201 ])
+      expect(many.count).to eq(one.count), QueryGrowth.difference(one, many).join("\n")
+      expect(many.statements.grep(/\A(INSERT|UPDATE)/i).size).to eq(1)
+    end
+
     it "deletes nothing, and writes no bucket, when the bucket table is not there" do
       groups = groups_with_old_occurrences(2)
       allow(event_counts).to receive(:table_exists?).and_return(false)

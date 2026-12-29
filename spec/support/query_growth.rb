@@ -100,8 +100,9 @@ module QueryGrowth
     Measurement.new(statements, catalog, lookups, n_plus_ones)
   end
 
-  # ActiveRecord asks the database for a table's existence, columns, primary
-  # key and attribute names once per process and keeps the answers. Left alone, the first
+  # ActiveRecord asks the database for a table's existence, columns, indexes
+  # (for an upsert), primary key and attribute names once per process and keeps
+  # the answers. Left alone, the first
   # measurement to touch a table includes those queries and a later one
   # doesn't, so two measurements of the same code differ by which examples
   # happened to run earlier: a spec that passes in the suite and fails alone.
@@ -114,6 +115,7 @@ module QueryGrowth
 
       model.columns_hash
       model.primary_key
+      model.connection.schema_cache.indexes(model.table_name)
       # The first record a process builds of a model defines its attribute
       # methods, which asks whether the table exists. EventCount answers that
       # from the database every time, on purpose, so it shows as a query.

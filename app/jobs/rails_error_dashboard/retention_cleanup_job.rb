@@ -94,21 +94,18 @@ module RailsErrorDashboard
 
       expired_occurrences(cutoff).in_batches(of: 1000) do |batch|
         # Whether the bucket table is there, asked once for the pass, at its
-        # first batch. Each bucket write asked the database again: up to a
-        # thousand catalog queries a batch (hardening-1-0-rc2/REQ-98). A
-        # transient failure raises from here, as it did from the first write.
+        # first batch (hardening-1-0-rc2/REQ-98). A transient failure raises
+        # from here, as from the write.
         buckets_usable = EventCount.table_exists? if buckets_usable.nil?
         rows = batch.pluck(:id, :error_log_id, :occurred_at)
-        events = Hash.new(0)
-        rows.each { |_id, error_log_id, occurred_at| events[[ error_log_id, EventCount.bucket_for(occurred_at) ]] += 1 }
 
         # requires_new: inside a caller's transaction a plain one only joins
         # it, and the Rollback below would undo nothing.
         removed = ErrorOccurrence.transaction(requires_new: true) do
-          written = buckets_usable && events.all? do |(error_log_id, bucket_at), count|
-            EventCount.accumulate(error_log_id: error_log_id, bucket_at: bucket_at, count: count,
-                                  table_checked: true) == :written
-          end
+          # One statement for the whole batch, however many buckets it falls
+          # in (hardening-1-0-rc2/REQ-119).
+          written = buckets_usable &&
+            EventCount.accumulate_all(rows.map { |_id, error_log_id, occurred_at| [ error_log_id, occurred_at ] }) == :written
           raise ActiveRecord::Rollback unless written
 
           ids = rows.map(&:first)
