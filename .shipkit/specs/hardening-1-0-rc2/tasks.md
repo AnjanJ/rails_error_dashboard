@@ -1505,7 +1505,7 @@ tasks below. T94 waits for the maintainer's choice of how CI resolves gems.
   - Done when: the EventVolume, dashboard query-growth and analytics specs on SQLite, PostgreSQL and MySQL →
     0 failures, and Overview's memory at 50,000 groups measured
     Done 2026-12-29 (`4c9d9cb7`): Overview with 100 of 50,000 untracked 66.8 MB to 2.9 MB; all untracked on MySQL +36 ms, accepted.
-- [ ] **T103** Cascade patterns below the shown probability are deleted after 30 days undetected, and
+- [x] **T103** Cascade patterns below the shown probability are deleted after 30 days undetected, and
   detection reads its window in slices → REQ-114, REQ-115
   - Files: app/jobs/rails_error_dashboard/retention_cleanup_job.rb,
     lib/rails_error_dashboard/services/cascade_detector.rb, lib/rails_error_dashboard/queries/error_cascades.rb
@@ -1587,7 +1587,7 @@ tasks below. T94 waits for the maintainer's choice of how CI resolves gems.
   - After: T109
   - Done when: the specs on SQLite, PostgreSQL and MySQL → 0 failures
     Done 2026-12-29 (`eafd0601`).
-- [ ] **T112** A capture whose application lookup fails isn't filed under another application → REQ-112
+- [x] **T112** A capture whose application lookup fails isn't filed under another application → REQ-112 (superseded by T128, landed)
   - Files: lib/rails_error_dashboard/commands/log_error.rb, spec/commands/log_error_application_lookup_spec.rb
   - Test: to be written once the maintainer chooses: on a lookup error other than a connection timeout,
     `LogError#find_or_create_application` falls back to `Application.first`, which in a database shared by
@@ -1611,7 +1611,7 @@ tasks below. T94 waits for the maintainer's choice of how CI resolves gems.
   - After: none
   - Done when: the storm specs on SQLite, PostgreSQL and MySQL → 0 failures
     Done 2026-12-29 (`22c92127`). The same collision when a flush sets an environment is T116.
-- [ ] **T115** Find out what cascade probability and frequency mean, and bring the maintainer a design → REQ-114
+- [x] **T115** Find out what cascade probability and frequency mean, and bring the maintainer a design → REQ-114 (superseded by T115b, landed)
   - Files: to be found (CalculateCascadeProbability, UpsertCascadePattern, IncrementCascadeDetection)
   - Test: none until decided. Found by T103: probability can pass 1.0 (one parent with several children
     counts once each; a spec expects 2.0), and a known pattern's frequency rises by 1 a run while a new one
@@ -1672,7 +1672,7 @@ on SQLite and PostgreSQL (MySQL where the code is adapter-specific). No migratio
     shown impossible with the reason here
     Card and guides done 2026-12-30 (`82d09569`, `92af0e8b`). REQ-130 is T126; the rake task lands with T103 (a); the rest of the wording is T133.
     Rake task done 2026-12-31 (`50441666`): it always finishes stopped deletes and deletes hidden patterns, and its preview counts both (also REQ-133).
-- [ ] **T121** The pager and the unresolved count use thousands separators → REQ-117
+- [x] **T121** The pager and the unresolved count use thousands separators → REQ-117 (superseded by T121b, landed)
   - Files: the error list view and its helper, their specs
   - Test: 1,234 matches show "1,234" in the pager's total and "1,201 to 1,225" on its page; the unresolved
     count shows its separator; in a locale whose separator differs, that locale's
@@ -1846,7 +1846,7 @@ and chaos on the combined branch before a push.
     fails at 00:00:30 and passes at noon
   - After: none
   - Done when: `bin/time-of-day-test` reproduces T95's three SQLite runs → 0 failures
-- [ ] **T134** The suite at those times on PostgreSQL and MySQL, with the database server's clock faked too → REQ-106
+- [x] **T134** The suite at those times on PostgreSQL and MySQL, with the database server's clock faked too → REQ-106
   - Files: bin/time-of-day-test, to be found
   - Test: a PostgreSQL and a MySQL server of their own (never the machine's running services), started under the
     same faked clock as Ruby, so SQL now() and Ruby agree (proved first); the suite at 00:00:30, 00:59:59 and
