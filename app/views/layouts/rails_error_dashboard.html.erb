@@ -106,6 +106,48 @@
     <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3.0.0/dist/chartjs-adapter-date-fns.bundle.min.js" integrity="sha384-cVMg8E3QFwTvGCDuK+ET4PD341jF3W8nO1auiXfuZNQkzbUUiBGLsIQUE+b1mxws" crossorigin="anonymous"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartkick@5.0.1/dist/chartkick.min.js" integrity="sha384-I6Nc3JqKT6SpS77pwiXs+Va8ueZqCRmJ8QvsKVmZ0uMX3ecQncKxBQBlUHebqlKT" crossorigin="anonymous"></script>
 
+    <!-- The charts' numbers, with the separators the page's own numbers have
+         (red_number). In <head>, before any page's script draws a chart. -->
+    <script<%= " nonce=\"#{red_csp_nonce}\"".html_safe if red_csp_nonce %>>
+    (function(){
+      var payload = window.RED_I18N || {};
+      var delimiter = payload.number && payload.number.delimiter;
+      if (typeof delimiter !== 'string') delimiter = ',';
+      var tag = payload.js && payload.js.intl_locale, decimal = '.';
+      try {
+        decimal = new Intl.NumberFormat(tag).format(1.5).replace(/\d/g, '') || '.';
+      } catch (e) {
+        tag = undefined;
+      }
+
+      // Chartkick writes its own axis and tooltip numbers, from these two.
+      if (typeof Chartkick !== 'undefined') {
+        Chartkick.options = Object.assign({}, Chartkick.options, { thousands: delimiter, decimal: decimal });
+      }
+
+      // Chart.js formats with Intl, in the browser's language unless it is
+      // told one, and Intl leaves 1234 whole in Spanish, Italian and Polish.
+      if (typeof Chart === 'undefined') return;
+      if (tag) Chart.defaults.locale = tag;
+
+      function isLong(value) { return Number.isInteger(value) && Math.abs(value) >= 1000; }
+      function group(value) {
+        return String(value).replace(/\B(?=(\d{3})+(?!\d))/g, function() { return delimiter; });
+      }
+
+      var ticks = Chart.defaults.scales.linear.ticks, tick = ticks.callback;
+      ticks.callback = function(value) {
+        return isLong(value) ? group(value) : tick.apply(this, arguments);
+      };
+
+      var callbacks = Chart.defaults.plugins.tooltip.callbacks, label = callbacks.label;
+      callbacks.label = function(item) {
+        var value = item.parsed && item.parsed[item.chart.options.indexAxis === 'y' ? 'x' : 'y'];
+        return label.call(this, isLong(value) ? Object.assign({}, item, { formattedValue: group(value) }) : item);
+      };
+    })();
+    </script>
+
     <!-- Syntax Highlighting for Source Code Viewer -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@catppuccin/highlightjs@1.0.0/css/catppuccin-mocha.css" integrity="sha384-Xu6pEXiRFt43HcfJwJUxq2fXaNv5RtzkfcYLhHNyGj2AZHdnyAYT6MNOXcECIsDQ" crossorigin="anonymous">
     <script src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.9.0/highlight.min.js" integrity="sha384-F/bZzf7p3Joyp5psL90p/p89AZJsndkSoGwRpXcZhleCWhd8SnRuoYo4d0yirjJp" crossorigin="anonymous"></script>

@@ -212,7 +212,7 @@ RSpec.describe RailsErrorDashboard::I18nHelper, type: :helper do
     it "returns the JS subtree, the time formats, and the locale" do
       payload = helper.red_js_translations
 
-      expect(payload.keys).to match_array(%w[locale js formats ago])
+      expect(payload.keys).to match_array(%w[locale number js formats ago])
       expect(payload["locale"]).to eq("en")
       expect(payload["js"][:months].first).to eq("January")
       expect(payload["formats"][:full]).to eq("%B %d, %Y %I:%M:%S %p")

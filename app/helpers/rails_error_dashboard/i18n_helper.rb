@@ -140,6 +140,7 @@ module RailsErrorDashboard
 
       {
         "locale" => locale,
+        "number" => I18nStore.subtree("red.number", locale: locale),
         "js" => I18nStore.subtree("red.js", locale: locale),
         "formats" => I18nStore.subtree("red.time.formats", locale: locale),
         # Not under red.js because the server renders it too — local_time_ago
