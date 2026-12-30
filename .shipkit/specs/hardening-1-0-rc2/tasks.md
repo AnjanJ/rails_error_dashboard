@@ -1652,7 +1652,7 @@ on SQLite and PostgreSQL (MySQL where the code is adapter-specific). No migratio
   - After: none
   - Done when: the mute specs on SQLite and PostgreSQL → 0 failures
     Done 2026-12-30 (`30c2ad8d`). BatchMuteErrors is T129; long text is T132.
-- [ ] **T119** A batch delete doesn't fail on a foreign key when a capture writes to its groups → REQ-127
+- [x] **T119** A batch delete doesn't fail on a foreign key when a capture writes to its groups → REQ-127
   - Files: lib/rails_error_dashboard/commands/batch_delete_errors.rb and `delete_with_dependents`, their specs
   - Test: reproduce first on PostgreSQL: a capture adds an occurrence or a comment to a group between the
     delete of its dependents and the delete of the group; the delete succeeds and leaves nothing behind
@@ -1678,7 +1678,7 @@ on SQLite and PostgreSQL (MySQL where the code is adapter-specific). No migratio
   - After: none
   - Done when: the error list specs and a system spec on SQLite and PostgreSQL → 0 failures
     Pager and unresolved count done 2026-12-30 (`6c5460b0`); widened to every count by REQ-142 (T121b).
-- [ ] **T122** A batch delete that loses a deadlock to a capture tries once more → REQ-126
+- [x] **T122** A batch delete that loses a deadlock to a capture tries once more → REQ-126
   - Files: lib/rails_error_dashboard/commands/batch_delete_errors.rb, its spec
   - Test: on PostgreSQL a capture holding a group deadlocks the delete once: the delete succeeds; twice:
     `success: false`; fails before (`success: false` on the first)
@@ -1692,7 +1692,7 @@ Chosen by the maintainer after the research in `.shipkit/research/rc3-round2/`. 
 after, fails with the fix broken, on SQLite and PostgreSQL, MySQL where adapter-specific; the full suites on both
 and chaos on the combined branch before a push.
 
-- [ ] **T115b** (T115 redefined) Cascade probability with its own N and `counted_until` → REQ-124, REQ-131, REQ-114
+- [x] **T115b** (T115 redefined) Cascade probability with its own N and `counted_until` → REQ-124, REQ-131, REQ-114
   - Files: a migration and spec/dummy/db/schema.rb, cascade_detector.rb, upsert_cascade_pattern.rb,
     calculate_cascade_probability.rb, increment_cascade_detection.rb, queries/error_cascades.rb, the card and eleven
     locales, cascade_detection_job.rb, the guides and UPGRADING.md, spec/db/migrations/round_trip_spec.rb, their specs
@@ -1701,21 +1701,21 @@ and chaos on the combined branch before a push.
     cascade among random errors; detection at 20,000/h measured; each fails before
   - After: none
   - Done when: the cascade, migration and schema-parity specs on SQLite, PostgreSQL and MySQL → 0 failures
-- [ ] **T103a** lands on T115b (`f5968e99`), also deleting `counted_until IS NULL` after 30 days → REQ-114
-- [ ] **T123** Deletes claim their groups first (reworks the held T119 `38a412df` and T122 `d21a3fdd`) → REQ-133, REQ-127, REQ-126, REQ-134
+- [x] **T103a** lands on T115b (`f5968e99`), also deleting `counted_until IS NULL` after 30 days → REQ-114
+- [x] **T123** Deletes claim their groups first (reworks the held T119 `38a412df` and T122 `d21a3fdd`) → REQ-133, REQ-127, REQ-126, REQ-134
   - Files: retention_cleanup_job.rb, batch_delete_errors.rb, find_or_increment_error.rb, their specs
   - Test: a survivor is never stripped (PostgreSQL, MySQL); capture wait at 200,000 occurrences; a crash's claim is
     finished by retention with `retention_days` nil; a capture refused by a claimed group is stored; T119's and
     T122's examples
   - After: none
   - Done when: the delete, retention, storm and capture specs on SQLite, PostgreSQL and MySQL → 0 failures
-- [ ] **T124** Orphans and double counts in retention and occurrence contexts → REQ-135, REQ-136
+- [x] **T124** Orphans and double counts in retention and occurrence contexts → REQ-135, REQ-136
   - Files: retention_cleanup_job.rb, the occurrence and context writes in log_error.rb, their specs
   - Test: two retention runs count one event once; no bucket outlives a deleted group; no context outlives its
     occurrence; reproduced first on PostgreSQL and MySQL
   - After: T123
   - Done when: the specs on SQLite, PostgreSQL and MySQL → 0 failures
-- [ ] **T125** A failed batch delete reports what it deleted → REQ-126
+- [x] **T125** A failed batch delete reports what it deleted → REQ-126
   - Files: batch_delete_errors.rb, retention_cleanup_job.rb, their specs
   - Test: 1,500 ids failing after the first 1,000 return count 1,000 and one plugin event (fails before: 0)
   - After: T123
@@ -1731,19 +1731,19 @@ and chaos on the combined branch before a push.
   - Test: two `full_http` runs at once in two worktrees both pass (fail today); a listener on 3098 survives a run
   - After: none
   - Done when: `bin/pre-release-test all` passes alone and twice at once
-- [ ] **T128** One application lookup without the cache, and the crash import keeps what the store refused → REQ-112, REQ-137
+- [x] **T128** One application lookup without the cache, and the crash import keeps what the store refused → REQ-112, REQ-137
   - Files: find_or_create_application.rb, log_error.rb, flush_storm_counts.rb, crash_capture.rb, the dump code, the
     breadcrumb subscriber's key list, the guides, their specs
   - Test: a raising cache stores every capture and storm count under the right application; a shared cache can't
     file B under A; 5 crash files with the database down are imported on the next boot; one crash counted once
   - After: none
   - Done when: the specs on SQLite, PostgreSQL and MySQL → 0 failures
-- [ ] **T129** BatchMuteErrors stores row and comment together → REQ-128
+- [x] **T129** BatchMuteErrors stores row and comment together → REQ-128
   - Files: batch_mute_errors.rb, its spec
   - Test: a refused comment leaves the row unmuted, inside an outer transaction too (fails before)
   - After: none
   - Done when: the specs on SQLite, PostgreSQL and MySQL → 0 failures
-- [ ] **T130** One scope keeps RED's own activity off the trail → REQ-121, REQ-139
+- [x] **T130** One scope keeps RED's own activity off the trail → REQ-121, REQ-139
   - Files: breadcrumb_collector.rb, breadcrumb_subscriber.rb, error_logs_record.rb, log_error.rb,
     capture_write_guard.rb, application_job.rb, the dashboard controllers, rate_limiter.rb, user_model_detector.rb,
     their specs
@@ -1756,7 +1756,7 @@ and chaos on the combined branch before a push.
   - Test: a raising store: analytics answers 200, pages answer with rate limiting on (fail before)
   - After: T130 (rate limiter)
   - Done when: the specs on SQLite and PostgreSQL → 0 failures
-- [ ] **T132** Long text never answers 500 → REQ-141
+- [x] **T132** Long text never answers 500 → REQ-141
   - Files: the dashboard forms, errors_controller.rb, the mute command, eleven locales, their specs
   - Test: each field over its limit on PostgreSQL, SQLite and MySQL answers with the message (fails before)
   - After: T129
@@ -1809,7 +1809,7 @@ and chaos on the combined branch before a push.
     reproduced first
   - After: T128
   - Done when: the specs on SQLite, PostgreSQL and MySQL → 0 failures
-- Reworks of held branches, before they land: T132 (REQ-141 amended: no form limit on links, the column's limit,
+- Reworks of held branches, before they land (done 2026-12-31, all landed on fix/rc3-known-defects): T132 (REQ-141 amended: no form limit on links, the column's limit,
   the NUL byte, the issue number and the dump note); T130 (the two lambdas wrapped); T128 (the two name chains,
   the atomic crash write moves to T140); T115b (upgrade-note line, REQ-131 note); REQ-137's note in the guide.
 - [ ] **T135** The time-of-day harness is a script in the repo → REQ-106
