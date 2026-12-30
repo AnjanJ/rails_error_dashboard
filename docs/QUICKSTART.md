@@ -306,6 +306,7 @@ The installer turns async logging on. Without `config.async_logging`, RED captur
 - In production, run a worker for the `default` and `error_notifications` queues. With Solid Queue, see [Solid Queue Setup](guides/SOLID_QUEUE_SETUP.md).
 - Rails' in-process `:async` adapter needs no worker, but captures still queued when the process restarts are lost.
 - With no worker at all, set `config.async_logging = false` to write each error during the request instead. Notifications still need a worker.
+- An app that doesn't load Active Job, such as one made with `rails new --minimal`, has no queue. RED saves each error during the request there, and async logging, notifications and automatic issue updates stay off, with one log line at boot that says so. To use them, add `require "active_job/railtie"` to `config/application.rb`. Email also needs Action Mailer: add `require "action_mailer/railtie"`.
 
 ### Limit Backtrace Size
 

@@ -17,6 +17,8 @@ Rails Error Dashboard supports multiple notification backends to alert your team
 - ✅ **PagerDuty** - Create incidents for critical errors
 - ✅ **Webhooks** - Send to any custom webhook URL
 
+Every backend needs Active Job, and email needs Action Mailer too. An app made with `rails new --minimal` loads neither: RED turns the backends off at boot and logs one line for each missing framework. To use them, add `require "active_job/railtie"` to `config/application.rb`, and `require "action_mailer/railtie"` for email.
+
 ---
 
 ## Email Notifications

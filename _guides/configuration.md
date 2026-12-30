@@ -382,6 +382,8 @@ One switch enables all platform integration: issue creation, auto-create, lifecy
 | `issue_tracker_auto_create_severities` | Array | `[:critical, :high]` | Auto-create issues for these severities |
 | `issue_webhook_secret` | String | `ENV["ISSUE_WEBHOOK_SECRET"]` | HMAC secret — webhooks activate when set |
 
+Automatic updates (opening an issue for a new error, commenting when it recurs, closing and reopening it) run in Active Job. In an app that doesn't load it (`rails new --minimal`) they stay off; the dashboard's own issue buttons still work.
+
 Minimal setup:
 
 ```ruby
@@ -676,6 +678,10 @@ On an existing install, change the type of `user_id` on `rails_error_dashboard_e
 
 Rails Error Dashboard supports 6 notification channels, all disabled by default.
 
+Notifications are sent from Active Job. In an app that doesn't load it (`rails new --minimal`), RED
+turns the channels off at boot and logs one line: add `require "active_job/railtie"` to `config/application.rb`. Email and
+the scheduled digests also need Action Mailer: add `require "action_mailer/railtie"`.
+
 ### Slack Notifications
 
 Send real-time error notifications to Slack channels.
@@ -774,6 +780,10 @@ RailsErrorDashboard.configure do |config|
   config.async_logging = true
 end
 ```
+
+Async logging needs Active Job. In an app that doesn't load it (`rails new --minimal`), RED turns the
+setting off at boot, logs one line, and saves each error during the request. To use it, add
+`require "active_job/railtie"` to `config/application.rb`.
 
 The job runs on your app's Active Job adapter (`config.active_job.queue_adapter`): Solid Queue
 (the default since Rails 8.0), Sidekiq, GoodJob, or Rails' in-process `:async` adapter.

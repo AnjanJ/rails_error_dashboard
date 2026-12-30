@@ -103,6 +103,10 @@ RailsErrorDashboard.configure do |config|
   # ============================================================================
   # Configure which notification channels you want to use.
   # You can enable/disable any of these at any time by changing true/false.
+<% unless active_job? -%>
+  # They are sent from Active Job, which this app doesn't load, so RED turns them
+  # off at boot. Add `require "active_job/railtie"` to config/application.rb first.
+<% end -%>
 
 <% if @enable_slack -%>
   # Slack Notifications - ENABLED
@@ -123,6 +127,12 @@ RailsErrorDashboard.configure do |config|
   config.notification_email_recipients = ENV.fetch("ERROR_NOTIFICATION_EMAILS", "").split(",").map(&:strip)
   config.notification_email_from = ENV.fetch("ERROR_NOTIFICATION_FROM", "errors@example.com")
   # To disable: Set config.enable_email_notifications = false
+
+<% elsif !action_mailer? -%>
+  # Email Notifications - DISABLED
+  # They need Action Mailer, which this app doesn't load: add
+  # `require "action_mailer/railtie"` to config/application.rb first.
+  config.enable_email_notifications = false
 
 <% else -%>
   # Email Notifications - DISABLED
@@ -213,6 +223,10 @@ RailsErrorDashboard.configure do |config|
   # Errors are saved before the response is sent. In RED's deploy-shape benchmark
   # that took 3.2 to 6.8 ms with the database on the same host, and 11.8 to
   # 16.4 ms with it 1 ms away (medians).
+<% unless active_job? -%>
+  # It needs Active Job, which this app doesn't load: add
+  # `require "active_job/railtie"` to config/application.rb first.
+<% end -%>
   # To enable: Set config.async_logging = true
   config.async_logging = false
 

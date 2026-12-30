@@ -78,12 +78,15 @@ module RailsErrorDashboard
         any_notification_cli_flag = notification_keys.any? { |k| options[k] }
 
         say "[1/3] Notifications [background/dashboard only — zero request overhead]", :cyan
-        say "    Alert your team via Slack, email, Discord, Telegram, PagerDuty, or webhooks.", :white
+        say "    Alert your team via Slack, #{'email, ' if action_mailer?}Discord, Telegram, PagerDuty, or webhooks.", :white
 
         if any_notification_cli_flag
           # Individual CLI flags passed — respect them, skip the gate prompt
           notification_keys.each { |k| @selected_features[k] = options[k] }
           say "    ✓ Using CLI flags for notification channels", :green
+        elsif !active_job?
+          notification_keys.each { |k| @selected_features[k] = false }
+          say "    Off: they need Active Job, which this app doesn't load.", :white
         else
           wants_notifications = ask("    Set up notifications? (y/N):", :yellow, limited_to: [ "y", "Y", "n", "N", "" ])
           if wants_notifications.downcase == "y"
@@ -95,6 +98,7 @@ module RailsErrorDashboard
               { key: :pagerduty,  name: "PagerDuty", hint: "PAGERDUTY_INTEGRATION_KEY" },
               { key: :webhooks,   name: "Webhooks",  hint: "WEBHOOK_URLS" }
             ]
+            notification_channels.reject! { |ch| ch[:key] == :email } unless action_mailer?
             notification_channels.each do |ch|
               r = ask("      #{ch[:name]}? (ENV[#{ch[:hint]}]) (y/N):", :yellow, limited_to: [ "y", "Y", "n", "N", "" ])
               @selected_features[ch[:key]] = r.downcase == "y"
@@ -171,6 +175,7 @@ module RailsErrorDashboard
               { key: :crash_capture,           name: "Process Crash Capture",          desc: "Capture fatal crashes via at_exit hook, written to disk [error-time only]" },
               { key: :diagnostic_dump,         name: "Diagnostic Dump",                desc: "On-demand system state snapshot via rake task or dashboard button [background/dashboard only]" }
             ]
+            advanced_features.reject! { |f| f[:key] == :async_logging } unless active_job?
             advanced_features.each do |f|
               say "\n    #{f[:name]}", :cyan
               say "    #{f[:desc]}", :white
@@ -183,7 +188,7 @@ module RailsErrorDashboard
             # Set all advanced keys to false EXCEPT async_logging which defaults ON via class_option.
             # We do not set async_logging here so options[:async_logging] (default: true) wins in create_initializer_file.
             (advanced_keys - [ :async_logging ]).each { |k| @selected_features[k] = false }
-            say "    ✓ Using defaults (async logging ON, everything else OFF)", :white
+            say "    ✓ Using defaults (#{active_job? ? 'async logging ON, everything else OFF' : 'everything OFF'})", :white
           end
         end
 
@@ -301,6 +306,9 @@ module RailsErrorDashboard
         # An answer, when there was one, wins: `answer || default` turned a "no"
         # into the default's "yes".
         @enable_async_logging = @selected_features&.key?(:async_logging) ? @selected_features[:async_logging] : options[:async_logging]
+        # Without Active Job there is no queue, and RED turns the setting off at
+        # boot (hardening-1-0-rc2/REQ-150).
+        @enable_async_logging = false unless active_job?
         @enable_error_sampling = @selected_features&.dig(:error_sampling) || options[:error_sampling]
 
         # Database mode (set by select_database_mode or CLI flags)
@@ -409,7 +417,7 @@ module RailsErrorDashboard
         say "  ✓ Dashboard UI", :green
         say "  ✓ Real-time Updates", :green
         say "  ✓ Analytics", :green
-        say "  ✓ Async Logging (runs on your app's Active Job adapter)", :green
+        say "  ✓ Async Logging (runs on your app's Active Job adapter)", :green if active_job?
 
         # Count optional features enabled
         enabled_count = 0
@@ -494,6 +502,7 @@ module RailsErrorDashboard
           say "  → Async logging enqueues on your app's config.active_job.queue_adapter.", :yellow
           say "    Run a worker for the default and error_notifications queues, or set config.async_logging = false.", :yellow
         end
+        show_unloaded_frameworks
 
         # Database-specific instructions
         if @enable_separate_database
@@ -547,6 +556,24 @@ module RailsErrorDashboard
       end
 
       private
+
+      # Whether the app loads the framework (`rails new --minimal` loads
+      # neither). The template asks too (hardening-1-0-rc2/REQ-150).
+      def active_job? = defined?(::ActiveJob::Base) ? true : false
+
+      def action_mailer? = defined?(::ActionMailer::Base) ? true : false
+
+      def show_unloaded_frameworks
+        unless active_job?
+          say "\nThis app doesn't load Active Job:", :yellow
+          say "  → Errors are saved in the request that raised them.", :yellow
+          say "  → Notifications need Active Job, as do async logging and automatic issue updates: " \
+              "add `require \"active_job/railtie\"` to config/application.rb.", :yellow
+        end
+        return if action_mailer? || !@enable_email
+
+        say "  → Email needs Action Mailer: add `require \"action_mailer/railtie\"` to config/application.rb.", :yellow
+      end
 
       def quick_mode?
         options[:quick]

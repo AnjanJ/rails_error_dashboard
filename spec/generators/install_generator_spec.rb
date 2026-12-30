@@ -645,6 +645,75 @@ RSpec.describe RailsErrorDashboard::Generators::InstallGenerator, type: :generat
   end
 
   # What the installer prints must match what it does.
+  # `rails new --minimal` loads neither Active Job nor Action Mailer. The
+  # installer turned async logging on there and told the user to run a worker
+  # for a config.active_job the app doesn't have (hardening-1-0-rc2/REQ-150).
+  describe "in an app that doesn't load Active Job or Action Mailer" do
+    let(:initializer) { File.read("#{destination_root}/config/initializers/rails_error_dashboard.rb") }
+
+    # The installer's output and the questions it asked, with the constants
+    # hidden while it runs. Every question is answered "y".
+    def install_without(*constants, **options)
+      output = StringIO.new
+      asked = []
+      RSpec::Mocks.with_temporary_scope do
+        constants.each { |constant| hide_const(constant) }
+        allow($stdin).to receive(:tty?).and_return(options[:interactive] != false)
+        generator = described_class.new([], options, destination_root: destination_root)
+        generator.options = generator.options.merge(force: true)
+        allow(generator).to receive(:ask) do |prompt, *|
+          asked << prompt
+          prompt.include?("(1/2/3)") ? "1" : "y"
+        end
+        original = $stdout
+        $stdout = output
+        generator.invoke_all
+      ensure
+        $stdout = original if original
+      end
+      [ output.string, asked.join("\n") ]
+    end
+
+    [ { interactive: false }, { interactive: false, async_logging: true }, { quick: true }, { interactive: true } ].each do |options|
+      it "turns async logging off and asks for no worker, with #{options} (hardening-1-0-rc2/REQ-150)" do
+        output, asked = install_without("ActiveJob::Base", "ActionMailer::Base", **options)
+
+        expect(initializer).to match(/^  config\.async_logging = false$/)
+        expect(initializer).to include('require "active_job/railtie"')
+        expect(output).not_to match(/Run a worker|queue_adapter|✓ Async Logging|async logging ON/)
+        expect(output).to include('require "active_job/railtie"')
+        expect(asked).not_to match(/Set up notifications|Slack|Email|Enable\? \(Y/)
+      end
+    end
+
+    it "offers every channel but email without Action Mailer (hardening-1-0-rc2/REQ-150)" do
+      output, asked = install_without("ActionMailer::Base", interactive: true)
+
+      expect(asked).to include("Slack?", "Webhooks?")
+      expect(asked).not_to include("Email?")
+      expect(output).not_to match(/via Slack, email|ERROR_NOTIFICATION_EMAILS/)
+      expect(initializer).to match(/^  config\.enable_email_notifications = false$/)
+      expect(initializer).to include('require "action_mailer/railtie"')
+      expect(initializer).to match(/^  config\.async_logging = true$/)
+    end
+
+    it "keeps a channel asked for by flag, and says what it needs (hardening-1-0-rc2/REQ-150)" do
+      output, = install_without("ActiveJob::Base", "ActionMailer::Base", interactive: false, slack: true, email: true)
+
+      expect(initializer).to match(/^  config\.enable_slack_notifications = true$/)
+      expect(output).to match(/Notifications need Active Job.*require "active_job\/railtie"/)
+      expect(output).to match(/Email needs Action Mailer.*require "action_mailer\/railtie"/)
+    end
+
+    it "says nothing about either in an app that loads both (hardening-1-0-rc2/REQ-150)" do
+      output, asked = install_without(interactive: true)
+
+      expect(output + initializer).not_to match(%r{active_job/railtie|action_mailer/railtie})
+      expect(asked).to include("Email?")
+      expect(initializer).to match(/^  config\.async_logging = true$/)
+    end
+  end
+
   describe "installer messages" do
     def output_with(options)
       allow($stdin).to receive(:tty?).and_return(false)
