@@ -117,6 +117,31 @@ RSpec.describe RailsErrorDashboard::Services::CrashCapture, "crash files" do
     end
   end
 
+  # To a glob these characters are a pattern, and to it "[eu]" is one letter.
+  describe "in a directory whose name has a glob's characters" do
+    [ "crashes [eu]", "crashes {eu}", "crashes *", "crashes ?", "crashes \\eu" ].each do |name|
+      it "imports from #{name}, and from it only (hardening-1-0-rc2/REQ-148)" do
+        config.crash_capture_path = make_dir(name)
+        crash("NewError")
+        old_file(config.crash_capture_path, "red_crash_1.json", "OldError")
+        %w[e eu X].each { |other| old_file(make_dir("crashes #{other}"), "red_crash_2.json", "OtherError") }
+
+        described_class.import!
+
+        expect([ imported, files(config.crash_capture_path) ]).to eq([ { "NewError" => 1, "OldError" => 1 }, [] ])
+      end
+    end
+
+    it "imports from such a Dir.tmpdir (hardening-1-0-rc2/REQ-148)" do
+      allow(Dir).to receive(:tmpdir).and_return(make_dir("tmp [eu]"))
+      crash("NewError")
+
+      described_class.import!
+
+      expect([ imported, files(Dir.tmpdir) ]).to eq([ { "NewError" => 1 }, [] ])
+    end
+  end
+
   describe "after a deploy" do
     it "imports a crash of an earlier release, still on disk (hardening-1-0-rc2/REQ-148)" do
       as("Shop", root: make_dir("shop/releases/1")) { crash("ShopError") }

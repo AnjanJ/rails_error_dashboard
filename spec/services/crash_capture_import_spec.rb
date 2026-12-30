@@ -225,10 +225,11 @@ RSpec.describe RailsErrorDashboard::Services::CrashCapture, "importing crash fil
     it "says nothing about a file it imported after the listing (hardening-1-0-rc2/REQ-137)" do
       crash_file(2)
       allow(Dir).to receive(:glob).and_call_original
-      allow(Dir).to receive(:glob).with(File.join(@dir, "red_crash_*.json")).and_return([ path(1), path(2) ])
+      allow(Dir).to receive(:glob).with("red_crash_*.json", base: @dir).and_return(%w[red_crash_1.json red_crash_2.json])
 
       lines = failure_lines { import }
 
+      expect(Dir).to have_received(:glob).with("red_crash_*.json", base: @dir)
       expect(imported).to eq("CrashError2" => 1)
       expect([ files, lines ]).to eq([ [], [] ])
     end

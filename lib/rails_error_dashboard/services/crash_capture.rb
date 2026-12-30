@@ -279,13 +279,15 @@ module RailsErrorDashboard
         # app's directory is.
         def crash_files(dir)
           own = app_file_prefix
-          Dir.glob(File.join(dir, "#{FILE_PREFIX}*.json")).select do |file|
-            name = File.basename(file)
+          # base: takes the directory as it is; in the pattern, a [ in its name
+          # would be read as one (hardening-1-0-rc2/REQ-148).
+          names = Dir.glob("#{FILE_PREFIX}*.json", base: dir).select do |name|
             next true if name.start_with?(own)
 
             name.match?(OLD_FILE_NAME) &&
-              (RailsErrorDashboard.configuration.crash_capture_path || names_this_directory?(file))
+              (RailsErrorDashboard.configuration.crash_capture_path || names_this_directory?(File.join(dir, name)))
           end
+          names.map { |name| File.join(dir, name) }
         end
 
         # Read before anything is done to the file: it may be another app's.
