@@ -1,17 +1,17 @@
 # frozen_string_literal: true
 
 module RailsErrorDashboard
-  # Tracks cascade patterns where one error causes another
+  # Tracks cascade patterns where one error often follows another
   #
-  # A cascade pattern represents a causal relationship between errors:
+  # A cascade pattern is a sequence in time, not proof of a cause:
   # Parent Error → Child Error
   #
   # For example: DatabaseConnectionError → NoMethodError
   # When a database connection fails, subsequent code may try to call
-  # methods on nil objects, causing NoMethodError.
+  # methods on nil objects, and NoMethodError follows.
   #
-  # @attr parent_error_id [Integer] The error that happens first (potential cause)
-  # @attr child_error_id [Integer] The error that happens after (potential effect)
+  # @attr parent_error_id [Integer] The error that happens first
+  # @attr child_error_id [Integer] The error that happens after
   # @attr parent_occurrences [Integer] The parent's occurrences detection has judged
   # @attr frequency [Integer] How many of them the child followed
   # @attr avg_delay_seconds [Float] Average time between parent and the first child after it

@@ -585,7 +585,7 @@ en:
         bursts_window: "(Last %{days} days)"
         bursts_hint: >-
           Error bursts are rapid sequences where multiple errors occur within minutes.
-          This may indicate cascading failures or load spikes.
+          This may indicate errors that often follow one another, or load spikes.
         column_start_time: "Start Time"
         column_duration: "Duration"
         column_error_count: "Error Count"
@@ -609,7 +609,7 @@ en:
         recommendation_intro: "Multiple error bursts detected. Investigate:"
         recommendation_deploys: "Recent deployments or configuration changes around burst times"
         recommendation_load: "Load spikes or traffic patterns"
-        recommendation_cascades: "Cascading failures from related errors"
+        recommendation_cascades: "Errors that often follow one another"
         recommendation_jobs: "Background job failures or retry storms"
 
         empty: "No occurrence patterns or bursts detected. More data may be needed for pattern analysis."
@@ -1668,7 +1668,7 @@ en:
         digest_recipients: "Email addresses (falls back to notification recipients)"
         enable_similar_errors: "Find related errors by similarity"
         enable_co_occurring_errors: "Errors happening together"
-        enable_error_cascades: "Parent→child error chains"
+        enable_error_cascades: "Errors that often follow one another"
         enable_error_correlation: "Version/user/time analysis"
         enable_platform_comparison: "iOS vs Android analytics"
         enable_occurrence_patterns: "Cyclical/burst detection"

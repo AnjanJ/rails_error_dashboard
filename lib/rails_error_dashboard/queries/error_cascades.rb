@@ -2,15 +2,15 @@
 
 module RailsErrorDashboard
   module Queries
-    # Find cascade patterns for an error (what causes it, what it causes)
+    # Find cascade patterns for an error (which errors it often follows, which often follow it)
     #
-    # A cascade is when one error leads to another within a time window.
-    # This helps identify root causes vs symptoms.
+    # A cascade is one error often following another within 60 seconds. It is a
+    # sequence in time, not a cause: a lead to check.
     #
     # @example
     #   cascades = ErrorCascades.call(error_id: 123)
-    #   cascades[:parents]  # Errors that cause this one
-    #   cascades[:children] # Errors this one causes
+    #   cascades[:parents]  # Errors this one often follows
+    #   cascades[:children] # Errors that often follow this one
     class ErrorCascades
       # The lowest probability the error page shows. Patterns below it are
       # deleted once they are no longer detected (Commands::DeleteCascadePatterns).

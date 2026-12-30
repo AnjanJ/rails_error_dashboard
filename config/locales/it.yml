@@ -413,8 +413,8 @@ it:
         bursts_title: Raffiche di errori
         bursts_window: "(ultimi %{days} giorni)"
         bursts_hint: Le raffiche di errori sono sequenze rapide in cui più errori
-          si verificano nel giro di minuti. Possono indicare guasti a cascata o picchi
-          di carico.
+          si verificano nel giro di minuti. Possono indicare errori che spesso
+          si susseguono o picchi di carico.
         column_start_time: Ora di inizio
         column_duration: Durata
         column_error_count: Numero di errori
@@ -434,7 +434,7 @@ it:
         recommendation_deploys: Rilasci recenti o modifiche alla configurazione in
           prossimità delle raffiche
         recommendation_load: Picchi di carico o andamento del traffico
-        recommendation_cascades: Guasti a cascata da errori correlati
+        recommendation_cascades: Errori che spesso si susseguono
         recommendation_jobs: Fallimenti di job in background o tempeste di tentativi
         empty: Nessuno schema di occorrenza o raffica rilevato. Per l'analisi potrebbero
           servire più dati.
@@ -1258,7 +1258,7 @@ it:
           delle notifiche)
         enable_similar_errors: Trova errori correlati per somiglianza
         enable_co_occurring_errors: Errori che si verificano insieme
-        enable_error_cascades: Catene di errori padre→figlio
+        enable_error_cascades: Errori che spesso si susseguono
         enable_error_correlation: Analisi per versione/utente/tempo
         enable_platform_comparison: Analytics iOS contro Android
         enable_occurrence_patterns: Rilevamento di ciclicità e picchi

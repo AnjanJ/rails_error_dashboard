@@ -19,7 +19,7 @@ module RailsErrorDashboard
       # Minimum times a pattern must occur to be considered a cascade
       MIN_CASCADE_FREQUENCY = 3
 
-      # Minimum probability threshold (% of time parent leads to child)
+      # Minimum probability threshold (share of the parent's occurrences the child followed)
       MIN_CASCADE_PROBABILITY = 0.7
 
       # How old a parent's occurrence is before it is judged: its child has had

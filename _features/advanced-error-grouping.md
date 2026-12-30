@@ -129,7 +129,7 @@ The card is hidden when no error reaches 60%.
 ### What It Does
 
 Finds other errors that happened within a time window (default: 5 minutes) before or after this error's occurrences. This helps identify:
-- Cascading failures
+- Errors that follow one another
 - Related bugs
 - Concurrent issues
 
@@ -171,7 +171,7 @@ It compares against every other error's occurrences, in every application and on
 
 ### Use Cases
 
-1. **API Cascades**: When one API call fails, related calls fail too
+1. **Related API Calls**: When one API call fails, related calls often fail around the same time
 2. **Dependency Issues**: Database error → Cache error → Timeout
 3. **User Workflows**: Errors in multi-step processes
 4. **Load Spikes**: Multiple services fail under high load
@@ -345,7 +345,7 @@ Fuzzy matching compares errors from the same platform only. This cannot be confi
 3. See related auth errors (line numbers don't count towards the score)
 4. Fix the root cause once
 
-### Scenario 2: Mysterious Cascading Failures
+### Scenario 2: Several Errors, One After Another
 
 **Problem**: Users report multiple errors during checkout, but you're not sure which is the root cause.
 
@@ -390,7 +390,7 @@ The cascade window (60 seconds) and minimum frequency (3) are fixed.
 
 Check cascade patterns weekly:
 - Are there unexpected cascades?
-- Can you fix parent errors to prevent children?
+- Do the child errors stop when the parent is fixed?
 - Are cascades indicating architectural issues?
 
 ### 3. Use Co-occurring Errors for Root Cause

@@ -370,7 +370,7 @@ ja:
         peak_hours_hint: これらの時間帯は平均エラー率の2倍を超えています。この時間帯のデプロイや負荷状況の監視を検討してください。
         bursts_title: エラーバースト
         bursts_window: "(過去%{days}日間)"
-        bursts_hint: エラーバーストとは、数分以内に複数のエラーが連続して発生する状態です。連鎖障害や負荷スパイクを示している可能性があります。
+        bursts_hint: エラーバーストとは、数分以内に複数のエラーが連続して発生する状態です。続けて発生することが多いエラーや負荷スパイクを示している可能性があります。
         column_start_time: 開始時刻
         column_duration: 継続時間
         column_error_count: エラー件数
@@ -387,7 +387,7 @@ ja:
         recommendation_intro: '複数のエラーバーストを検出しました。次の点を調査してください:'
         recommendation_deploys: バースト発生時刻前後のデプロイや設定変更
         recommendation_load: 負荷スパイクやトラフィックの傾向
-        recommendation_cascades: 関連エラーによる連鎖障害
+        recommendation_cascades: 続けて発生することが多いエラー
         recommendation_jobs: バックグラウンドジョブの失敗やリトライストームの発生
         empty: 発生パターンやバーストは検出されませんでした。パターン分析にはより多くのデータが必要な場合があります。
       providers:
@@ -1097,7 +1097,7 @@ ja:
         digest_recipients: メールアドレス (未設定の場合は通知の宛先を使用)
         enable_similar_errors: 類似度から関連エラーを検出します
         enable_co_occurring_errors: 同時に発生するエラー
-        enable_error_cascades: 親→子のエラー連鎖
+        enable_error_cascades: 続けて発生することが多いエラー
         enable_error_correlation: バージョン/ユーザー/時間の分析
         enable_platform_comparison: iOS と Android の比較分析
         enable_occurrence_patterns: 周期性・バーストの検出

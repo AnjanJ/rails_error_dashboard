@@ -358,7 +358,7 @@ end
 ### Why Bursts Matter
 
 Bursts indicate:
-- **Cascading failures**: One error triggers many others
+- **Cascades**: Several errors follow one another
 - **Load spikes**: Sudden traffic increase
 - **Deployment issues**: Bad release causes immediate errors
 - **Infinite loops**: Code stuck in error loop

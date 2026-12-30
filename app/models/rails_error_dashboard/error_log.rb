@@ -63,10 +63,10 @@ module RailsErrorDashboard
                         inverse_of: :error_log, dependent: :destroy
 
     # Cascade pattern associations
-    # parent_cascade_patterns: patterns where this error is the CHILD (errors that cause this error)
+    # parent_cascade_patterns: patterns where this error is the CHILD (errors this one follows)
     has_many :parent_cascade_patterns, class_name: "RailsErrorDashboard::CascadePattern",
              foreign_key: :child_error_id, dependent: :destroy
-    # child_cascade_patterns: patterns where this error is the PARENT (errors this error causes)
+    # child_cascade_patterns: patterns where this error is the PARENT (errors that follow this one)
     has_many :child_cascade_patterns, class_name: "RailsErrorDashboard::CascadePattern",
              foreign_key: :parent_error_id, dependent: :destroy
     has_many :cascade_parents, through: :parent_cascade_patterns, source: :parent_error
@@ -438,7 +438,7 @@ module RailsErrorDashboard
       )
     end
 
-    # Find cascade patterns (what causes this error, what this error causes)
+    # Find cascade patterns (errors this one often follows, and errors that often follow it)
     # @param min_probability [Float] Minimum cascade probability (0.0-1.0), default 0.5
     # @return [Hash] {parents: Array, children: Array} of cascade patterns
     def error_cascades(min_probability: Queries::ErrorCascades::DEFAULT_MIN_PROBABILITY)

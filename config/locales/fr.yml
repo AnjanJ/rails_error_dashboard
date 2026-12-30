@@ -419,8 +419,8 @@ fr:
         bursts_title: Rafales d'erreurs
         bursts_window: "(%{days} derniers jours)"
         bursts_hint: Les rafales d'erreurs sont des séquences rapides où plusieurs
-          erreurs surviennent en quelques minutes. Cela peut indiquer des défaillances
-          en cascade ou des pics de charge.
+          erreurs surviennent en quelques minutes. Cela peut indiquer des erreurs
+          qui se suivent souvent ou des pics de charge.
         column_start_time: Heure de début
         column_duration: Durée
         column_error_count: Nombre d'erreurs
@@ -440,7 +440,7 @@ fr:
         recommendation_deploys: Les déploiements récents ou les changements de configuration
           autour des rafales
         recommendation_load: Les pics de charge ou les profils de trafic
-        recommendation_cascades: Les défaillances en cascade issues d'erreurs liées
+        recommendation_cascades: Les erreurs qui se suivent souvent
         recommendation_jobs: Les échecs de jobs en arrière-plan ou les tempêtes de
           réessais
         empty: Aucun motif d'occurrence ni rafale détecté. Davantage de données peuvent
@@ -1266,7 +1266,7 @@ fr:
         digest_recipients: Adresses e-mail (à défaut, les destinataires des notifications)
         enable_similar_errors: Trouver les erreurs similaires
         enable_co_occurring_errors: Erreurs survenant conjointement
-        enable_error_cascades: Chaînes d'erreurs parent → enfant
+        enable_error_cascades: Erreurs qui se suivent souvent
         enable_error_correlation: Analyse par version, utilisateur et heure
         enable_platform_comparison: Analyse comparative iOS et Android
         enable_occurrence_patterns: Détection des cycles et des rafales

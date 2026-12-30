@@ -255,7 +255,7 @@ Sample users: 45, 67, 89, 102, 134, 156, 178, 190, 203, 245
 - Fixing NoMethodError may also reduce ArgumentError
 
 **Use Cases**:
-- Identify cascading errors (one error causes another)
+- Find errors that affect the same users (one may lead to the other)
 - Find common user workflows triggering multiple errors
 - Prioritize fixes with highest user impact
 
@@ -283,7 +283,7 @@ RailsErrorDashboard::Commands::LogError.call(
 
 ### What is Time-Based Correlation?
 
-Time-based correlation finds error types that occur at similar times of day, suggesting shared root causes or triggers.
+Time-based correlation finds error types that occur at similar times of day, which can point to a shared cause.
 
 ### Analyzing Time Correlation
 
@@ -315,9 +315,9 @@ PaymentError ↔ ValidationError
 
 **Interpretation**:
 - NoMethodError and DatabaseError occur at similar hours (85% correlation)
-- Likely **shared root cause**: database issues trigger NoMethodError
+- Possible **shared cause**: check whether the database errors come first
 - TimeoutError and NetworkError also correlate (92%)
-- Both probably caused by **network infrastructure issues**
+- Check for **network problems** behind both
 
 ### Correlation Algorithm
 
@@ -363,11 +363,11 @@ end
 
 ### Use Cases for Time Correlation
 
-**1. Identify Cascading Failures**:
+**1. Find Errors That Rise Together**:
 ```text
 DatabaseError ↔ CacheError (90% correlation)
-→ Database issues cause cache to fail
-→ Fix database to resolve both
+→ The cache may depend on the database
+→ Check the database first
 ```
 
 **2. Find Shared Dependencies**:
@@ -380,8 +380,8 @@ PaymentError ↔ ExternalAPIError (85% correlation)
 **3. Detect Infrastructure Issues**:
 ```text
 All errors spike at 2 AM (high correlation)
-→ Nightly backup job causing resource contention
-→ Reschedule backup or scale infrastructure
+→ Check what runs then, such as a nightly backup
+→ If it competes for resources, reschedule it or scale infrastructure
 ```
 
 ## Period Comparison
@@ -520,11 +520,10 @@ TimeoutError: 78% correlation
 ```
 
 **Conclusion**:
-- DatabaseError triggers CacheError (cache depends on database)
-- DatabaseError causes NoMethodError (missing data = nil.method)
-- DatabaseError leads to TimeoutError (retry logic)
+- Rising at the same hours doesn't say which error comes first, or that one is behind the others
+- One explanation to check: all three depend on the database (a cache backed by it, missing data read as `nil`, slow retries)
 
-**Action**: **Fix DatabaseError** to resolve all correlated errors.
+**Action**: **Fix DatabaseError first**, then see whether the others drop.
 
 ### Scenario 4: Trend Monitoring
 
@@ -685,7 +684,7 @@ CsTeam.send_report(
 **When stuck on root cause**:
 1. Find all errors correlated with the mystery error
 2. Identify the common dependency
-3. That's likely your root cause
+3. Check that first
 
 **Example**:
 ```ruby
@@ -695,7 +694,7 @@ mystery_error_corr = correlated.select do |_, data|
 end
 
 # If all correlated errors involve ExternalAPI
-# → MysteryError is caused by ExternalAPI issues
+# → check ExternalAPI first
 ```
 
 ### 5. Compare Periods After Fixes

@@ -368,7 +368,7 @@ zh-CN:
         peak_hours_hint: 这些时段的错误率超过平均值的两倍。建议关注此时的发布与负载情况。
         bursts_title: 错误突发
         bursts_window: "（最近 %{days} 天）"
-        bursts_hint: 错误突发是指数分钟内接连出现多个错误。这可能意味着级联故障或负载激增。
+        bursts_hint: 错误突发是指数分钟内接连出现多个错误。这可能意味着存在经常相继出现的错误，或负载激增。
         column_start_time: 开始时间
         column_duration: 持续时间
         column_error_count: 错误数量
@@ -385,7 +385,7 @@ zh-CN:
         recommendation_intro: 检测到多次错误突发。建议排查：
         recommendation_deploys: 突发前后是否有发布或配置变更
         recommendation_load: 负载激增或流量变化
-        recommendation_cascades: 由相关错误引发的级联故障
+        recommendation_cascades: 经常相继出现的错误
         recommendation_jobs: 后台任务失败或重试风暴
         empty: 未发现出现规律或突发。规律分析可能需要更多数据。
       providers:
@@ -1093,7 +1093,7 @@ zh-CN:
         digest_recipients: 邮件地址（默认使用通知收件人）
         enable_similar_errors: 按相似度查找相关错误
         enable_co_occurring_errors: 同时发生的错误
-        enable_error_cascades: 父级→子级错误链
+        enable_error_cascades: 经常相继出现的错误
         enable_error_correlation: 按版本/用户/时间分析
         enable_platform_comparison: iOS 与 Android 对比分析
         enable_occurrence_patterns: 周期性与突发检测

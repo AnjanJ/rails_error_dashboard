@@ -403,8 +403,8 @@ de:
         bursts_title: Fehlerausbrüche
         bursts_window: "(Letzte %{days} Tage)"
         bursts_hint: Fehlerausbrüche sind schnelle Folgen, bei denen mehrere Fehler
-          innerhalb von Minuten auftreten. Dies kann auf Folgefehler oder Lastspitzen
-          hindeuten.
+          innerhalb von Minuten auftreten. Dies kann auf Fehler, die oft aufeinander
+          folgen, oder auf Lastspitzen hindeuten.
         column_start_time: Startzeit
         column_duration: Dauer
         column_error_count: Anzahl Fehler
@@ -423,7 +423,7 @@ de:
         recommendation_deploys: Kürzliche Deployments oder Konfigurationsänderungen
           um die Zeit der Ausbrüche
         recommendation_load: Lastspitzen oder Zugriffsmuster
-        recommendation_cascades: Folgefehler aus verwandten Fehlern
+        recommendation_cascades: Fehler, die oft aufeinander folgen
         recommendation_jobs: Fehlgeschlagene Hintergrund-Jobs oder Wiederholungsstürme
         empty: Keine Auftretensmuster oder Ausbrüche erkannt. Für eine Musteranalyse
           werden möglicherweise mehr Daten benötigt.
@@ -1223,7 +1223,7 @@ de:
           zurück)
         enable_similar_errors: Ähnliche Fehler anhand von Übereinstimmungen finden
         enable_co_occurring_errors: Fehler, die gemeinsam auftreten
-        enable_error_cascades: Fehlerketten von Eltern zu Kind
+        enable_error_cascades: Fehler, die oft aufeinander folgen
         enable_error_correlation: Analyse nach Version, Benutzer und Zeit
         enable_platform_comparison: iOS- und Android-Analyse im Vergleich
         enable_occurrence_patterns: Erkennung zyklischer Muster und Ausbrüche

@@ -705,7 +705,7 @@ The **Job Health** page (`/errors/job_health_summary`) aggregates the job-queue 
 - **Time range filtering** — 7, 30, or 90 day windows
 - **Active Job Guide link** — Direct link to Rails documentation
 
-This page helps identify errors that coincide with job queue problems — a failing job queue often causes cascading errors.
+This page helps identify errors that coincide with job queue problems — a failing job queue can lead to other errors.
 
 ### Database Health Page
 
@@ -1253,10 +1253,10 @@ config.enable_git_blame = true               # Git blame integration (NEW!)
 - **Detect errors that happen together** in time
 - **Configurable time window** (default: 5 minutes)
 - **Frequency analysis** for related errors
-- **Help identify cascading failures**
+- **Help identify errors that follow one another**
 
 ### Error Cascade Detection
-- **Identify potential parent → child error chains**
+- **Find errors that often follow another** (parent → child) within 60 seconds
 - **Detect when one error is followed by another** — temporal association, not proven causation
 - **Average delay calculation** between related errors
 - **Cascade probability scoring**

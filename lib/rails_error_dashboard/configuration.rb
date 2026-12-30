@@ -166,7 +166,7 @@ module RailsErrorDashboard
     # Advanced error analysis features
     attr_accessor :enable_similar_errors          # Fuzzy error matching
     attr_accessor :enable_co_occurring_errors     # Detect errors happening together
-    attr_accessor :enable_error_cascades          # Parent→child error relationships
+    attr_accessor :enable_error_cascades          # Errors that often follow another (parent→child)
     attr_accessor :enable_error_correlation       # Version/user/time correlation
     attr_accessor :enable_platform_comparison     # iOS vs Android analytics
     attr_accessor :enable_occurrence_patterns     # Cyclical/burst pattern detection

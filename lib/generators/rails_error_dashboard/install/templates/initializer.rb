@@ -330,7 +330,7 @@ RailsErrorDashboard.configure do |config|
 <% end -%>
 <% if @enable_error_cascades -%>
   # Error Cascade Detection - ENABLED
-  # Identify error chains (A causes B causes C)
+  # Find errors that often follow another within 60 seconds
   config.enable_error_cascades = true
   # To disable: Set config.enable_error_cascades = false
 

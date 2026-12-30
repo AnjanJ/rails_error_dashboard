@@ -418,8 +418,8 @@ es:
         bursts_title: Ráfagas de errores
         bursts_window: "(últimos %{days} días)"
         bursts_hint: Las ráfagas de errores son secuencias rápidas en las que se producen
-          varios errores en cuestión de minutos. Puede indicar fallos en cascada o
-          picos de carga.
+          varios errores en cuestión de minutos. Puede indicar errores que
+          suelen sucederse unos a otros o picos de carga.
         column_start_time: Hora de inicio
         column_duration: Duración
         column_error_count: Número de errores
@@ -439,7 +439,7 @@ es:
         recommendation_deploys: Despliegues recientes o cambios de configuración en
           torno a las ráfagas
         recommendation_load: Picos de carga o patrones de tráfico
-        recommendation_cascades: Fallos en cascada a partir de errores relacionados
+        recommendation_cascades: Errores que suelen sucederse unos a otros
         recommendation_jobs: Fallos de jobs en segundo plano o tormentas de reintentos
         empty: No se detectaron patrones de aparición ni ráfagas. Puede que se necesiten
           más datos para el análisis de patrones.
@@ -1266,7 +1266,7 @@ es:
           de notificaciones)
         enable_similar_errors: Encontrar errores relacionados por similitud
         enable_co_occurring_errors: Errores que ocurren conjuntamente
-        enable_error_cascades: Cadenas de errores de padre a hijo
+        enable_error_cascades: Errores que suelen sucederse unos a otros
         enable_error_correlation: Análisis por versión, usuario y hora
         enable_platform_comparison: Analítica comparada de iOS y Android
         enable_occurrence_patterns: Detección de ciclos y ráfagas

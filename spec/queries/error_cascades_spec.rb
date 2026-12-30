@@ -11,7 +11,7 @@ RSpec.describe RailsErrorDashboard::Queries::ErrorCascades do
     let(:child_error2) { create(:error_log, error_type: "ChildError2") }
 
     before do
-      # Create parent cascade patterns (errors that cause target_error)
+      # Create parent cascade patterns (errors target_error follows)
       create(:cascade_pattern,
         parent_error: parent_error1,
         child_error: target_error,
@@ -26,7 +26,7 @@ RSpec.describe RailsErrorDashboard::Queries::ErrorCascades do
         cascade_probability: 0.6,
         avg_delay_seconds: 8.0)
 
-      # Create child cascade patterns (errors caused by target_error)
+      # Create child cascade patterns (errors that follow target_error)
       create(:cascade_pattern,
         parent_error: target_error,
         child_error: child_error1,

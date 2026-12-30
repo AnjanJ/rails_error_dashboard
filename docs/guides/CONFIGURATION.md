@@ -230,7 +230,7 @@ The features guide's [Sensitive Data Filtering](../FEATURES.md#sensitive-data-fi
 |--------|------|---------|-------------|
 | `enable_similar_errors` | Boolean | `false` | Fuzzy error matching with Jaccard/Levenshtein similarity |
 | `enable_co_occurring_errors` | Boolean | `false` | Detect errors happening together |
-| `enable_error_cascades` | Boolean | `false` | Detect parent→child error relationships |
+| `enable_error_cascades` | Boolean | `false` | Find errors that often follow another within 60 seconds (parent→child) |
 | `enable_error_correlation` | Boolean | `false` | Version/user/time correlation analysis |
 | `enable_platform_comparison` | Boolean | `false` | iOS vs Android vs API health comparison |
 | `enable_occurrence_patterns` | Boolean | `false` | Cyclical and burst pattern detection |
