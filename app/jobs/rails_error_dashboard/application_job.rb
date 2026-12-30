@@ -5,6 +5,16 @@ module RailsErrorDashboard
     # the request-scoped locale directly — see Concerns::LocalizedJob for why.
     include Concerns::LocalizedJob
 
+    # A RED job goes to the queue when RED enqueues it, whatever the host's
+    # enqueue_after_transaction_commit (hardening-1-0-rc2/REQ-145). Held back
+    # to the host's commit, it is dropped by a rollback, perform_later calls it
+    # queued before the queue has seen it, and before Rails 8.1 a queue in the
+    # host's database writes its row after the scope below has closed.
+    #
+    # Rails 7.2 names the setting :never, and reads false as :default, which
+    # asks the adapter. 8.0 deprecates the name, and 8.1 reads it as true.
+    self.enqueue_after_transaction_commit = ActiveJob.version < Gem::Version.new("8.0") ? :never : false
+
     # A RED job is RED's own work, and leaves no breadcrumb on the thread that
     # enqueues it or runs it (hardening-1-0-rc2/REQ-121): a queue kept in the
     # host's database writes its rows on the host's connection, and :inline runs
