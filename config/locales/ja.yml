@@ -10,6 +10,16 @@ ja:
   red:
     number:
       delimiter: ","
+      decimal: "."
+      size:
+        bytes:
+          other: "%{count} バイト"
+        kb: "%{value} KB"
+        mb: "%{value} MB"
+        gb: "%{value} GB"
+        tb: "%{value} TB"
+        pb: "%{value} PB"
+        eb: "%{value} EB"
     common:
       not_available: N/A
       close: 閉じる

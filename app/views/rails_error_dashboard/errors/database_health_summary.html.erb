@@ -94,7 +94,7 @@
     <div class="red-stat-grid" style="margin-bottom: var(--space-4);">
       <div class="card stat-card" style="padding: var(--space-4) var(--space-5); text-align: center;">
         <div class="stat-label" style="margin-bottom: 4px;"><%= red_t("red.health.database.summary.total_db_size") %></div>
-        <div class="stat-value"><%= number_to_human_size(total_db_size) %></div>
+        <div class="stat-value"><%= red_size(total_db_size) %></div>
       </div>
       <div class="card stat-card" style="padding: var(--space-4) var(--space-5); text-align: center;">
         <div class="stat-label" style="margin-bottom: 4px;"><%= red_t("red.health.database.summary.tables") %></div>
@@ -140,7 +140,7 @@
                   <tr>
                     <td><code><%= table[:name] %></code></td>
                     <td><%= red_number(table[:estimated_rows]) %></td>
-                    <td><%= number_to_human_size(table[:total_bytes]) %></td>
+                    <td><%= red_size(table[:total_bytes]) %></td>
                     <td><%= red_number(table[:seq_scan]) %></td>
                     <td><%= red_number(table[:idx_scan]) %></td>
                     <td>
@@ -193,7 +193,7 @@
                     <tr>
                       <td><code><%= table[:name] %></code></td>
                       <td><%= red_number(table[:estimated_rows]) %></td>
-                      <td><%= number_to_human_size(table[:total_bytes]) %></td>
+                      <td><%= red_size(table[:total_bytes]) %></td>
                       <td><%= red_number(table[:seq_scan]) %></td>
                       <td><%= red_number(table[:idx_scan]) %></td>
                       <td>
@@ -239,7 +239,7 @@
                   <tr>
                     <td><code><%= idx[:name] %></code></td>
                     <td><code><%= idx[:table_name] %></code></td>
-                    <td><span class="badge bg-warning text-dark"><%= number_to_human_size(idx[:size_bytes]) %></span></td>
+                    <td><span class="badge bg-warning text-dark"><%= red_size(idx[:size_bytes]) %></span></td>
                   </tr>
                 <% end %>
               </tbody>

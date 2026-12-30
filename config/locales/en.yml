@@ -34,6 +34,19 @@ en:
     # uses a space, so that a number doesn't wrap. Source: Unicode CLDR.
     number:
       delimiter: ","
+      # The decimal mark: "12.5".
+      decimal: "."
+      # Sizes on the database page: "1.5 GB". %{value} is the written number.
+      size:
+        bytes:
+          one: "%{count} Byte"
+          other: "%{count} Bytes"
+        kb: "%{value} KB"
+        mb: "%{value} MB"
+        gb: "%{value} GB"
+        tb: "%{value} TB"
+        pb: "%{value} PB"
+        eb: "%{value} EB"
     common:
       not_available: "N/A"
       close: "Close"

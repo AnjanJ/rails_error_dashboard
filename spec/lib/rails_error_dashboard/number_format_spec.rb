@@ -31,9 +31,25 @@ RSpec.describe "RED's number format" do
     end
   end
 
-  it "gives anything that isn't an Integer back as text (hardening-1-0-rc2/REQ-142)" do
-    expect([ nil, 1_234.5, "1234", :many, true ].map { |value| store.number(value, locale: "de") })
-      .to eq([ "", "1234.5", "1234", "many", "true" ])
+  # Unicode CLDR's decimal mark for each language.
+  separators.each do |locale, separator|
+    mark = separator == "," ? "." : ","
+
+    it "writes decimals with #{mark.dump} in #{locale} (hardening-1-0-rc2/REQ-142)" do
+      written = [ 0.5, 12.5, 100.0, 1_234.56, -0.1, BigDecimal("1234.5") ].map { |n| store.number(n, locale: locale) }
+
+      expect(written).to eq([ "0|5", "12|5", "100|0", "1_234|56", "-0|1", "1_234|5" ]
+        .map { |text| text.tr("_", separator).sub("|", mark) })
+    end
+  end
+
+  it "writes as many decimals as it is asked for (hardening-1-0-rc2/REQ-142)" do
+    expect([ 0.000123, 1_234.5, 2 ].map { |n| store.number(n, locale: "de", precision: 4) }).to eq([ "0,0001", "1.234,5000", "2,0000" ])
+  end
+
+  it "gives anything that isn't a number back as text (hardening-1-0-rc2/REQ-142)" do
+    expect([ nil, "1234", "1.5.0", :many, true, Float::NAN, Float::INFINITY, 1.0e-05 ].map { |value| store.number(value, locale: "de") })
+      .to eq([ "", "1234", "1.5.0", "many", "true", "NaN", "Infinity", "1.0e-05" ])
   end
 
   it "never raises, and takes English for a locale it doesn't ship (hardening-1-0-rc2/REQ-142)" do
@@ -47,6 +63,7 @@ RSpec.describe "RED's number format" do
     it "is used for a count, and for nothing else (hardening-1-0-rc2/REQ-142)" do
       expect(store.translate("red.settings.values.days", locale: "de", count: 1_234)).to eq("1.234 Tage")
       expect(store.translate("red.errors.show.page_title", locale: "de", id: 1_234)).to end_with("#1234")
+      expect(store.translate("red.settings.version", locale: "de", version: "1.5")).to eq("v1.5")
       expect(store.translate("red.errors.index.summary.capped_count", locale: "de", count: "1.000")).to eq("1.000+")
     end
 
@@ -59,20 +76,11 @@ RSpec.describe "RED's number format" do
     end
   end
 
-  # "7-day avg: 1234.5" beside "3,000 errors today".
-  it "writes an average as a whole number from 1,000 (hardening-1-0-rc2/REQ-142)" do
-    view = Object.new.extend(RailsErrorDashboard::I18nHelper)
-    view.instance_variable_set(:@red_locale, "de")
-
-    expect([ 0, 12.5, 999.9, 1_234.5, 1_234 ].map { |value| view.red_average(value) }).to eq([ "0", "12.5", "999.9", "1.235", "1.234" ])
-    expect(view.red_average(nil)).to be_nil
-  end
-
   # hardening-1-0-rc2/REQ-142. The host's helpers read the host's locale, and
   # Pagy's info_tag has no separator at all.
   describe "in the code" do
     root = RailsErrorDashboard::Engine.root
-    others = /number_with_delimiter|number_to_delimited|NumberToDelimited|to_(fs|formatted_s)\(:delimited|\.info_tag\b(?!\.)/
+    others = /number_with_delimiter|number_to_\w+|time_ago_in_words|NumberTo\w+|to_(fs|formatted_s)\(:delimited|\.info_tag\b(?!\.)/
     # Only code: a comment may name the helper it says not to use.
     uses = lambda do |file|
       File.readlines(file).each_with_index.filter_map do |text, index|
@@ -96,9 +104,9 @@ RSpec.describe "RED's number format" do
     it "recognises each of the others (hardening-1-0-rc2/REQ-142)" do
       Tempfile.create([ "view", ".erb" ]) do |file|
         file.write("<%= number_with_delimiter(@n) %>\n<%== @pagy.info_tag %>\n<%= @n.to_fs(:delimited) %>\n" \
-                   "ActiveSupport::NumberHelper.number_to_delimited(1)\n# number_with_delimiter\n<%= red_number(1) %>\n")
+                   "ActiveSupport::NumberHelper.number_to_delimited(1)\n<%= time_ago_in_words(@t) %>\n<%= number_to_human_size(1) %>\n# number_with_delimiter\n<%= red_number(1) %>\n")
         file.flush
-        expect(uses.call(file.path).size).to eq(4)
+        expect(uses.call(file.path).size).to eq(6)
       end
     end
   end

@@ -10,6 +10,18 @@ fr:
   red:
     number:
       delimiter: "\u202F"
+      decimal: ","
+      size:
+        bytes:
+          one: "%{count} octet"
+          many: "%{count} octets"
+          other: "%{count} octets"
+        kb: "%{value} Ko"
+        mb: "%{value} Mo"
+        gb: "%{value} Go"
+        tb: "%{value} To"
+        pb: "%{value} Po"
+        eb: "%{value} Eo"
     common:
       not_available: N/D
       close: Fermer

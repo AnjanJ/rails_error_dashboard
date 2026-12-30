@@ -10,6 +10,19 @@ uk:
   red:
     number:
       delimiter: "\u00A0"
+      decimal: ","
+      size:
+        bytes:
+          one: "%{count} байт"
+          few: "%{count} байти"
+          many: "%{count} байтів"
+          other: "%{count} байта"
+        kb: "%{value} КБ"
+        mb: "%{value} МБ"
+        gb: "%{value} ГБ"
+        tb: "%{value} ТБ"
+        pb: "%{value} ПБ"
+        eb: "%{value} ЕБ"
     common:
       not_available: Н/Д
       close: Закрити

@@ -421,16 +421,7 @@ module RailsErrorDashboard
 
       content_tag(
         :span,
-        # Interpolated, not concatenated: several languages put the equivalent
-        # of "ago" before the duration, and some inflect it.
-        #
-        # NOTE: time_ago_in_words is Rails' own helper and translates through
-        # the HOST app's I18n, not RED's. In practice the browser replaces this
-        # text immediately (see formatRelativeTime in the layout) and it only
-        # shows for non-JS clients, so a host/dashboard locale mismatch here is
-        # cosmetic and brief. Phase 3 localizes the JS side, which is what
-        # users actually see.
-        red_t("red.time.ago", duration: time_ago_in_words(time)),  # Fallback for non-JS browsers
+        red_time_ago(time),  # Fallback for non-JS browsers
         class: "local-time-ago",
         data: {
           utc: iso_time

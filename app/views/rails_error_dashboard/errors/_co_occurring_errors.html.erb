@@ -52,9 +52,9 @@
                         </td>
                         <td>
                           <% if avg_delay < 0 %>
-                            <span class="text-warning"><%= red_t("red.errors.co_occurring.before", duration: number_to_human(avg_delay.abs, units: { unit: "s", thousand: "s" }, precision: 1)) %></span>
+                            <span class="text-warning"><%= red_t("red.errors.co_occurring.before", duration: red_t("red.errors.request_context.duration_seconds", value: red_number(avg_delay.abs.round(1)))) %></span>
                           <% elsif avg_delay > 0 %>
-                            <span class="text-success"><%= red_t("red.errors.co_occurring.after", duration: number_to_human(avg_delay, units: { unit: "s", thousand: "s" }, precision: 1)) %></span>
+                            <span class="text-success"><%= red_t("red.errors.co_occurring.after", duration: red_t("red.errors.request_context.duration_seconds", value: red_number(avg_delay.round(1)))) %></span>
                           <% else %>
                             <span class="text-muted"><%= red_t("red.errors.co_occurring.simultaneous") %></span>
                           <% end %>

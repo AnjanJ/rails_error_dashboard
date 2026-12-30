@@ -10,6 +10,18 @@ pt-BR:
   red:
     number:
       delimiter: "."
+      decimal: ","
+      size:
+        bytes:
+          one: "%{count} byte"
+          many: "%{count} bytes"
+          other: "%{count} bytes"
+        kb: "%{value} KB"
+        mb: "%{value} MB"
+        gb: "%{value} GB"
+        tb: "%{value} TB"
+        pb: "%{value} PB"
+        eb: "%{value} EB"
     common:
       not_available: N/D
       close: Fechar

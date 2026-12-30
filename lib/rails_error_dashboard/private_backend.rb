@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "bigdecimal"
 require "i18n"
 
 module RailsErrorDashboard
@@ -212,13 +213,19 @@ module RailsErrorDashboard
     # does; one that groups otherwise needs its rule here.
     #
     # @param locale [String, Symbol]
-    # @param number [Integer]
+    # @param number [Numeric]
+    # @param precision [Integer, nil] decimals to write, or as many as it has
     # @return [String]
-    def format_integer(locale, number)
-      digits = number.to_s
-      return digits if number.abs < 1_000
+    def format_number(locale, number, precision: nil)
+      text = plain_number(number, precision)
+      # NaN, Infinity and 1.0e-05 have no digits to group.
+      whole, fraction = text.match(/\A(-?\d+)(?:\.(\d+))?\z/)&.captures
+      return text unless whole
 
-      digits.gsub(/(\d)(?=(?:\d{3})+\z)/) { "#{$1}#{number_delimiter(locale)}" }
+      if whole.delete_prefix("-").length > 3
+        whole = whole.gsub(/(\d)(?=(?:\d{3})+\z)/) { "#{$1}#{number_mark(locale, :delimiter, ",")}" }
+      end
+      fraction ? "#{whole}#{number_mark(locale, :decimal, ".")}#{fraction}" : whole
     end
 
     # %{count} is written with its separators wherever a string shows it. Only
@@ -226,20 +233,27 @@ module RailsErrorDashboard
     # wrong. The plural form was chosen before this, from the number itself.
     def interpolate(locale, subject, values = ::I18n::EMPTY_HASH)
       count = values[:count]
-      values = values.merge(count: format_integer(locale, count)) if count.is_a?(Integer)
+      values = values.merge(count: format_number(locale, count)) if count.is_a?(Integer)
       super
     end
     protected :interpolate
 
-    # A locale without the key takes English's, as its other strings do.
-    def number_delimiter(locale)
-      [ locale.to_s.to_sym, :en ].each do |name|
-        delimiter = translations.dig(name, :red, :number, :delimiter)
-        return delimiter if delimiter.is_a?(String)
-      end
-      ","
+    def plain_number(number, precision)
+      return format("%.#{precision}f", number) if precision
+
+      number.is_a?(BigDecimal) ? number.to_s("F") : number.to_s
     end
-    private :number_delimiter
+    private :plain_number
+
+    # A locale without the key takes English's, as its other strings do.
+    def number_mark(locale, mark, default)
+      [ locale.to_s.to_sym, :en ].each do |name|
+        stored = translations.dig(name, :red, :number, mark)
+        return stored if stored.is_a?(String)
+      end
+      default
+    end
+    private :number_mark
 
     STORE_MUTEX = Mutex.new
     private_constant :STORE_MUTEX

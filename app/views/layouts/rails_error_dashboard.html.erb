@@ -2212,7 +2212,7 @@ document.addEventListener('DOMContentLoaded', function() {
     else if (hr < 24) duration = pick('hours', hr);
     else if (d < 30) duration = pick('days', d);
     else if (mo < 12) duration = pick('months', mo);
-    else duration = pick('years', yr);
+    else duration = pick('years', Math.max(yr, 1)); // 360 to 364 days
 
     // "%{duration} ago" as one key — never duration + ' ago'. Several
     // languages put the equivalent of "ago" first. Same key the server uses.
@@ -2247,8 +2247,8 @@ document.addEventListener('DOMContentLoaded', function() {
     document.addEventListener('turbo:frame-load', convertToLocalTime);
 
     // Live updates (config.enable_live_updates): a streamed row arrives with
-    // the server's time_ago_in_words, in the host app's locale. Once Turbo has
-    // inserted it, format it like the rows that came with the page.
+    // the server's words, in the configured language. Once Turbo has inserted
+    // it, format it like the rows that came with the page.
     // convertToLocalTime skips elements it has already set up.
     document.addEventListener('turbo:before-stream-render', function(event) {
       var render = event.detail.render;

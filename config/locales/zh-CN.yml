@@ -10,6 +10,16 @@ zh-CN:
   red:
     number:
       delimiter: ","
+      decimal: "."
+      size:
+        bytes:
+          other: "%{count} 字节"
+        kb: "%{value} KB"
+        mb: "%{value} MB"
+        gb: "%{value} GB"
+        tb: "%{value} TB"
+        pb: "%{value} PB"
+        eb: "%{value} EB"
     common:
       not_available: 不适用
       close: 关闭

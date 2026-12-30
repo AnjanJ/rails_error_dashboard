@@ -10,6 +10,19 @@ pl:
   red:
     number:
       delimiter: "\u00A0"
+      decimal: ","
+      size:
+        bytes:
+          one: "%{count} bajt"
+          few: "%{count} bajty"
+          many: "%{count} bajtów"
+          other: "%{count} bajta"
+        kb: "%{value} KB"
+        mb: "%{value} MB"
+        gb: "%{value} GB"
+        tb: "%{value} TB"
+        pb: "%{value} PB"
+        eb: "%{value} EB"
     common:
       not_available: Nd.
       close: Zamknij

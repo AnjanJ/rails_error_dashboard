@@ -10,6 +10,17 @@ de:
   red:
     number:
       delimiter: "."
+      decimal: ","
+      size:
+        bytes:
+          one: "%{count} Byte"
+          other: "%{count} Bytes"
+        kb: "%{value} KB"
+        mb: "%{value} MB"
+        gb: "%{value} GB"
+        tb: "%{value} TB"
+        pb: "%{value} PB"
+        eb: "%{value} EB"
     common:
       not_available: K. A.
       close: Schließen

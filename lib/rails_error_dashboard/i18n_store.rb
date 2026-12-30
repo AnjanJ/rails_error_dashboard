@@ -78,17 +78,17 @@ module RailsErrorDashboard
       end
       alias_method :t, :translate
 
-      # An Integer with +locale+'s separator between its thousands: 1234 is
-      # "1,234" in English and "1.234" in German. Anything else comes back as
-      # its own text. RED's format, never the host's: Rails'
-      # number_with_delimiter reads the host's locale through the host's
-      # backend, and raises when that does.
+      # A number as +locale+ writes it: 1234 is "1,234" in English and "1.234"
+      # in German, 12.5 is "12.5" and "12,5". Anything else comes back as its
+      # own text. RED's format, never the host's: Rails' number helpers read
+      # the host's locale through the host's backend, and raise when that does.
       #
+      # @param precision [Integer, nil] decimals to write, or as many as it has
       # @return [String] never nil, never raises
-      def number(value, locale: DEFAULT_LOCALE)
-        return value.to_s unless value.is_a?(Integer)
+      def number(value, locale: DEFAULT_LOCALE, precision: nil)
+        return value.to_s unless value.is_a?(Numeric)
 
-        backend.format_integer(locale, value)
+        backend.format_number(locale, value, precision: precision)
       rescue StandardError
         value.to_s
       end

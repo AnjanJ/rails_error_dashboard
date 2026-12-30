@@ -10,6 +10,19 @@ ru:
   red:
     number:
       delimiter: "\u00A0"
+      decimal: ","
+      size:
+        bytes:
+          one: "%{count} байт"
+          few: "%{count} байта"
+          many: "%{count} байт"
+          other: "%{count} байта"
+        kb: "%{value} КБ"
+        mb: "%{value} МБ"
+        gb: "%{value} ГБ"
+        tb: "%{value} ТБ"
+        pb: "%{value} ПБ"
+        eb: "%{value} ЭБ"
     common:
       not_available: Н/Д
       close: Закрыть

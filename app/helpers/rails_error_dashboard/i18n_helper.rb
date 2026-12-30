@@ -47,14 +47,17 @@ module RailsErrorDashboard
       red_t(key, count: count, **options)
     end
 
-    # A number with the separators of the dashboard's locale: "1,234", "1.234".
-    # Use this, never number_with_delimiter, which follows the host's locale
-    # and calls the host's I18n backend. A count passed to red_t as %{count}
-    # needs neither: the store writes it the same way.
+    # A number as the dashboard's locale writes it: 1234 is "1,234" or "1.234",
+    # 12.5 is "12.5" or "12,5". Use this, never number_with_delimiter, which
+    # follows the host's locale and calls the host's I18n backend. A count
+    # passed to red_t as %{count} needs neither: the store writes it the same
+    # way. Not for CSS or an aria-value*: those are read
+    # by machines.
     #
-    # @return [String] a non-Integer's own text; never nil, never raises
-    def red_number(value)
-      I18nStore.number(value, locale: red_locale)
+    # @param precision [Integer, nil] decimals to write, or as many as it has
+    # @return [String] anything but a number as its own text; never raises
+    def red_number(value, precision: nil)
+      I18nStore.number(value, locale: red_locale, precision: precision)
     end
 
     # An average of counts. One decimal says something about 12.5 and nothing
@@ -67,6 +70,60 @@ module RailsErrorDashboard
       red_number(value.abs >= 1_000 ? value.round : value)
     rescue StandardError
       value.to_s
+    end
+
+    SIZE_UNITS = %w[kb mb gb tb pb eb].freeze
+
+    # A size in bytes, "1.5 GB": three significant digits, as Rails'
+    # number_to_human_size writes it, from RED's own locale data. That helper
+    # reads the host's locale through the host's I18n backend.
+    #
+    # @return [String] "" for nil; never raises
+    def red_size(bytes)
+      return "" if bytes.nil?
+
+      size = bytes.to_i
+      return red_tp("red.number.size.bytes", count: size) if size.abs < 1024
+
+      power = 1
+      power += 1 while power < SIZE_UNITS.size && size.abs >= 1024**(power + 1)
+      value = size / (1024.0**power)
+      value = value.round(3 - value.abs.to_i.to_s.length)
+      value = value.to_i if value == value.to_i
+      red_t("red.number.size.#{SIZE_UNITS[power - 1]}", value: red_number(value))
+    rescue StandardError
+      bytes.to_s
+    end
+
+    # "3 hours ago", in the words and at the thresholds the browser uses when
+    # it writes the same time again (formatRelativeTime in the layout). Rails'
+    # time_ago_in_words reads the host's locale through the host's backend, and
+    # one that raises took 16 of RED's pages with it.
+    #
+    # @param time [Time]
+    # @return [String] HTML-escaped; never raises
+    def red_time_ago(time)
+      seconds = [ (Time.current - time.to_time).floor, 0 ].max
+      days = seconds / 86_400
+      unit, count =
+        if seconds < 60 then [ "seconds", seconds ]
+        elsif seconds < 3_600 then [ "minutes", seconds / 60 ]
+        elsif days < 1 then [ "hours", seconds / 3_600 ]
+        elsif days < 30 then [ "days", days ]
+        elsif days < 360 then [ "months", days / 30 ]
+        else [ "years", days / 365 ]
+        end
+
+      # 360 to 364 days are twelve months of thirty and not yet a year.
+      red_t("red.time.ago", duration: red_duration_part(unit, [ count, 1 ].max))
+    rescue StandardError
+      ""
+    end
+
+    # "3 hours". The browser's own strings, which already have the plural forms
+    # of every language.
+    def red_duration_part(unit, count)
+      I18nStore.translate("red.js.duration.#{unit}", locale: red_locale, count: count)
     end
 
     # The locale this render should use.
