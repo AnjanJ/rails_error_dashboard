@@ -421,6 +421,15 @@ RSpec.describe "RED's own work in the host's breadcrumbs", :non_transactional, t
 
   # Rails sends BEGIN at a transaction's first query.
   describe "a host transaction not used yet (hardening-1-0-rc2/REQ-121)" do
+    it "keeps its BEGIN when the queue is counted at the report" do
+      config.enable_system_health = true
+      allow(RailsErrorDashboard::Services::SystemHealthSnapshot).to receive(:capture) { { "ready" => OwnWorkSpec::QueueRow.count } }
+
+      order.transaction { capture("counted") && nil; order.create!(name: "after") }
+
+      expect(trail).to eq([ "BEGIN", "INSERT orders", "COMMIT" ])
+    end
+
     it "is not begun for an error RED ignores, nor with no trail open" do
       config.isolate_capture_writes = false
       begun = lambda do |&report|
@@ -448,6 +457,67 @@ RSpec.describe "RED's own work in the host's breadcrumbs", :non_transactional, t
 
       expect { order.transaction { capture("begin failed") } }.not_to raise_error
       expect(errors.pluck(:message)).to eq([ "begin failed" ])
+    end
+  end
+
+  # hardening-1-0-rc2/REQ-139. The capture takes its trail when it is reported
+  # and is written at the commit; what the host did in between is the next
+  # error's.
+  describe "a capture inside the host's transaction (hardening-1-0-rc2/REQ-139)" do
+    { "sync" => nil, "async, :inline" => ActiveJob::QueueAdapters::InlineAdapter }.each do |name, adapter|
+      it "leaves what the host does after it on the trail, #{name}" do
+        config.async_logging = !adapter.nil?
+        use_queue(adapter.new) if adapter
+
+        order.transaction do
+          order.create!(name: "before")
+          capture("waited")
+          order.create!(name: "after")
+        end
+        order.count
+        capture("the next")
+
+        expect(stored_trail("waited")).to eq([ "BEGIN", "INSERT orders" ])
+        expect(stored_trail("the next")).to eq([ "INSERT orders", "COMMIT", "SELECT orders" ])
+      end
+    end
+
+    it "stores no trail when the host had done nothing before the report" do
+      order.transaction do
+        capture("nothing yet")
+        order.create!(name: "after")
+      end
+
+      expect(errors.sole.breadcrumbs).to be_nil
+      expect(trail).to eq([ "BEGIN", "INSERT orders", "COMMIT" ])
+    end
+
+    # A job's trail is closed by the around_perform that opened it, so not
+    # harvesting at the write leaves nothing on a worker's thread.
+    it "leaves no trail on a worker's thread" do
+      collector.clear_buffer
+      config.async_logging = true
+      stub_const("OwnWorkFailingJob", Class.new(ActiveJob::Base) do
+        define_method(:perform) do
+          OwnWorkSpec::Order.transaction do
+            OwnWorkSpec::Order.create!(name: "before")
+            RailsErrorDashboard::Commands::LogError.call(StandardError.new("in a worker"))
+            OwnWorkSpec::Order.create!(name: "after")
+          end
+        end
+      end)
+      run = lambda do |name, arguments|
+        ActiveJob::Base.execute("job_class" => name, "job_id" => SecureRandom.uuid, "queue_name" => "default",
+          "arguments" => arguments, "executions" => 0, "priority" => nil)
+      end
+
+      run.call("OwnWorkFailingJob", [])
+      expect(collector.open_trail).to be_nil
+      queued = enqueued_jobs.find { |job| job["job_class"] == "RailsErrorDashboard::AsyncErrorLoggingJob" }
+      run.call("RailsErrorDashboard::AsyncErrorLoggingJob", queued["arguments"])
+
+      expect(collector.open_trail).to be_nil
+      expect(stored_trail("in a worker")).to eq([ "BEGIN", "INSERT orders" ])
     end
   end
 end

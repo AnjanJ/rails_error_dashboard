@@ -114,7 +114,10 @@ module RailsErrorDashboard
 
         config = RailsErrorDashboard.configuration
         context = context.merge(_serialized_breadcrumbs: report_trail) if config.enable_breadcrumbs
-        context = context.merge(_serialized_system_health: Services::SystemHealthSnapshot.capture) if config.enable_system_health
+        if config.enable_system_health
+          Services::CaptureWriteGuard.send_host_begin # a queue in the host's database is counted with SQL
+          context = context.merge(_serialized_system_health: Services::SystemHealthSnapshot.capture)
+        end
         context
       end
       private_class_method :at_report_time
@@ -729,14 +732,15 @@ module RailsErrorDashboard
 
         # Harvest breadcrumbs (if enabled and column exists)
         if !storm_lite && ErrorLog.column_names.include?("breadcrumbs") && RailsErrorDashboard.configuration.enable_breadcrumbs
-          # The envelope wins when there is one.
+          # The envelope wins when there is one, an empty one included.
           #
-          # An async capture harvests the REQUEST's trail before enqueue and
-          # carries it here; the worker thread running this job now has a
-          # buffer of its own (jobs get one, so a failing job has a trail), and
-          # harvesting that first would show the worker's activity in place of
-          # the request's. Draining the current thread stays the sync path, and
-          # still runs below so a worker's own buffer is not left to leak.
+          # An async capture, and one that waited for the host's transaction,
+          # took its trail when it was reported and carries it here. What is on
+          # this thread's trail by now is a worker's activity, or what the host
+          # has done since the report: not this error's, so it is neither
+          # stored nor taken from the error it does belong to
+          # (hardening-1-0-rc2/REQ-139). Whoever opened that trail closes it: a
+          # job's around_perform, a request's ErrorCatcher.
           serialized = @context[:_serialized_breadcrumbs] || @context["_serialized_breadcrumbs"]
 
           # A failing job's trail, snapshotted by the around_perform on its way
@@ -747,19 +751,12 @@ module RailsErrorDashboard
           job_trail = Thread.current[Subscribers::BreadcrumbSubscriber::JOB_TRAIL_KEY]
           Thread.current[Subscribers::BreadcrumbSubscriber::JOB_TRAIL_KEY] = nil
 
-          # Still unconditional: drains a worker's own buffer so it cannot leak.
-          current = Services::BreadcrumbCollector.harvest
-
-          # The envelope stays FIRST. An async capture carries the request's
-          # trail across the queue, and neither the worker's own buffer nor a
-          # snapshot may displace it.
           raw_breadcrumbs =
-            if serialized.is_a?(Array) && serialized.any?
+            if serialized.is_a?(Array)
               serialized
-            elsif job_trail.is_a?(Array) && job_trail.any?
-              job_trail
             else
-              current
+              current = Services::BreadcrumbCollector.harvest
+              job_trail.is_a?(Array) && job_trail.any? ? job_trail : current
             end
 
           if raw_breadcrumbs.is_a?(Array) && raw_breadcrumbs.any?
