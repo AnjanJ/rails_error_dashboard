@@ -732,6 +732,11 @@ namespace :rails_error_dashboard do
     period = ENV.fetch("PERIOD", "daily")
     app_id = ENV["APP_ID"]
 
+    unless defined?(ActionMailer::Base)
+      puts "A digest is an email, and this app doesn't load Action Mailer. Add `require \"action_mailer/railtie\"` to config/application.rb"
+      next
+    end
+
     unless RailsErrorDashboard.configuration.enable_scheduled_digests
       puts "Scheduled digests are not enabled. Set config.enable_scheduled_digests = true"
       next

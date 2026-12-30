@@ -87,6 +87,56 @@ module RailsErrorDashboard
       true
     end
 
+    # A host picks its frameworks (`rails new --minimal` loads neither Active Job
+    # nor Action Mailer), and eager loading loads every file under app/. RED's
+    # jobs load without Active Job (JobWithoutQueue); a mailer has nothing to inherit
+    # from without Action Mailer, so app/mailers is left out there
+    # (hardening-1-0-rc2/REQ-150). turbo-rails does the same with its jobs.
+    initializer "rails_error_dashboard.no_action_mailer", after: :load_config_initializers do
+      Rails.autoloaders.main.do_not_eager_load(root.join("app/mailers")) unless defined?(::ActionMailer::Base)
+    end
+
+    # The settings whose work is sending an email.
+    MAILER_SETTINGS = %i[enable_email_notifications enable_scheduled_digests].freeze
+
+    # The settings whose work RED hands to a job from inside the host's request:
+    # the capture itself, and calls to other services, which can take seconds.
+    QUEUE_SETTINGS = %i[
+      async_logging enable_slack_notifications enable_email_notifications enable_discord_notifications
+      enable_telegram_notifications enable_pagerduty_notifications enable_webhook_notifications
+    ].freeze
+
+    # Turns off the settings this host's frameworks can't serve, with one line
+    # for each framework that says so. A capture is then stored where it
+    # happens, and no request waits for a notification
+    # (hardening-1-0-rc2/REQ-150).
+    #
+    # @param config [Configuration]
+    # @return [void]
+    def self.turn_off_unloaded_frameworks(config, logger: Rails.logger)
+      unless defined?(::ActionMailer::Base)
+        turn_off_settings(config, MAILER_SETTINGS, "Action Mailer", "action_mailer/railtie", logger)
+      end
+      return if defined?(::ActiveJob::Base)
+
+      # enable_issue_tracking stays on: the dashboard's own issue buttons need
+      # no job. Only what a capture or a resolve does with an issue is off.
+      also = config.enable_issue_tracking ? [ "enable_issue_tracking's automatic issue updates" ] : []
+      turn_off_settings(config, QUEUE_SETTINGS, "Active Job", "active_job/railtie", logger, also: also)
+    end
+
+    def self.turn_off_settings(config, settings, framework, railtie, logger, also: [])
+      on = settings.select { |setting| config.public_send(setting) }
+      on.each { |setting| config.public_send(:"#{setting}=", false) }
+      return if on.empty? && also.empty?
+
+      logger.warn(
+        "[RailsErrorDashboard] This app doesn't load #{framework}, so these are off: #{(on + also).join(', ')}. " \
+        "Errors are still captured. To use them, add `require \"#{railtie}\"` to config/application.rb."
+      )
+    end
+    private_class_method :turn_off_settings
+
     # Validate configuration after initialization
     initializer "rails_error_dashboard.validate_config", after: :load_config_initializers do
       config.after_initialize do
@@ -110,6 +160,9 @@ module RailsErrorDashboard
         Rails.logger.info "[RailsErrorDashboard] Build environment detected (SECRET_KEY_BASE_DUMMY) — skipping runtime features."
         next
       end
+
+      # Before anything below reads the settings.
+      RailsErrorDashboard::Engine.turn_off_unloaded_frameworks(RailsErrorDashboard.configuration)
 
       # Resolve the running commit now (three small file reads, memoised, never
       # raises) so that no capture ever pays for it. Skipped when the SHA is
@@ -294,8 +347,9 @@ module RailsErrorDashboard
         RailsErrorDashboard::Services::CrashCapture.enable!
       end
 
-      # Wire issue tracker lifecycle hooks (auto-create, close on resolve, reopen on recur)
-      if RailsErrorDashboard.configuration.enable_issue_tracking
+      # Wire issue tracker lifecycle hooks (auto-create, close on resolve, reopen on recur).
+      # Each calls the tracker's API from a job, never from the capture itself.
+      if RailsErrorDashboard.configuration.enable_issue_tracking && defined?(::ActiveJob::Base)
         config = RailsErrorDashboard.configuration
         config.notification_callbacks[:error_logged] ||= []
         config.notification_callbacks[:error_resolved] ||= []
