@@ -9,7 +9,9 @@ module RailsErrorDashboard
     #   1. Recompute the canonical error_hash from the stored identity parts
     #      (the gate's key deliberately omits application_id — resolved here)
     #   2. Unresolved match  → the ONE row FindOrIncrementError would pick
-    #      (last seen within 24 h, exact environment first): occurrence_count += N
+    #      (last seen within 24 h, exact environment first): occurrence_count += N,
+    #      or on the open group that already holds the identity it would take
+    #      with the entry's environment
     #   3. Resolved match    → reopen (mirrors FindOrIncrementError semantics),
     #      or count on the open group that already holds its identity
     #   4. No match          → create a minimal ErrorLog from the exemplar
@@ -353,9 +355,9 @@ module RailsErrorDashboard
 
       # The groups the chunk will write to, read before its transaction opens:
       # the ones its entries' counts go to and, for a chunk that starts over,
-      # the ones its INSERTs and its reopenings would be refused for, which the
-      # lookups can't see (another flush's, or an open group past the group
-      # window that still has the identity).
+      # the ones its INSERTs, its reopenings and the environments it gives would
+      # be refused for, which the lookups can't see (another flush's, or an open
+      # group past the group window that still has the identity).
       def groups_to_hold(application, again:)
         known = []
         refusing = []
@@ -365,7 +367,8 @@ module RailsErrorDashboard
 
           if (group = known_group(hashes, application, env))
             known << group
-            twin = open_twin(group.id, env) if again && group.status == "resolved"
+            changes_identity = group.status == "resolved" || (env && group.environment.blank?)
+            twin = open_twin(group.id, env) if again && changes_identity
             refusing << twin if twin
           elsif again && (group = existing_target(hashes, application, env))
             refusing << group
@@ -539,18 +542,18 @@ module RailsErrorDashboard
         alone = looked_up_alone?(hashes)
         target, still = alone ? open_target_now(hashes, application, env) : known_open_target(hashes, application, env)
         hold!(target.id) if target
-        if target && !add_to_open_group(target, count, last_seen, env, still)
+        counted_on = add_to_open_group(target, count, last_seen, env, hashes, still) if target
+        if target && !counted_on
           # No row took the count: the group was resolved, reopened or deleted
           # after it was read. Look this entry up on its own, now, and carry on
           # from what the database holds.
           alone = true
           target, = open_target_now(hashes, application, env)
           hold!(target.id) if target
-          target = nil if target && !add_to_open_group(target, count, last_seen, env)
+          counted_on = add_to_open_group(target, count, last_seen, env, hashes) if target
         end
-        if target
-          move_to_current_hash(target, hashes)
-          yield target.id if block_given?
+        if counted_on
+          yield counted_on.id if block_given?
           return count
         end
 
@@ -723,28 +726,36 @@ module RailsErrorDashboard
         move_to_current_hash(resolved, hashes)
         resolved
       rescue ActiveRecord::RecordNotUnique
-        unless (target = open_twin(resolved.id, env))
+        add_to_open_twin(resolved, count, last_seen, env, hashes) || raise
+      end
+
+      # Adds an entry's count to the open group whose identity refused what the
+      # entry would have done to `group`, and returns it. nil when no such group
+      # can be seen and the chunk may not start over.
+      def add_to_open_twin(group, count, last_seen, env, hashes)
+        unless (target = open_twin(group.id, env))
           # MySQL's repeatable read, as for a refused INSERT.
           raise GroupsChanged if @may_start_over
 
-          raise
+          return
         end
 
         add_to_refusing_group(target, count, last_seen, hashes)
         target
       end
 
-      # The open group holding the identity a resolved one would take if this
-      # entry reopened it: with the entry's environment, where it has none.
+      # The open group holding the identity another would take from this entry,
+      # by being reopened or by being given the entry's environment where it has
+      # none.
       def open_twin(id, env)
-        return unless (resolved = ErrorLog.find_by(id: id))
+        return unless (group = ErrorLog.find_by(id: id))
 
-        resolved.environment = env if env && resolved.environment.blank?
-        Queries::UnresolvedTwin.call(resolved)
+        group.environment = env if env && group.environment.blank?
+        Queries::UnresolvedTwin.call(group)
       end
 
       # Adds an entry's count to the group that refused its INSERT, or its
-      # reopening of another.
+      # reopening of another, or the environment it gave another.
       def add_to_refusing_group(target, count, last_seen, hashes)
         hold!(target.id)
         ErrorLog.where(id: target.id).update_all([
@@ -786,29 +797,45 @@ module RailsErrorDashboard
         nil
       end
 
-      # Adds an entry's count to an open group in one atomic UPDATE, and says
-      # whether a row took it.
+      # Adds an entry's count to an open group in one atomic UPDATE, and returns
+      # the group that took it; nil when no row did.
       #
       # `still` is what the batch's read saw of the row ({ resolved: false },
       # { status: "wont_fix" }). That read can be as old as the flush is long,
       # and a storm is when somebody is resolving groups on the dashboard, so
       # the UPDATE repeats the condition: a count never lands on a group that
       # has been resolved since without reopening it, or on one that is gone.
-      def add_to_open_group(target, count, last_seen, env, still = nil)
+      #
+      # A group with no environment takes the entry's, which changes its
+      # identity, and another open group may hold that one already. The unique
+      # index then refuses, this group stays as it was, and the count goes to
+      # the other, as in FindOrIncrementError#update_or_claim
+      # (hardening-1-0-rc2/REQ-125). Only that write takes a savepoint, which
+      # keeps the chunk's transaction usable on PostgreSQL.
+      def add_to_open_group(target, count, last_seen, env, hashes, still = nil)
         scope = ErrorLog.where(id: target.id)
         scope = scope.where(still) if still
         changed =
           if env && target.environment.blank?
-            scope.update_all([
-              "occurrence_count = occurrence_count + ?, last_seen_at = ?, environment = ?",
-              count, last_seen, env
-            ])
+            begin
+              ErrorLog.transaction(requires_new: true) do
+                scope.update_all([
+                  "occurrence_count = occurrence_count + ?, last_seen_at = ?, environment = ?",
+                  count, last_seen, env
+                ])
+              end
+            rescue ActiveRecord::RecordNotUnique
+              return add_to_open_twin(target, count, last_seen, env, hashes) || raise
+            end
           else
             scope.update_all([
               "occurrence_count = occurrence_count + ?, last_seen_at = ?", count, last_seen
             ])
           end
-        changed.positive?
+        return unless changed.positive?
+
+        move_to_current_hash(target, hashes)
+        target
       end
 
       # true for an entry whose hash an earlier entry of this batch has
