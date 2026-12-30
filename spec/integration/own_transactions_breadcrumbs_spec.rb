@@ -9,7 +9,8 @@ module OwnTransactionsSpec
   end
 end
 
-# hardening-1-0-rc2/REQ-121. A trail is what the host did before the error. The
+# hardening-1-0-rc2/REQ-121. A trail is what the host did before the error, and
+# RED's own code runs with it set aside (BreadcrumbCollector.without_trail). The
 # harvest empties the trail but leaves it open, so the BEGIN, SAVEPOINT and
 # COMMIT of one capture's writes used to be on the next one's: 8 crumbs of the
 # 40 a trail holds. The first error of all had its application's INSERT.
@@ -77,6 +78,21 @@ RSpec.describe "RED's own transactions in a capture's breadcrumbs", :non_transac
     statements
   end
 
+  # Runs the block as RED's own code runs on a host's thread: in one of its jobs,
+  # performed inline. What the block raises is this helper's to raise again.
+  def in_red_job(&work)
+    raised = nil
+    stub_const("OwnTransactionsJob", Class.new(RailsErrorDashboard::ApplicationJob) do
+      define_method(:perform) do
+        work.call
+      rescue StandardError => e
+        raised = e
+      end
+    end)
+    OwnTransactionsJob.perform_now
+    raise raised if raised
+  end
+
   it "are left out of every capture of a request, and the host's are kept" do
     statements = sent do
       # A new application and group, a new group, the same group again.
@@ -95,9 +111,11 @@ RSpec.describe "RED's own transactions in a capture's breadcrumbs", :non_transac
 
   it "are left out when one is rolled back" do
     statements = sent do
-      errors.transaction do
-        create(:application)
-        raise ActiveRecord::Rollback
+      in_red_job do
+        errors.transaction do
+          create(:application)
+          raise ActiveRecord::Rollback
+        end
       end
     end
 
@@ -105,16 +123,18 @@ RSpec.describe "RED's own transactions in a capture's breadcrumbs", :non_transac
     expect(trail).to eq([])
   end
 
-  it "are left out for a save, a touch, a destroy and a lock outside any capture" do
+  it "are left out for a save, a touch, a destroy and a lock in RED's job" do
     error = create(:error_log)
     collector.init_buffer
 
     statements = sent do
-      error.update!(message: "changed")
-      error.touch
-      error.with_lock { error.reload }
-      error.transaction { error.reload }
-      error.destroy!
+      in_red_job do
+        error.update!(message: "changed")
+        error.touch
+        error.with_lock { error.reload }
+        error.transaction { error.reload }
+        error.destroy!
+      end
     end
 
     expect(statements.grep(/\ABEGIN/i).size).to eq(5)
@@ -122,8 +142,12 @@ RSpec.describe "RED's own transactions in a capture's breadcrumbs", :non_transac
   end
 
   it "do not hide the host's after them, even when one raised" do
-    expect { errors.transaction { errors.first; raise "in RED's transaction" } }.to raise_error("in RED's transaction")
-    expect(Thread.current[subscriber::OWN_TRANSACTION_KEY]).to be_nil
+    # An error no RED job rescues, so it passes through the scope too.
+    stub_const("OwnTransactionsJob", Class.new(RailsErrorDashboard::ApplicationJob) do
+      define_method(:perform) { RailsErrorDashboard::ErrorLog.transaction { RailsErrorDashboard::ErrorLog.first; raise NotImplementedError, "in RED's transaction" } }
+    end)
+    expect(sent { expect { OwnTransactionsJob.perform_now }.to raise_error(NotImplementedError, "in RED's transaction") }.size).to eq(2)
+    expect(trail).to eq([])
 
     order.transaction { order.create!(name: "kept"); order.transaction(requires_new: true) { order.create!(name: "nested") } }
     order.transaction { order.create!(name: "undone"); raise ActiveRecord::Rollback }
@@ -133,16 +157,20 @@ RSpec.describe "RED's own transactions in a capture's breadcrumbs", :non_transac
 
   # Rails sends BEGIN at the first query, here one inside RED's transaction.
   it "do not hide the BEGIN of a transaction the host had not used yet" do
-    error = create(:error_log)
-    collector.init_buffer
+    config.isolate_capture_writes = false # so RED writes inside the host's
 
-    order.transaction do
-      errors.transaction(requires_new: true) { error.update_columns(message: "first") }
-      errors.transaction(requires_new: true) { error.update_columns(message: "second") }
-      order.create!(name: "after")
+    statements = sent do
+      order.transaction do
+        capture("first")
+        capture("second")
+        order.create!(name: "after")
+      end
     end
 
-    expect(trail).to eq(%w[BEGIN INSERT COMMIT])
+    expect(statements.grep(/\ABEGIN/i).size).to eq(1)
+    expect(statements.grep(/SAVEPOINT/i).size).to be >= 4 # RED's
+    trails = errors.order(:id).map { |error| verbs(JSON.parse(error.breadcrumbs || "[]")) }
+    expect([ trails, trail ]).to eq([ [ %w[BEGIN], [] ], %w[INSERT COMMIT] ])
   end
 
   it "are left out of a capture inside the host's transaction" do
@@ -167,10 +195,20 @@ RSpec.describe "RED's own transactions in a capture's breadcrumbs", :non_transac
 
   it "cost nothing with no trail open: the transaction is Rails' own" do
     collector.clear_buffer
-    allow(errors).to receive(:with_connection).and_call_original
+    config.isolate_capture_writes = false
 
-    subscriber.own_transaction(errors) { expect(Thread.current[subscriber::OWN_TRANSACTION_KEY]).to be_nil }
+    # The host's is not begun before RED's first query needs it.
+    begun = nil
+    allow(RailsErrorDashboard::Services::CaptureWriteGuard).to receive(:send_host_begin).and_wrap_original do |original|
+      begun = sent { original.call }
+    end
+    order.transaction { capture("no trail") }
 
-    expect(errors).not_to have_received(:with_connection)
+    expect(begun).to eq([])
+    expect(errors.sole.breadcrumbs).to be_nil
+    expect(collector.open_trail).to be_nil
+    # RED's models take no transaction method of their own.
+    expect(errors.method(:transaction).owner).to eq(ActiveRecord::Base.method(:transaction).owner)
+    expect(errors.instance_method(:with_transaction_returning_status).owner.name).to start_with("ActiveRecord::")
   end
 end

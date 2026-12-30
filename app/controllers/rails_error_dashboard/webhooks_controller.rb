@@ -20,6 +20,10 @@ module RailsErrorDashboard
     # Linear's documented tolerance for webhookTimestamp, in milliseconds.
     LINEAR_TIMESTAMP_TOLERANCE_MS = 60_000
 
+    # Answering a webhook is RED's own work: no breadcrumbs, as on the dashboard,
+    # whose controller this one doesn't inherit from (hardening-1-0-rc2/REQ-121)
+    around_action { |_controller, action| Services::BreadcrumbCollector.without_trail(&action) }
+
     before_action :verify_webhook_enabled
     # Before the signature check: an unknown provider is a wrong URL, and a 401
     # would send the sender looking at a secret that is fine

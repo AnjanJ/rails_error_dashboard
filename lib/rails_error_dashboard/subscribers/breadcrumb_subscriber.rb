@@ -12,8 +12,9 @@ module RailsErrorDashboard
     # - Every subscriber wrapped in rescue => e; nil
     # - Never raise from subscriber callbacks
     # - Skip if buffer is nil (not in a request context)
-    # - Filter out internal gem queries to avoid recursion, and the gem's own
-    #   transactions, cache reads and writes: a trail is what the host did
+    # - A trail is what the host did. The gem's own work runs with the trail set
+    #   aside (BreadcrumbCollector.without_trail), so nothing here has to tell
+    #   the gem's events from the host's
     class BreadcrumbSubscriber
       SQL_MESSAGE_MAX = 200
 
@@ -28,30 +29,6 @@ module RailsErrorDashboard
       # already cleared the buffer. So we snapshot on the way out and leave the
       # snapshot here for LogError to pick up.
       JOB_TRAIL_KEY = :rails_error_dashboard_job_breadcrumb_trail
-
-      # Set while a RED model runs a transaction of its own (own_transaction).
-      OWN_TRANSACTION_KEY = :rails_error_dashboard_own_transaction
-
-      # Every key RED itself uses in Rails.cache, but the rate limiter's (see
-      # own_cache_key?). A store reports a key with its namespace, if any, in
-      # front. The names a host could well use too (dashboard_stats, source_code)
-      # are matched with what RED puts after them: the cache generation, which is
-      # 0 or a clock in milliseconds, or the gem's version. A new use of the
-      # cache is added here; own_cache_keys_breadcrumbs_spec.rb fails until it is.
-      OWN_CACHE_KEY = %r{
-        (?:\A|:)
-        (?:
-          red/(?:cache_gen\z|(?:columns|retention_overdue|issue_state|issue_comments)/) |
-          (?:dashboard_stats/[^/]*|analytics_stats/\d+/[^/]*|filter_options/[^/]*)/(?:0|\d{13,})(?:/|\z) |
-          source_code/#{Regexp.escape(RailsErrorDashboard::VERSION)}/ |
-          git_blame/ |
-          views/rails_error_dashboard/
-        )
-      }x
-
-      # The file store reports the path of an entry's file, whose name is the key
-      # URL-encoded, below two directories named after its checksum.
-      FILE_STORE_ENTRY = %r{\A.*/\h{3}/\h{3}/(.+)\z}
 
       # Event subscriptions managed by this class
       @subscriptions = []
@@ -157,9 +134,8 @@ module RailsErrorDashboard
         #
         # AsyncErrorLoggingJob descends from ActiveJob::Base, so it runs
         # through the around_perform above like any host job. Opening a buffer
-        # for it would collect what the gem's own write does that the filters
-        # below don't know as the gem's, such as a query without one of its
-        # tables. The envelope wins over it in LogError, but a failing job's
+        # for it would start a trail inside the gem's own work, which without_trail
+        # can't set aside: it wasn't open when the job began. A failing job's
         # buffer is snapshotted and stored, and would become the trail on the
         # gem's own failure path. Never open one.
         # @param job [ActiveJob::Base]
@@ -168,29 +144,6 @@ module RailsErrorDashboard
           job.class.name.to_s.start_with?("RailsErrorDashboard::")
         rescue StandardError
           false
-        end
-
-        # Runs a transaction of RED's own, and keeps its statements off this
-        # thread's trail (hardening-1-0-rc2/REQ-121). BEGIN, SAVEPOINT and COMMIT
-        # name no table, and with one database for both they run on the host's
-        # connection, so only the model that opens the transaction can tell whose
-        # they are. ErrorLogsRecord calls this for every transaction of a RED
-        # model. With no trail open it only yields.
-        #
-        # Rails sends BEGIN at a transaction's first query. A transaction the
-        # host has opened and not used yet would send its own inside the block,
-        # so it is sent first, while it still counts as the host's.
-        # @param model [Class] the model whose connection the transaction uses
-        def own_transaction(model)
-          return yield if Thread.current[OWN_TRANSACTION_KEY] || !Services::BreadcrumbCollector.current_buffer
-
-          model.with_connection do |connection|
-            connection.materialize_transactions
-            Thread.current[OWN_TRANSACTION_KEY] = true
-            yield
-          ensure
-            Thread.current[OWN_TRANSACTION_KEY] = nil
-          end
         end
 
         # Remove all breadcrumb subscribers
@@ -280,12 +233,10 @@ module RailsErrorDashboard
           name = payload[:name].to_s
           return if name == "SCHEMA"
 
-          # Skip the statements of RED's own transactions (see own_transaction)
-          return if name == "TRANSACTION" && Thread.current[OWN_TRANSACTION_KEY]
-
           sql = payload[:sql].to_s
 
-          # Skip internal gem queries to avoid recursion
+          # A net below without_trail: a query on one of the gem's tables is
+          # left out even when a host calls the gem's models itself
           return if sql.include?("rails_error_dashboard_")
 
           # Truncate SQL for storage
@@ -315,8 +266,6 @@ module RailsErrorDashboard
           return unless payload
 
           key = payload[:key].to_s
-          return if own_cache_key?(key)
-
           message = "cache #{operation}: #{key}"
 
           metadata = nil
@@ -325,21 +274,6 @@ module RailsErrorDashboard
           end
 
           Services::BreadcrumbCollector.add("cache", message, duration_ms: event.duration, metadata: metadata)
-        end
-
-        # Did RED use this key, not the host? (hardening-1-0-rc2/REQ-121) A sync
-        # capture looks its application up in the cache before it harvests the
-        # trail, and the dashboard's own pages cache what they show.
-        def own_cache_key?(key)
-          return false unless key.valid_encoding?
-
-          entry = key[FILE_STORE_ENTRY, 1]
-          key = entry.gsub("%2F", "/").gsub("%3A", ":") if entry
-          return true if OWN_CACHE_KEY.match?(key)
-
-          # The rate limiter's keys hold the path asked for, always one of the
-          # dashboard's; a host's own limiter may well name its keys the same.
-          key.match?(/(?:\A|:)rate_limit:/) && key.include?(":#{RailsErrorDashboard.configuration.engine_mount_path}")
         end
 
         def handle_job(event)

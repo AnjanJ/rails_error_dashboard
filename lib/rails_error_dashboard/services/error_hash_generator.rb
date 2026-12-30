@@ -559,7 +559,7 @@ module RailsErrorDashboard
         fingerprint_fn = RailsErrorDashboard.configuration.custom_fingerprint
         return nil unless fingerprint_fn
 
-        result = fingerprint_fn.call(exception, context)
+        result = BreadcrumbCollector.with_trail { fingerprint_fn.call(exception, context) } # host code
         return nil unless result.is_a?(String) && !result.empty?
 
         Digest::SHA256.hexdigest(result)[0..15]

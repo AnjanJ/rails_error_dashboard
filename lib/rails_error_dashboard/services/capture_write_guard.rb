@@ -18,6 +18,8 @@ module RailsErrorDashboard
     #   pool's checkout_timeout, and a step that needs no connection (an
     #   enqueue to Redis) waits for none.
     #
+    # send_host_begin is used with isolate_capture_writes off as well.
+    #
     # None of them raises an error of its own. Internal: not public API.
     class CaptureWriteGuard
       # Captures waiting on one thread's open transaction. Further ones are
@@ -95,6 +97,22 @@ module RailsErrorDashboard
         # (a test's) doesn't count, as Rails itself doesn't offer it callbacks.
         def transaction_open?
           !open_transaction.nil?
+        end
+
+        # Sends the BEGIN of a host transaction that hasn't run a query yet.
+        # Rails holds it back until the first one; RED is about to run that
+        # one, with the host's trail set aside, and the BEGIN would be left off
+        # the trail with it (hardening-1-0-rc2/REQ-121). Costs nothing with no
+        # trail open, outside a transaction, or in one already in use.
+        def send_host_begin
+          return unless BreadcrumbCollector.open_trail && transaction_open?
+
+          connection = ActiveRecord::Base.connection_pool.active_connection?
+          BreadcrumbCollector.with_trail { connection.materialize_transactions } if connection
+          nil
+        rescue StandardError => e
+          RailsErrorDashboard::Logger.debug("Could not send the host's BEGIN (#{e.class})")
+          nil
         end
 
         # Runs the block now, or, inside an open host transaction, once it and
@@ -202,11 +220,12 @@ module RailsErrorDashboard
         end
 
         # Runs a capture that waited as ErrorReporter runs one: with RED's
-        # recursion guard set, so a failure inside it isn't captured again.
+        # recursion guard set, so a failure inside it isn't captured again, and
+        # with the host's trail set aside, as LogError.call runs one.
         def as_reporter(block)
           was = Thread.current[:rails_error_dashboard_logging]
           Thread.current[:rails_error_dashboard_logging] = true
-          block.call
+          BreadcrumbCollector.without_trail { block.call }
         ensure
           Thread.current[:rails_error_dashboard_logging] = was
         end

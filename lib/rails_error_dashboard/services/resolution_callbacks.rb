@@ -19,8 +19,14 @@ module RailsErrorDashboard
     #
     # Each callback is rescued on its own, so one failing host lambda does
     # not stop the next, and never fails the resolution that already happened.
+    # They and the event's subscribers are host code, so what they do is on the
+    # host's trail (BreadcrumbCollector.with_trail).
     class ResolutionCallbacks
       def self.call(error_log, resolved_by: nil)
+        BreadcrumbCollector.with_trail { run(error_log, resolved_by) }
+      end
+
+      def self.run(error_log, resolved_by)
         RailsErrorDashboard.configuration.notification_callbacks[:error_resolved].each do |callback|
           callback.call(error_log)
         rescue => e
@@ -39,6 +45,7 @@ module RailsErrorDashboard
         RailsErrorDashboard::Logger.error("ResolutionCallbacks failed for error #{error_log&.id}: #{e.message}")
         nil
       end
+      private_class_method :run
     end
   end
 end

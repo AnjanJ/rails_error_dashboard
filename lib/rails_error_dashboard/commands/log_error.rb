@@ -27,7 +27,14 @@ module RailsErrorDashboard
       # :params, which is covered here.
       CONTEXT_PARAM_KEYS = %i[params additional_context metadata].freeze
 
+      # A capture is RED's own work, so the host's breadcrumb trail is set aside
+      # from start to end (hardening-1-0-rc2/REQ-121). The host code it calls
+      # (custom_fingerprint, plugins, callbacks, subscribers) gets it back.
       def self.call(exception, context = {})
+        Services::BreadcrumbCollector.without_trail { admit(exception, context) }
+      end
+
+      def self.admit(exception, context)
         # Filter FIRST (ignore list + static sampling) so ignored exceptions
         # never count toward storm state. _pre_filtered prevents the sync path
         # from re-rolling the sampling dice (rate would square otherwise).
@@ -70,6 +77,7 @@ module RailsErrorDashboard
           context = at_report_time(context) if Services::CaptureWriteGuard.transaction_open?
           Services::CaptureWriteGuard.defer { dispatch(exception, context) }
         else
+          Services::CaptureWriteGuard.send_host_begin
           dispatch(exception, context)
         end
       # ScriptError too: NotImplementedError (a queue adapter that can't do
@@ -81,6 +89,7 @@ module RailsErrorDashboard
         end
         nil
       end
+      private_class_method :admit
 
       def self.dispatch(exception, context)
         if RailsErrorDashboard.configuration.async_logging
@@ -1064,8 +1073,13 @@ module RailsErrorDashboard
         ]
       end
 
-      # Trigger notification callbacks for error logging
+      # Trigger notification callbacks for error logging: host code, on the
+      # host's trail.
       def trigger_callbacks(error_log)
+        Services::BreadcrumbCollector.with_trail { run_callbacks_for(error_log) }
+      end
+
+      def run_callbacks_for(error_log)
         # Trigger general error_logged callbacks
         RailsErrorDashboard.configuration.notification_callbacks[:error_logged].each do |callback|
           callback.call(error_log)
@@ -1100,12 +1114,15 @@ module RailsErrorDashboard
           occurred_at: error_log.occurred_at
         }
 
-        # Emit general error_logged event
-        ActiveSupport::Notifications.instrument("error_logged.rails_error_dashboard", payload)
+        # The subscribers are host code, on the host's trail.
+        Services::BreadcrumbCollector.with_trail do
+          # Emit general error_logged event
+          ActiveSupport::Notifications.instrument("error_logged.rails_error_dashboard", payload)
 
-        # Emit critical_error event if this is a critical error
-        if error_log.critical?
-          ActiveSupport::Notifications.instrument("critical_error.rails_error_dashboard", payload)
+          # Emit critical_error event if this is a critical error
+          if error_log.critical?
+            ActiveSupport::Notifications.instrument("critical_error.rails_error_dashboard", payload)
+          end
         end
       rescue => e
         # AS::Notifications re-raises subscriber exceptions to the instrumenting

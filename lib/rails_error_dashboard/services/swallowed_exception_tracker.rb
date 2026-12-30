@@ -301,11 +301,14 @@ module RailsErrorDashboard
           return if raise_snapshot.empty? && rescue_snapshot.empty?
 
           if sync
-            Commands::FlushSwallowedExceptions.call(
-              raise_counts: raise_snapshot,
-              rescue_counts: rescue_snapshot,
-              application_id: application_id
-            )
+            # The write is RED's own, not the host's activity.
+            BreadcrumbCollector.without_trail do
+              Commands::FlushSwallowedExceptions.call(
+                raise_counts: raise_snapshot,
+                rescue_counts: rescue_snapshot,
+                application_id: application_id
+              )
+            end
           else
             SwallowedExceptionFlushJob.perform_later(raise_snapshot, rescue_snapshot)
           end

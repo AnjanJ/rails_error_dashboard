@@ -67,18 +67,6 @@ module RailsErrorDashboard
       reflection
     end
 
-    # Every transaction of a RED model goes through one of these two: the ones
-    # RED opens, and the one Rails opens around a save, a touch or a destroy,
-    # which doesn't call `transaction`. Their BEGIN, SAVEPOINT and COMMIT stay
-    # out of the host's breadcrumbs (hardening-1-0-rc2/REQ-121).
-    def self.transaction(**options, &block)
-      Subscribers::BreadcrumbSubscriber.own_transaction(self) { super(**options, &block) }
-    end
-
-    def with_transaction_returning_status
-      Subscribers::BreadcrumbSubscriber.own_transaction(self.class) { super }
-    end
-
     # `belongs_to :user` for the host's user model (hardening-1-0-rc2/REQ-104):
     # the model named in config.user_model, whatever it is called, or ::User
     # when the setting is unset. Where there is no such Active Record model,

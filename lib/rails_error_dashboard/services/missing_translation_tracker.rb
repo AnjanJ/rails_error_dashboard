@@ -254,7 +254,10 @@ module RailsErrorDashboard
           counts.clear
           thread.thread_variable_set(DEADLINE_THREAD_KEY, nil)
 
-          Commands::FlushMissingTranslations.call(counts: snapshot, application_id: application_id)
+          # The write is RED's own, not the host's activity.
+          BreadcrumbCollector.without_trail do
+            Commands::FlushMissingTranslations.call(counts: snapshot, application_id: application_id)
+          end
         end
 
         def buffered?(thread)

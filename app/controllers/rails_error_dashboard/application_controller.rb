@@ -44,6 +44,11 @@ module RailsErrorDashboard
       policy.style_src_attr :unsafe_inline
     end
 
+    # The dashboard is RED's own work: what a page reads is not the host's
+    # activity, and leaves no breadcrumb (hardening-1-0-rc2/REQ-121). First of
+    # the around_actions, and after authentication, whose lambda is host code.
+    around_action :without_breadcrumbs
+
     # Render pagination in the dashboard's own locale, not the host app's.
     #
     # Pagy stores its locale in Thread.current[:pagy_locale] and never resets it
@@ -145,6 +150,10 @@ module RailsErrorDashboard
     MAX_PER_PAGE = 100
 
     private
+
+    def without_breadcrumbs(&action)
+      Services::BreadcrumbCollector.without_trail(&action)
+    end
 
     # Set the dashboard's locale for this request and restore whatever was
     # there before.
@@ -280,6 +289,11 @@ module RailsErrorDashboard
         return
       end
 
+      # A rescue_from handler runs once the around_actions have ended.
+      without_breadcrumbs { render_error_page(icon: icon, title: title, message: message, detail: detail, icon_style: icon_style, status: status) }
+    end
+
+    def render_error_page(icon:, title:, message:, detail:, icon_style:, status:)
       set_common_view_variables
       error_html = <<~ERB
         <div class="red-empty-state" style="margin-top: var(--space-6);">

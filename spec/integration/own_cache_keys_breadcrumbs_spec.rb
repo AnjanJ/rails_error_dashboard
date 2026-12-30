@@ -7,6 +7,8 @@ require "tmpdir"
 # uses Rails.cache while a trail is open: a capture with live updates on asks it
 # which columns the error list shows, so the next error of the same request used
 # to have RED's own cache reads in its trail.
+# RED's own code runs with the trail set aside (BreadcrumbCollector.without_trail),
+# whatever its keys are called.
 RSpec.describe "RED's own cache keys in a capture's breadcrumbs", type: :request do
   let(:config) { RailsErrorDashboard.configuration }
   let(:collector) { RailsErrorDashboard::Services::BreadcrumbCollector }
@@ -99,8 +101,19 @@ RSpec.describe "RED's own cache keys in a capture's breadcrumbs", type: :request
     expect(collector.harvest.map { |crumb| crumb[:c] }).to eq(%w[cache])
   end
 
-  # Every key RED uses, read out of the code that builds it, so a new use of
-  # the cache under a name the subscriber doesn't know fails here.
+  # The same names are a host's when the host uses them: who runs decides, not
+  # what the key says.
+  %w[error_dashboard/application_id/Shop red/cache_gen views/rails_error_dashboard/errors:abc].each do |key|
+    it "include #{key} when the host itself reads it" do
+      ActiveSupport::Cache::MemoryStore.new.read(key)
+
+      expect(collector.harvest.map { |crumb| crumb[:m] }).to eq([ "cache read: #{key}" ])
+    end
+  end
+
+  # Every key RED uses, read out of the code that builds it, run where RED runs
+  # it: on a page, in a job, in the rate limiter. A new use of the cache fails
+  # the list below until it is added here.
   describe "every key RED uses" do
     let(:error) do
       create(:error_log, breadcrumbs: nil, backtrace: "#{Rails.root}/config/routes.rb:1:in 'block'",
@@ -114,7 +127,7 @@ RSpec.describe "RED's own cache keys in a capture's breadcrumbs", type: :request
       config.enable_git_blame = true
       limiter = RailsErrorDashboard::Middleware::RateLimiter.new(->(_env) { [ 200, {}, [] ] })
       config.enable_rate_limiting = true
-      keys_used do
+      work = lambda do
         RailsErrorDashboard::Services::AnalyticsCacheManager.clear
         RailsErrorDashboard::Services::ErrorBroadcaster.column_visibility(nil)
         RailsErrorDashboard::Services::ErrorBroadcaster.column_visibility(7)
@@ -127,6 +140,19 @@ RSpec.describe "RED's own cache keys in a capture's breadcrumbs", type: :request
         frame = { file_path: "app/models/order.rb", line_number: 3 }
         pages.read_source_code(frame)
         pages.read_git_blame(frame)
+      end
+      raised = nil
+      stub_const("OwnCacheKeysJob", Class.new(RailsErrorDashboard::ApplicationJob) do
+        define_method(:perform) do
+          work.call
+        rescue StandardError => e
+          raised = e
+        end
+      end)
+      keys_used do
+        OwnCacheKeysJob.perform_now
+        raise raised if raised
+
         limiter.call(Rack::MockRequest.env_for("#{config.engine_mount_path}/errors", "REMOTE_ADDR" => "10.0.0.1"))
         limiter.call(Rack::MockRequest.env_for("#{config.engine_mount_path}/errors", "REMOTE_ADDR" => "2001:db8::1"))
       end

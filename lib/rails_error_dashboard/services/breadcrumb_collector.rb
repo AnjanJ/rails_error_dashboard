@@ -14,6 +14,10 @@ module RailsErrorDashboard
     # - Ring buffer has fixed max size (no unbounded growth)
     class BreadcrumbCollector
       THREAD_KEY = :red_breadcrumbs
+
+      # Where the trail waits while RED's own code runs (without_trail).
+      ASIDE_KEY = :red_breadcrumbs_aside
+
       MAX_MESSAGE_LENGTH = 500
       MAX_METADATA_VALUE_LENGTH = 200
       MAX_METADATA_KEYS = 10
@@ -86,7 +90,7 @@ module RailsErrorDashboard
       # buffer on every perform_now, the test adapter and the :inline queue.
       # @return [Boolean] true when this caller opened the buffer
       def self.init_buffer_unless_present
-        return false if Thread.current[THREAD_KEY]
+        return false if open_trail
 
         init_buffer
         true
@@ -101,11 +105,67 @@ module RailsErrorDashboard
       end
 
       # Clear the ring buffer (end of request — MUST be called in ensure block)
+      # A trail set aside is closed too: it must not come back at the scope's end.
       def self.clear_buffer
         Thread.current[THREAD_KEY] = nil
+        Thread.current[ASIDE_KEY] = nil
       rescue => e
         RailsErrorDashboard::Logger.debug("BreadcrumbCollector.clear_buffer failed: #{e.message}")
         nil
+      end
+
+      # Runs RED's own code: nothing it does is collected (hardening-1-0-rc2/REQ-121).
+      # RED works on the host's thread and connection, through the host's queue
+      # and cache, so what a statement or a cache key says can't tell whose it
+      # is; only who is running can. The trail is set aside for the block, so
+      # every subscriber, which collects nothing with no trail open, needs no
+      # check of its own. harvest and current_breadcrumbs still read it.
+      #
+      # Every way into RED from a host's thread goes through here: a capture, a
+      # RED job, a dashboard page, a webhook, the rate limiter, the user count, a
+      # tracker's own write.
+      # A new one must too, and must wrap the host code it calls in with_trail.
+      #
+      # The block's value and errors are the caller's. With no trail open, or
+      # inside another without_trail, it only yields.
+      def self.without_trail
+        thread = Thread.current
+        trail = thread[THREAD_KEY]
+        return yield unless trail
+
+        thread[ASIDE_KEY] = trail
+        thread[THREAD_KEY] = nil
+        begin
+          yield
+        ensure
+          thread[THREAD_KEY] = thread[ASIDE_KEY]
+          thread[ASIDE_KEY] = nil
+        end
+      end
+
+      # Runs host code that RED calls (a plugin, a callback, a setting's lambda)
+      # inside without_trail: what it does is the host's activity, so the trail
+      # is back for the block. Outside without_trail it only yields.
+      def self.with_trail
+        thread = Thread.current
+        trail = thread[ASIDE_KEY]
+        return yield unless trail
+
+        thread[THREAD_KEY] = trail
+        thread[ASIDE_KEY] = nil
+        begin
+          yield
+        ensure
+          thread[ASIDE_KEY] = thread[THREAD_KEY]
+          thread[THREAD_KEY] = nil
+        end
+      end
+
+      # This thread's trail, set aside or not. current_buffer answers whether
+      # crumbs are being collected now; this answers whether there is a trail.
+      # @return [RingBuffer, nil]
+      def self.open_trail
+        Thread.current[THREAD_KEY] || Thread.current[ASIDE_KEY]
       end
 
       # Add a breadcrumb to the current buffer
@@ -151,7 +211,7 @@ module RailsErrorDashboard
           "breadcrumb_collection",
           kind: :breadcrumbs
         ) do |span|
-          buffer = Thread.current[THREAD_KEY]
+          buffer = open_trail
           if buffer.nil?
             span&.set_attribute("breadcrumb_count", 0)
             next []
@@ -179,7 +239,7 @@ module RailsErrorDashboard
       # Used by DiagnosticDumpGenerator for on-demand snapshots.
       # @return [Array<Hash>] Array of breadcrumb hashes (empty if none)
       def self.current_breadcrumbs
-        buffer = Thread.current[THREAD_KEY]
+        buffer = open_trail
         return [] unless buffer
         buffer.to_a
       rescue => e
@@ -187,7 +247,7 @@ module RailsErrorDashboard
         []
       end
 
-      # Get the current buffer (for inspection)
+      # Get the buffer crumbs are collected in now: nil while RED's own code runs
       # @return [RingBuffer, nil]
       def self.current_buffer
         Thread.current[THREAD_KEY]

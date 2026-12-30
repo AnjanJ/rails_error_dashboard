@@ -25,19 +25,24 @@ module RailsErrorDashboard
 
         # Check rate limit
         key = rate_limit_key(request, limit_config)
-        current_count = @cache.read(key).to_i
+        current_count = own_work { @cache.read(key) }.to_i
 
         if current_count >= limit_config[:limit]
           return html_rate_limit_response(limit_config)
         end
 
         # Increment counter with expiration
-        @cache.write(key, current_count + 1, expires_in: limit_config[:period].seconds)
+        own_work { @cache.write(key, current_count + 1, expires_in: limit_config[:period].seconds) }
 
         @app.call(env)
       end
 
       private
+
+      # RED's own use of the cache, kept off the request's breadcrumbs.
+      def own_work(&block)
+        RailsErrorDashboard::Services::BreadcrumbCollector.without_trail(&block)
+      end
 
       def enabled?
         RailsErrorDashboard.configuration.enable_rate_limiting

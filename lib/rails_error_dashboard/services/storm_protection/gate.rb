@@ -359,7 +359,9 @@ module RailsErrorDashboard
           def custom_hash_for(exception, context)
             return nil unless RailsErrorDashboard.configuration.custom_fingerprint
 
-            result = RailsErrorDashboard.configuration.custom_fingerprint.call(exception, context)
+            result = BreadcrumbCollector.with_trail do # host code
+              RailsErrorDashboard.configuration.custom_fingerprint.call(exception, context)
+            end
             return nil unless result.is_a?(String) && !result.empty?
 
             Digest::SHA256.hexdigest(result)[0..15]

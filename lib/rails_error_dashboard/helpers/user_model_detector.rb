@@ -88,6 +88,7 @@ module RailsErrorDashboard
 
         # Query the user count from the model
         # Handles connection to main database even if error dashboard uses separate DB
+        # The count is RED's own, whoever asks for it, so it leaves no breadcrumb
         #
         # @param [String] model_name The model class name to query
         # @return [Integer, nil] User count or nil if query fails
@@ -96,7 +97,9 @@ module RailsErrorDashboard
 
           # Ensure we're querying the main database, not the error dashboard database
           # User models always connect to the primary/main database
-          bounded_count(model_class) if model_class.respond_to?(:count)
+          return unless model_class.respond_to?(:count)
+
+          Services::BreadcrumbCollector.without_trail { bounded_count(model_class) }
         rescue NameError, LoadError => e
           log_error("Model not found: #{model_name} - #{e.message}")
           nil

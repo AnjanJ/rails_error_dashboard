@@ -126,6 +126,89 @@ RSpec.describe RailsErrorDashboard::Services::BreadcrumbCollector do
     end
   end
 
+  # hardening-1-0-rc2/REQ-121: RED's own code runs with the trail set aside, and
+  # the host code it calls gets it back.
+  describe ".without_trail / .with_trail" do
+    before { described_class.init_buffer }
+    after { described_class.clear_buffer }
+
+    def add(message) = described_class.add("custom", message)
+    def messages = described_class.current_breadcrumbs.map { |crumb| crumb[:m] }
+
+    it "collect nothing in RED's code, and the host's inside it, before it and after it" do
+      add("before")
+      result = described_class.without_trail do
+        add("RED")
+        expect(described_class.current_buffer).to be_nil
+        described_class.with_trail do
+          add("host")
+          described_class.without_trail { add("RED, called by the host") }
+          add("host again")
+          described_class.with_trail { add("host, nested") }
+        end
+        described_class.without_trail { add("RED, nested") }
+        add("RED again")
+        :value
+      end
+      add("after")
+
+      expect(result).to eq(:value)
+      expect(messages).to eq([ "before", "host", "host again", "host, nested", "after" ])
+    end
+
+    it "put the trail back after a raise and a throw, from either" do
+      expect { described_class.without_trail { raise "from RED" } }.to raise_error("from RED")
+      add("one")
+      described_class.without_trail do
+        expect { described_class.with_trail { raise "from the host" } }.to raise_error("from the host")
+        add("RED")
+      end
+      catch(:out) { described_class.without_trail { described_class.with_trail { described_class.without_trail { throw :out } } } }
+      add("two")
+
+      expect(messages).to eq(%w[one two])
+      expect(Thread.current[described_class::ASIDE_KEY]).to be_nil
+    end
+
+    it "let a capture read the trail set aside, and harvest it once" do
+      add("host")
+      described_class.without_trail do
+        expect(messages).to eq(%w[host])
+        expect(described_class.harvest.size).to eq(1)
+        expect(described_class.harvest).to eq([])
+      end
+      add("later")
+
+      expect(messages).to eq(%w[later])
+    end
+
+    it "count a trail set aside as open, so a job inside opens none and closes none" do
+      add("host")
+      described_class.without_trail do
+        expect(described_class.init_buffer_unless_present).to be(false)
+        add("RED")
+      end
+
+      expect(messages).to eq(%w[host])
+    end
+
+    it "keep a trail closed inside them closed" do
+      described_class.without_trail { described_class.clear_buffer }
+      expect(described_class.open_trail).to be_nil
+
+      described_class.init_buffer
+      described_class.without_trail { described_class.with_trail { described_class.clear_buffer } }
+      expect(described_class.open_trail).to be_nil
+    end
+
+    it "only yield with no trail open" do
+      described_class.clear_buffer
+
+      expect(described_class.without_trail { described_class.with_trail { add("nothing") && nil; :value } }).to eq(:value)
+      expect(described_class.open_trail).to be_nil
+    end
+  end
+
   describe ".add" do
     before { described_class.init_buffer }
 
