@@ -534,13 +534,14 @@ RSpec.describe "Batch query growth" do
       expect(Dir.children(@dir)).to be_empty
     end
 
-    # As before: a file whose application can't be found is set aside, and the
-    # next file asks again, so one failure doesn't set every file aside.
-    it "sets aside only the file whose application lookup failed" do
+    # A file whose application can't be looked up doesn't take the others with
+    # it: the next one asks again. The database may take it at the next boot
+    # (hardening-1-0-rc2/REQ-137).
+    it "keeps only the file whose application lookup the database refused" do
       calls = 0
       allow(find_application).to receive(:call).and_wrap_original do |original, *args|
         calls += 1
-        raise ActiveRecord::ConnectionNotEstablished, "store down" if calls == 1
+        raise ActiveRecord::StatementInvalid, "refused" if calls == 1
 
         original.call(*args)
       end
@@ -548,10 +549,20 @@ RSpec.describe "Batch query growth" do
 
       crash_capture.import!
 
-      expect(Dir.children(@dir).grep(/\.failed\z/).size).to eq(1)
-      expect(Dir.children(@dir).size).to eq(1)
+      expect(Dir.children(@dir)).to contain_exactly(/\Ared_crash_C\d\.json\z/)
       expect(logs.where("error_type LIKE ?", "Crash%").count).to eq(2)
       expect(calls).to eq(2)
+    end
+
+    # Each file would wait for a connection again, and the boot with it.
+    it "asks for the application once when there is no connection, whatever the number of files (hardening-1-0-rc2/REQ-137)" do
+      allow(find_application).to receive(:call).and_raise(ActiveRecord::ConnectionNotEstablished, "store down")
+      crash_files(9, "D")
+
+      crash_capture.import!
+
+      expect(find_application).to have_received(:call).once
+      expect(Dir.children(@dir).grep(/\.json\z/).size).to eq(9)
     end
   end
 end

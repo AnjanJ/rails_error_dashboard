@@ -1,0 +1,257 @@
+# frozen_string_literal: true
+
+require "rails_helper"
+require "tmpdir"
+
+# hardening-1-0-rc2/REQ-137. A process often dies because its database went
+# down, and the next boot can meet the same outage. The import used to rename
+# every crash file to .failed then, asking for a connection once per file, and
+# the crashes were never recorded. Two processes booting together counted one
+# crash twice.
+RSpec.describe RailsErrorDashboard::Services::CrashCapture, "importing crash files" do
+  let(:logs) { RailsErrorDashboard::ErrorLog }
+  let(:lookup) { RailsErrorDashboard::Commands::FindOrCreateApplication }
+  let(:writer) { RailsErrorDashboard::Commands::FindOrIncrementError }
+  let(:day) { 24 * 60 * 60 }
+
+  around do |example|
+    Dir.mktmpdir("red_crash_import") { |dir| (@dir = dir) && example.run }
+  end
+
+  before do
+    RailsErrorDashboard.reset_configuration!
+    RailsErrorDashboard.configuration.crash_capture_path = @dir
+    allow(RailsErrorDashboard::Services::ErrorBroadcaster).to receive(:available?).and_return(false)
+  end
+
+  after { RailsErrorDashboard.reset_configuration! }
+
+  def path(number) = File.join(@dir, "red_crash_#{number}.json")
+
+  def crash(number, type: "CrashError#{number}")
+    JSON.generate(exception_class: type, message: "crash", backtrace: [ "app/models/crash.rb:#{number}:in 'load'" ],
+      timestamp: Time.now.utc.iso8601, pid: number, ruby_version: RUBY_VERSION, cause_chain: [])
+  end
+
+  def crash_file(number, age: 0)
+    File.write(path(number), crash(number))
+    File.utime(Time.now - age, Time.now - age, path(number))
+  end
+
+  def import = described_class.import!
+
+  def files = Dir.children(@dir).sort
+
+  def imported = logs.order(:error_type).pluck(:error_type, :occurrence_count).to_h
+
+  # What the failure log got: the site and the error's class.
+  def failure_lines
+    lines = []
+    allow(RailsErrorDashboard::Services::CaptureFailureLog).to receive(:report).and_wrap_original do |original, site, error, *rest, &detail|
+      lines << [ site, error.class ]
+      original.call(site, error, *rest, &detail)
+    end
+    yield
+    lines
+  end
+
+  kept = "Services::CrashCapture.import! (crash file kept for the next boot)"
+  set_aside = "Services::CrashCapture.import! (crash file set aside as .failed)"
+
+  [ ActiveRecord::ConnectionNotEstablished, ActiveRecord::ConnectionTimeoutError ].each do |down|
+    it "keeps 5 files through an outage, waits for one connection, and imports them on the next boot, after #{down} (hardening-1-0-rc2/REQ-137)" do
+      5.times { |number| crash_file(number) }
+      allow(RailsErrorDashboard::Application).to receive(:find_by).and_raise(down, "down")
+
+      lines = failure_lines { import }
+
+      expect(RailsErrorDashboard::Application).to have_received(:find_by).once
+      expect(files).to eq(Array.new(5) { |number| "red_crash_#{number}.json" })
+      expect(lines).to eq([ [ kept, down ] ])
+
+      allow(RailsErrorDashboard::Application).to receive(:find_by).and_call_original
+      import
+
+      expect(imported).to eq(Array.new(5) { |number| [ "CrashError#{number}", 1 ] }.to_h)
+      expect(files).to eq([])
+    end
+  end
+
+  it "stops where the connection was lost, and imports the rest on the next boot (hardening-1-0-rc2/REQ-137)" do
+    3.times { |number| crash_file(number) }
+    writes = 0
+    allow(writer).to receive(:call).and_wrap_original do |original, *args|
+      writes += 1
+      raise ActiveRecord::ConnectionNotEstablished, "down" if writes == 2
+
+      original.call(*args)
+    end
+
+    import
+    expect([ writes, logs.count, files.size ]).to eq([ 2, 1, 2 ])
+
+    import
+    expect(imported.values).to eq([ 1, 1, 1 ])
+    expect(files).to eq([])
+  end
+
+  # Not a connection that can't be had: the next file may well be stored.
+  [ ActiveRecord::StatementInvalid, ActiveRecord::LockWaitTimeout, ActiveRecord::Deadlocked ].each do |refusal|
+    it "keeps the file the database refused with #{refusal}, and imports the others (hardening-1-0-rc2/REQ-137)" do
+      3.times { |number| crash_file(number) }
+      allow(writer).to receive(:call).and_wrap_original do |original, hash, attributes|
+        raise refusal, "refused" if attributes[:error_type] == "CrashError1"
+
+        original.call(hash, attributes)
+      end
+
+      lines = failure_lines { import }
+
+      expect(files).to eq([ "red_crash_1.json" ])
+      expect(imported.keys).to eq(%w[CrashError0 CrashError2])
+      expect(lines).to eq([ [ kept, refusal ] ])
+    end
+  end
+
+  it "sets aside a file the database still refuses after 7 days, and not before (hardening-1-0-rc2/REQ-137)" do
+    crash_file(1, age: 7 * day - 600)
+    crash_file(2, age: 7 * day + 600)
+    allow(writer).to receive(:call).and_raise(ActiveRecord::StatementInvalid, "refused")
+
+    lines = failure_lines { import }
+
+    expect(files).to eq([ "red_crash_1.json", "red_crash_2.json.failed" ])
+    expect(lines).to contain_exactly([ kept, ActiveRecord::StatementInvalid ], [ set_aside, ActiveRecord::StatementInvalid ])
+  end
+
+  it "imports a file older than 7 days that the database takes (hardening-1-0-rc2/REQ-137)" do
+    crash_file(1, age: 30 * day)
+
+    import
+
+    expect(imported).to eq("CrashError1" => 1)
+    expect(files).to eq([])
+  end
+
+  it "sets aside at once a file that can't be parsed, or that fails for another reason, and imports the rest (hardening-1-0-rc2/REQ-137)" do
+    File.write(path(1), "{not json")
+    crash_file(2)
+    crash_file(3)
+    allow(writer).to receive(:call).and_wrap_original do |original, hash, attributes|
+      raise ArgumentError, "a bug" if attributes[:error_type] == "CrashError2"
+
+      original.call(hash, attributes)
+    end
+
+    lines = failure_lines { import }
+
+    expect(files).to eq([ "red_crash_1.json.failed", "red_crash_2.json.failed" ])
+    expect(imported).to eq("CrashError3" => 1)
+    expect(lines).to contain_exactly([ set_aside, JSON::ParserError ], [ set_aside, ArgumentError ])
+  end
+
+  it "sets aside a file it can't open, and imports the rest" do
+    skip "this user can read any file" if Process.uid.zero?
+    crash_file(1)
+    crash_file(2)
+    File.chmod(0o000, path(1))
+
+    import
+
+    expect(files).to eq([ "red_crash_1.json.failed" ])
+    expect(imported).to eq("CrashError2" => 1)
+  end
+
+  it "says what happened in one line at error, without the message (hardening-1-0-rc2/REQ-137)" do
+    RailsErrorDashboard::Services::CaptureFailureLog.reset!
+    written = []
+    allow(RailsErrorDashboard::Logger).to receive(:error) { |line| written << line }
+    crash_file(1)
+    allow(writer).to receive(:call).and_raise(ActiveRecord::StatementInvalid, "Failing row contains a secret")
+
+    import
+
+    expect(written).to contain_exactly(/\ACapture failure in Services::CrashCapture\.import! \(crash file kept for the next boot\): ActiveRecord::StatementInvalid/)
+    expect(written.sole).not_to include("secret")
+  end
+
+  describe "with another process importing" do
+    # A second import that starts while the first one writes the row. A lock
+    # belongs to the open file, so one process can stand for two.
+    it "counts the crash once (hardening-1-0-rc2/REQ-137)" do
+      crash_file(1)
+      depth = 0
+      allow(writer).to receive(:call).and_wrap_original do |original, *args|
+        depth += 1
+        import if depth == 1
+        original.call(*args)
+      end
+
+      lines = failure_lines { import }
+
+      expect(depth).to eq(1)
+      expect(imported).to eq("CrashError1" => 1)
+      expect(files).to eq([])
+      expect(lines).to eq([])
+    end
+
+    it "leaves a file it holds, and takes it once it lets go (hardening-1-0-rc2/REQ-137)" do
+      crash_file(1)
+
+      File.open(path(1)) do |other|
+        other.flock(File::LOCK_EX)
+        import
+        expect([ files, logs.count ]).to eq([ [ "red_crash_1.json" ], 0 ])
+      end
+
+      import
+      expect(imported).to eq("CrashError1" => 1)
+    end
+
+    it "says nothing about a file it imported after the listing (hardening-1-0-rc2/REQ-137)" do
+      crash_file(2)
+      allow(Dir).to receive(:glob).and_call_original
+      allow(Dir).to receive(:glob).with(File.join(@dir, "red_crash_*.json")).and_return([ path(1), path(2) ])
+
+      lines = failure_lines { import }
+
+      expect(imported).to eq("CrashError2" => 1)
+      expect([ files, lines ]).to eq([ [], [] ])
+    end
+
+    # The other process deletes the file between this one's open and its lock.
+    # A process that crashes then writes a new one at the same path.
+    { "is gone" => nil, "is another crash's" => 7 }.each do |what, next_crash|
+      it "leaves alone a file that #{what} by the time it is locked (hardening-1-0-rc2/REQ-137)" do
+        crash_file(1)
+        replaced = false
+        allow_any_instance_of(File).to receive(:flock).and_wrap_original do |original, *args|
+          unless replaced
+            replaced = true
+            File.delete(path(1))
+            File.write(path(1), crash(next_crash)) if next_crash
+          end
+          original.call(*args)
+        end
+
+        lines = failure_lines { import }
+
+        expect([ replaced, logs.count, lines ]).to eq([ true, 0, [] ])
+        expect(files).to eq(next_crash ? [ "red_crash_1.json" ] : [])
+
+        import
+        expect(imported).to eq(next_crash ? { "CrashError7" => 1 } : {})
+      end
+    end
+
+    it "imports without a lock on a file system that has none (hardening-1-0-rc2/REQ-137)" do
+      crash_file(1)
+      allow_any_instance_of(File).to receive(:flock).and_raise(Errno::ENOTSUP)
+
+      import
+
+      expect(imported).to eq("CrashError1" => 1)
+      expect(files).to eq([])
+    end
+  end
+end

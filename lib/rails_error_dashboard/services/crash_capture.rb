@@ -40,6 +40,10 @@ module RailsErrorDashboard
       RUNTIME_PLATFORM = "crash_capture"
       PLATFORMS = [ BOOT_PLATFORM, RUNTIME_PLATFORM ].freeze
 
+      # How old a crash file the database refuses may get before it is set
+      # aside: 7 days (hardening-1-0-rc2/REQ-137).
+      KEEP_SECONDS = 7 * 24 * 60 * 60
+
       # "expected file /app/app/models/foo.rb to define constant Foo, but didn't"
       ZEITWERK_MESSAGE = /expected file (?<file>.+?) to define constant (?<constant>\S+), but didn't/
 
@@ -91,6 +95,12 @@ module RailsErrorDashboard
 
         # Import crash files from disk into the database. Called during boot
         # (config.after_initialize) BEFORE enable! so old crashes are processed first.
+        #
+        # The crash may be the database's going down, which this boot can meet
+        # too, so a file the database can't take now stays for the next boot,
+        # for KEEP_SECONDS. A connection that can't be had ends the import: each
+        # file would wait for one again, and the boot with it
+        # (hardening-1-0-rc2/REQ-137).
         def import!
           dir = crash_capture_dir
           return unless Dir.exist?(dir)
@@ -98,16 +108,18 @@ module RailsErrorDashboard
           pattern = File.join(dir, "#{FILE_PREFIX}*.json")
           # The application is the same for every file, so it is looked up
           # once, by the first file that gets as far as needing it
-          # (hardening-1-0-rc2/REQ-98). A lookup that fails sets that file
-          # aside like any other failure, and the next file asks again.
+          # (hardening-1-0-rc2/REQ-98). If the lookup fails and the import goes
+          # on, the next file asks again.
           application = nil
           Dir.glob(pattern).each do |file|
             import_crash_file(file) { application ||= Commands::FindOrCreateApplication.call }
+          rescue ActiveRecord::ConnectionNotEstablished # reported where it was raised
+            break
           end
         rescue => e
-          RailsErrorDashboard::Logger.debug(
+          CaptureFailureLog.report("Services::CrashCapture.import!", e) do
             "CrashCapture.import! failed: #{e.class} - #{e.message}"
-          )
+          end
         end
 
         # Reset internal state (for testing)
@@ -228,10 +240,60 @@ module RailsErrorDashboard
           RailsErrorDashboard.configuration.crash_capture_path || Dir.tmpdir
         end
 
-        def import_crash_file(file)
-          raw = File.read(file)
-          data = JSON.parse(raw)
+        # One crash file, stored and deleted. The block gives the application.
+        # Raises only when no connection could be had.
+        def import_crash_file(file, &application)
+          File.open(file) do |io|
+            next unless claimed?(io, file)
 
+            begin
+              store_crash(JSON.parse(io.read), &application)
+              File.delete(file)
+            rescue => e
+              keep_or_set_aside(file, e)
+              raise if e.is_a?(ActiveRecord::ConnectionNotEstablished)
+            end
+          end
+        rescue Errno::ENOENT
+          nil # another process imported it after this one listed it
+        rescue SystemCallError => e
+          keep_or_set_aside(file, e) # it can't be opened
+        end
+
+        # Whether this process has the file to itself. A web server and a job
+        # worker boot together and list the same files; the lock lets one of
+        # them count the crash. The kernel drops it with the process, so an
+        # import that dies leaves the file to the next one. A file opened
+        # before the other process deleted it is no longer the one at its path.
+        # On a file system without locks the import goes on without one.
+        def claimed?(io, file)
+          locked =
+            begin
+              io.flock(File::LOCK_EX | File::LOCK_NB)
+            rescue SystemCallError, NotImplementedError
+              true
+            end
+          locked && File.identical?(io, file)
+        end
+
+        # After a failed import: a file the database refused in a way that may
+        # pass stays where it is, for the next boot. Any other, and one the
+        # database has refused for KEEP_SECONDS, is renamed to .failed, which
+        # stops the import from trying it at every boot and keeps its data.
+        def keep_or_set_aside(file, error)
+          keep = Commands::LogError::RETRYABLE_STORE_ERRORS.any? { |klass| error.is_a?(klass) } &&
+                 Time.now - File.mtime(file) < KEEP_SECONDS
+          outcome = keep ? "kept for the next boot" : "set aside as .failed"
+          CaptureFailureLog.report("Services::CrashCapture.import! (crash file #{outcome})", error) do
+            "Crash file #{file} #{outcome}: #{error.class} - #{error.message}"
+          end
+          File.rename(file, "#{file}.failed") unless keep
+        rescue SystemCallError
+          nil
+        end
+
+        # Stores what a crash file holds. The block gives the application.
+        def store_crash(data)
           # Build attributes for ErrorLog. A file written before it recorded
           # the root (REQ-86) is imported as written.
           backtrace = data["backtrace"]
@@ -337,15 +399,6 @@ module RailsErrorDashboard
           else
             ErrorLog.create!(attributes)
           end
-
-          # Delete file after successful import
-          File.delete(file)
-        rescue => e
-          RailsErrorDashboard::Logger.debug(
-            "CrashCapture.import_crash_file failed for #{file}: #{e.class} - #{e.message}"
-          )
-          # Rename to .failed to prevent infinite reimport while preserving data for debugging
-          File.rename(file, "#{file}.failed") rescue nil
         end
 
         def parse_timestamp(ts)
