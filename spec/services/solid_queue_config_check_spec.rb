@@ -65,6 +65,28 @@ RSpec.describe RailsErrorDashboard::Services::SolidQueueConfigCheck do
     end
   end
 
+  describe ".app_environments" do
+    # To a glob "[eu]" and "{eu}" are patterns: such an app had no environments,
+    # so its queue config was never checked (hardening-1-0-rc2/REQ-148).
+    [ "app", "app [eu]", "app {eu}" ].each do |name|
+      it "lists the environments of an app in #{name}" do
+        Dir.mktmpdir do |dir|
+          root = File.join(dir, name)
+          FileUtils.mkdir_p(File.join(root, "config", "environments"))
+          %w[production.rb development.rb notes.txt].each do |file|
+            File.write(File.join(root, "config", "environments", file), "")
+          end
+
+          expect(described_class.app_environments(root)).to eq(%w[development production])
+        end
+      end
+    end
+
+    it "lists none for an app without config/environments" do
+      Dir.mktmpdir { |dir| expect(described_class.app_environments(dir)).to eq([]) }
+    end
+  end
+
   describe ".check" do
     it "reports workers with no dispatcher" do
       problems = check({ production: { workers: [ { queues: "*" } ] } })

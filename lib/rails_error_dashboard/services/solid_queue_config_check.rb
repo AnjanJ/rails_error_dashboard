@@ -52,7 +52,9 @@ module RailsErrorDashboard
       # @param root [Pathname, String] the application root
       # @return [Array<String>]
       def self.app_environments(root)
-        Dir[Pathname(root.to_s).join("config", "environments", "*.rb").to_s]
+        # base: takes the root as it is; in the pattern, a [ or { in it would
+        # be read as one (hardening-1-0-rc2/REQ-148).
+        Dir.glob("*.rb", base: File.join(root.to_s, "config", "environments"))
           .map { |file| File.basename(file, ".rb") }
           .sort
       end

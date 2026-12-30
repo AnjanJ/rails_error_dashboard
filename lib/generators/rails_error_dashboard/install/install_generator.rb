@@ -346,12 +346,15 @@ module RailsErrorDashboard
         # Check BOTH migration directories to prevent cross-directory duplication (#93)
         # A user who installed with separate DB and re-runs without the flag should not
         # get duplicate migrations in db/migrate/
+        #
+        # base: takes a directory as it is; in the pattern, a [ or { in the
+        # app's path would be read as one (hardening-1-0-rc2/REQ-148).
         existing = Set.new
         [ "db/migrate", "db/error_dashboard_migrate" ].each do |dir|
           full_path = File.join(destination_root, dir)
           next unless Dir.exist?(full_path)
-          Dir.glob(File.join(full_path, "*rails_error_dashboard*.rb")).each do |f|
-            existing.add(File.basename(f).sub(/^\d+_/, ""))
+          Dir.glob("*rails_error_dashboard*.rb", base: full_path).each do |name|
+            existing.add(name.sub(/^\d+_/, ""))
           end
         end
 
@@ -365,18 +368,17 @@ module RailsErrorDashboard
         highest_existing = [ "db/migrate", "db/error_dashboard_migrate" ].flat_map do |dir|
           full_path = File.join(destination_root, dir)
           next [] unless Dir.exist?(full_path)
-          Dir.glob(File.join(full_path, "*.rb")).map { |f| File.basename(f)[/^\d+/].to_i }
+          Dir.glob("*.rb", base: full_path).map { |name| name[/^\d+/].to_i }
         end.max
         timestamp = highest_existing + 1 if highest_existing && highest_existing >= timestamp
 
-        Dir.glob(File.join(source_dir, "*.rb")).sort.each do |source_file|
-          basename = File.basename(source_file)
+        Dir.glob("*.rb", base: source_dir).sort.each do |basename|
           name_without_ts = basename.sub(/^\d+_/, "")
           suffixed = name_without_ts.sub(/\.rb$/, ".rails_error_dashboard.rb")
 
           next if existing.include?(suffixed)
 
-          FileUtils.cp(source_file, File.join(target_dir, "#{timestamp}_#{suffixed}"))
+          FileUtils.cp(File.join(source_dir, basename), File.join(target_dir, "#{timestamp}_#{suffixed}"))
           timestamp += 1
         end
 

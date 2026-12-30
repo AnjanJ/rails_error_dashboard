@@ -239,7 +239,7 @@ module RailsErrorDashboard
           # one bad file take the dictionary down with it.
           #
           # load_translations raises for anything it cannot read: a file
-          # deleted between Dir[] and the open (locale_files is memoized, so
+          # deleted between Dir.glob and the open (locale_files is memoized, so
           # the gap is real), a YAML syntax error, a permissions problem. A
           # single call loses every locale to the first failure, and the raise
           # escapes into whatever was rendering — which for RED is the error
@@ -269,7 +269,10 @@ module RailsErrorDashboard
       end
 
       def locale_files
-        Dir[File.join(locales_path, "*.yml")].sort
+        # base: takes the path as it is; in the pattern, a [ or { in it would
+        # be read as one (hardening-1-0-rc2/REQ-148).
+        dir = locales_path
+        Dir.glob("*.yml", base: dir).sort.map { |name| File.join(dir, name) }
       end
 
       def locales_path

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "rails_helper"
+require "open3"
 require "rails/generators"
 require "generators/rails_error_dashboard/install/install_generator"
 
@@ -550,6 +551,65 @@ RSpec.describe RailsErrorDashboard::Generators::InstallGenerator, type: :generat
         run_generator [ "--no-interactive" ]
         wrong_dir = Dir.glob("#{destination_root}/db/migrate/*rails_error_dashboard*.rb")
         expect(wrong_dir).to be_empty
+      end
+    end
+  end
+
+  # To a glob these characters are a pattern: a second install saw none of the
+  # first one's migrations and copied them all again (hardening-1-0-rc2/REQ-148).
+  describe "migrations in a directory whose name has a glob's characters" do
+    [ "app [eu]", "app {eu}" ].each do |name|
+      context "in #{name}" do
+        let(:destination_root) { File.expand_path("../../tmp/generator_test/#{name}", __dir__) }
+        let(:shipped) { Dir.children(RailsErrorDashboard::Engine.root.join("db", "migrate")).size }
+
+        after { rm_rf(File.dirname(destination_root)) }
+
+        def copied(dir) = Dir.children(File.join(destination_root, dir)).grep(/rails_error_dashboard/).sort
+
+        # A day later: within one second a second copy gets the same names.
+        it "copies no migration a second time, nor to the other database's directory" do
+          run_generator [ "--no-interactive" ]
+          first = copied("db/migrate")
+          travel(1.day) do
+            run_generator [ "--no-interactive" ]
+            run_generator [ "--no-interactive", "--separate_database" ]
+          end
+
+          expect(first.size).to eq(shipped)
+          expect([ copied("db/migrate"), copied("db/error_dashboard_migrate") ]).to eq([ first, [] ])
+        end
+
+        it "numbers its migrations after the app's own" do
+          mkdir_p(File.join(destination_root, "db/migrate"))
+          File.write(File.join(destination_root, "db/migrate/20990101000000_create_users.rb"), "")
+
+          run_generator [ "--no-interactive" ]
+
+          expect(copied("db/migrate").size).to eq(shipped)
+          expect(copied("db/migrate").first).to start_with("20990101000001_")
+        end
+
+        # The gem's own files, installed under such a directory. In a process of
+        # its own, because the generator finds them from its own path.
+        it "copies every migration when the gem is there" do
+          gem_dir = File.join(destination_root, "gem")
+          mkdir_p([ File.join(gem_dir, "lib"), File.join(gem_dir, "db") ])
+          cp_r(RailsErrorDashboard::Engine.root.join("lib/generators"), File.join(gem_dir, "lib"))
+          cp_r(RailsErrorDashboard::Engine.root.join("db/migrate"), File.join(gem_dir, "db"))
+          script = <<~RUBY
+            require "fileutils"
+            require "rails/generators"
+            load ARGV[0]
+            RailsErrorDashboard::Generators::InstallGenerator.new([], {}, destination_root: ARGV[1]).copy_migrations
+          RUBY
+          generator = File.join(gem_dir, "lib/generators/rails_error_dashboard/install/install_generator.rb")
+
+          output, status = Open3.capture2e(RbConfig.ruby, "-e", script, generator, destination_root)
+
+          expect(status).to be_success, output
+          expect(copied("db/migrate").size).to eq(shipped)
+        end
       end
     end
   end
