@@ -230,6 +230,13 @@ module RailsErrorDashboard
           Thread.current[:rails_error_dashboard_logging] = was
         end
 
+        # Seconds a capture in the host's request waits for a connection, and
+        # for SQLite's write lock before Rails 8 (LogError#call).
+        def connection_timeout
+          value = RailsErrorDashboard.configuration.capture_connection_timeout
+          value.is_a?(Numeric) && value.positive? ? value : DEFAULT_TIMEOUT
+        end
+
         private
 
         def open_transaction
@@ -272,11 +279,6 @@ module RailsErrorDashboard
         rescue StandardError => e
           RailsErrorDashboard::Logger.debug("No connection pool for #{owner} (#{e.class})")
           nil
-        end
-
-        def connection_timeout
-          value = RailsErrorDashboard.configuration.capture_connection_timeout
-          value.is_a?(Numeric) && value.positive? ? value : DEFAULT_TIMEOUT
         end
 
         def install_checkout_budget

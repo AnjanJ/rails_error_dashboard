@@ -357,8 +357,10 @@ namespace :rails_error_dashboard do
     puts "Errors to backfill: #{orphaned_count}"
 
     # Find or create application
-    app = RailsErrorDashboard::Application.find_or_create_by!(name: app_name) do |a|
-      a.description = "Backfilled via rake task on #{Time.current.strftime('%Y-%m-%d %H:%M:%S')}"
+    app = RailsErrorDashboard::Application.write_transaction do
+      RailsErrorDashboard::Application.find_or_create_by!(name: app_name) do |a|
+        a.description = "Backfilled via rake task on #{Time.current.strftime('%Y-%m-%d %H:%M:%S')}"
+      end
     end
 
     puts "Using application: #{app.name} (ID: #{app.id})"
@@ -382,7 +384,9 @@ namespace :rails_error_dashboard do
     # update_all, like the update_column it replaces, runs no callback and no
     # validation.
     RailsErrorDashboard::ErrorLog.where(application_id: nil).in_batches(of: 1000) do |batch|
-      count += batch.update_all(application_id: app.id)
+      count += RailsErrorDashboard::ErrorLog.write_transaction(single_statement: true) do
+        batch.update_all(application_id: app.id)
+      end
       print "."
     end
 
@@ -584,12 +588,14 @@ namespace :rails_error_dashboard do
 
     app = RailsErrorDashboard::Commands::FindOrCreateApplication.call
 
-    RailsErrorDashboard::DiagnosticDump.create!(
-      application_id: app.id,
-      dump_data: dump.to_json,
-      captured_at: Time.current,
-      note: note
-    )
+    RailsErrorDashboard::DiagnosticDump.write_transaction do
+      RailsErrorDashboard::DiagnosticDump.create!(
+        application_id: app.id,
+        dump_data: dump.to_json,
+        captured_at: Time.current,
+        note: note
+      )
+    end
 
     puts "\n" + JSON.pretty_generate(dump)
     puts "\n  Diagnostic dump saved to database."
@@ -708,7 +714,9 @@ namespace :rails_error_dashboard do
         next if digest == raw # already a digest that the SQL prefilter let through
 
         if digest
-          digested += RailsErrorDashboard::ErrorOccurrence.where(id: rows.map(&:first)).update_all(session_id: digest)
+          digested += RailsErrorDashboard::ErrorOccurrence.write_transaction(single_statement: true) do
+            RailsErrorDashboard::ErrorOccurrence.where(id: rows.map(&:first)).update_all(session_id: digest)
+          end
         else
           failed += rows.size
         end

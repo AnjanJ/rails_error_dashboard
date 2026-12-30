@@ -87,7 +87,10 @@ module RailsErrorDashboard
         # @param claimed_at [Time, nil] the time given to claim!
         # @return [Boolean] true if the claim was released. Never raises
         def release!(error_log_id, claimed_at)
-          ErrorLog.where(id: error_log_id, COOLDOWN_COLUMN => claimed_at).update_all(COOLDOWN_COLUMN => nil) == 1
+          released = ErrorLog.write_transaction(single_statement: true) do
+            ErrorLog.where(id: error_log_id, COOLDOWN_COLUMN => claimed_at).update_all(COOLDOWN_COLUMN => nil)
+          end
+          released == 1
         rescue => e
           RailsErrorDashboard::Logger.debug("NotificationThrottler.release! failed: #{e.class}: #{e.message}")
           false
@@ -244,7 +247,7 @@ module RailsErrorDashboard
             scope = scope.where("#{COOLDOWN_COLUMN} IS NULL OR #{COOLDOWN_COLUMN} < ?", now - minutes.minutes)
           end
 
-          granted = scope.update_all(COOLDOWN_COLUMN => now) == 1
+          granted = ErrorLog.write_transaction(single_statement: true) { scope.update_all(COOLDOWN_COLUMN => now) } == 1
           # No cooldown to lose: a row deleted under us must not silence the page.
           granted || !minutes.positive?
         end

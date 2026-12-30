@@ -487,7 +487,7 @@ module RailsErrorDashboard
             # the import holds, not read again (hardening-1-0-rc2/REQ-99).
             Commands::FindOrIncrementError.call(attributes[:error_hash], attributes.merge(_application: application))
           else
-            ErrorLog.create!(attributes)
+            ErrorLog.write_transaction { ErrorLog.create!(attributes) }
           end
         end
 

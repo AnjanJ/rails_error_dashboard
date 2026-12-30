@@ -133,7 +133,7 @@ module RailsErrorDashboard
 
     # Host conditions (hardening-1-0-rc2, REQ-17 to REQ-22, REQ-51 to REQ-53)
     attr_accessor :isolate_capture_writes      # Keep a capture's write apart from the host's transaction, role and write prevention (default: true)
-    attr_accessor :capture_connection_timeout  # Seconds a capture waits for a database connection before giving up (default: 0.1)
+    attr_accessor :capture_connection_timeout  # Seconds a capture waits for a database connection before giving up, and for SQLite's write lock before Rails 8 (default: 0.1)
 
     # Backtrace configuration
     attr_accessor :max_backtrace_lines

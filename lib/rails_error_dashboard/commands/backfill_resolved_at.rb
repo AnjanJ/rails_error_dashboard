@@ -34,8 +34,8 @@ module RailsErrorDashboard
           # updated_at. update_all leaves updated_at itself alone.
           # Locked by id first: an UPDATE takes the groups as it scans them, and
           # deadlocked with a storm flush of the same ones (hardening-1-0-rc2/REQ-110).
-          ErrorLog.transaction do
-            updated += ErrorLog.where(id: batch.lock_by_id.pluck(:id)).update_all("resolved_at = updated_at")
+          updated += ErrorLog.write_transaction do
+            ErrorLog.where(id: batch.lock_by_id.pluck(:id)).update_all("resolved_at = updated_at")
           end
         end
 

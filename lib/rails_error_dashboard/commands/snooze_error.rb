@@ -39,7 +39,7 @@ module RailsErrorDashboard
         # lock deadlocked over the update (hardening-1-0-rc2/REQ-110).
         # requires_new, so that a refused comment undoes the update inside a
         # caller's transaction too.
-        error.transaction(requires_new: true) do
+        ErrorLog.write_transaction(requires_new: true) do
           error.update!(snoozed_until: hours.hours.from_now)
 
           if @reason.present?

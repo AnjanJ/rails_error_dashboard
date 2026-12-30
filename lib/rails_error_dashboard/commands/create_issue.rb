@@ -59,7 +59,7 @@ module RailsErrorDashboard
             attrs[:external_issue_repo] = config.effective_issue_tracker_repo
           end
 
-          error.update!(attrs)
+          ErrorLog.write_transaction { error.update!(attrs) }
           { success: true, code: :created, issue_url: result[:url], issue_number: result[:number] }
         else
           { success: false, code: :failed, error: result[:error] }

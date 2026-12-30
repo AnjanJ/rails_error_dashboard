@@ -39,7 +39,7 @@ module RailsErrorDashboard
         begin
           # A savepoint: on PostgreSQL the refusal below would otherwise abort
           # a transaction around this command.
-          ErrorLog.transaction(requires_new: true) do
+          ErrorLog.write_transaction(requires_new: true) do
             error.update!(status_attributes(error))
 
             # Add comment about status change

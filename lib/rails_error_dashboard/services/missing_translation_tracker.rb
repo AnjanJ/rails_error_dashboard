@@ -126,7 +126,8 @@ module RailsErrorDashboard
         # Write this thread's buffer out, synchronously. Clears the buffer
         # first so a failed write cannot double-count on the next flush.
         def flush!
-          drain(Thread.current)
+          # On the thread of the host's request or job (hardening-1-0-rc2/REQ-130).
+          ErrorLogsRecord.with_write_wait(CaptureWriteGuard.connection_timeout) { drain(Thread.current) }
           nil
         rescue => e
           RailsErrorDashboard::Logger.debug(

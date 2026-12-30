@@ -72,7 +72,7 @@ module RailsErrorDashboard
         next if claimed.empty?
 
         delete_dependents_of(claimed)
-        gone = ErrorLog.transaction do
+        gone = ErrorLog.write_transaction do
           held = ErrorLog.where(id: claimed).lock_by_id(true).pluck(:id)
           # Again, for what was stored since: an occurrence, a comment or a
           # cascade pattern, whose foreign key would refuse the delete
@@ -107,13 +107,19 @@ module RailsErrorDashboard
     def self.claim(batch)
       # || is a logical OR on MySQL
       hash = ErrorLog.connection.adapter_name.match?(/mysql|trilogy/i) ? "CONCAT(?, id)" : "? || id"
-      ErrorLog.transaction do
+      ErrorLog.write_transaction do
         batch.lock_by_id(true).pluck(:id).tap do |held|
           ErrorLog.where(id: held).update_all([ "error_hash = #{hash}", CLAIM_PREFIX ]) if held.any?
         end
       end
     end
     private_class_method :claim
+
+    # One DELETE, for rows nothing has to be read or locked for first.
+    # @return [Integer] number of rows deleted
+    def self.delete_batch(batch)
+      batch.klass.write_transaction(single_statement: true) { batch.delete_all }
+    end
 
     # Everything that references the errors, 1,000 rows at a time.
     #
@@ -123,7 +129,7 @@ module RailsErrorDashboard
       # retention can want the same ones, and takes them in that order. A DELETE
       # takes its rows as it scans them (hardening-1-0-rc2/REQ-135).
       each_thousand_ids(ErrorOccurrence.where(error_log_id: error_ids)) do |ids|
-        ErrorOccurrence.transaction do
+        ErrorOccurrence.write_transaction do
           ErrorOccurrence.where(id: lock_occurrences(ids).pluck(:id)).delete_all
         end
       end
@@ -131,7 +137,7 @@ module RailsErrorDashboard
       # event counts below: delete_all fires no :dependent callback.
       if ErrorOccurrenceContext.table_exists?
         each_thousand_ids(ErrorOccurrenceContext.where(error_log_id: error_ids)) do |ids|
-          ErrorOccurrenceContext.where(id: ids).delete_all
+          delete_batch(ErrorOccurrenceContext.where(id: ids))
         end
       end
       # Hour buckets for storm-shed events. Listed explicitly because delete_all
@@ -140,7 +146,7 @@ module RailsErrorDashboard
       if EventCount.table_exists?
         EventCount.where(error_log_id: error_ids).in_batches(of: 1000) { |batch| delete_event_counts(batch) }
       end
-      ErrorComment.where(error_log_id: error_ids).in_batches(of: 1000).delete_all
+      ErrorComment.where(error_log_id: error_ids).in_batches(of: 1000) { |batch| delete_batch(batch) }
       delete_cascade_patterns_of(error_ids)
     end
     private_class_method :delete_dependents_of
@@ -171,7 +177,7 @@ module RailsErrorDashboard
     # DELETE takes its rows as it scans them, and deadlocked with either
     # (hardening-1-0-rc2/REQ-110).
     def self.delete_event_counts(scope)
-      EventCount.transaction do
+      EventCount.write_transaction do
         ids = scope.reorder(:error_log_id, :bucket_at).lock.pluck(:id)
         EventCount.where(id: ids).delete_all if ids.any?
       end
@@ -226,7 +232,7 @@ module RailsErrorDashboard
 
         # requires_new: inside a caller's transaction a plain one only joins
         # it, and the Rollback below would undo nothing.
-        removed = ErrorOccurrence.transaction(requires_new: true) do
+        removed = ErrorOccurrence.write_transaction(requires_new: true) do
           rows = lock_occurrences(batch).pluck(:id, :error_log_id, :occurred_at)
           next 0 if rows.empty?
 
@@ -360,7 +366,7 @@ module RailsErrorDashboard
 
       deleted = 0
       StormFlushBatch.where("applied_at < ?", cutoff).in_batches(of: 1000) do |batch|
-        deleted += batch.delete_all
+        deleted += self.class.delete_batch(batch)
       end
 
       if deleted > 0
@@ -384,7 +390,7 @@ module RailsErrorDashboard
 
       deleted = 0
       DiagnosticDump.where("captured_at < ?", cutoff).in_batches(of: 1000) do |batch|
-        deleted += batch.delete_all
+        deleted += self.class.delete_batch(batch)
       end
 
       if deleted > 0
@@ -403,7 +409,7 @@ module RailsErrorDashboard
 
       deleted = 0
       SwallowedException.where("period_hour < ?", cutoff).in_batches(of: 1000) do |batch|
-        deleted += batch.delete_all
+        deleted += self.class.delete_batch(batch)
       end
 
       if deleted > 0
@@ -450,7 +456,7 @@ module RailsErrorDashboard
 
       deleted = 0
       EventTimingGap.where("covered_until < ?", gap_cutoff).in_batches(of: 1000) do |batch|
-        deleted += batch.delete_all
+        deleted += self.class.delete_batch(batch)
       end
 
       if deleted > 0
@@ -475,7 +481,7 @@ module RailsErrorDashboard
 
       deleted = 0
       MissingTranslation.where("last_seen_at < ?", cutoff).in_batches(of: 1000) do |batch|
-        deleted += batch.delete_all
+        deleted += self.class.delete_batch(batch)
       end
 
       if deleted > 0
@@ -497,7 +503,7 @@ module RailsErrorDashboard
 
       deleted = 0
       RackAttackEvent.where("period_hour < ?", cutoff).in_batches(of: 1000) do |batch|
-        deleted += batch.delete_all
+        deleted += self.class.delete_batch(batch)
       end
 
       if deleted > 0

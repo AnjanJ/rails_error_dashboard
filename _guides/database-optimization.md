@@ -295,7 +295,7 @@ production:
 **Limitations:**
 - No partial indexes
 - No GIN indexes: the search box uses `LIKE`
-- Limited concurrency
+- Limited concurrency: see [Several writers at once](#several-writers-at-once)
 - Not recommended for production high-volume apps
 
 **Configuration:**
@@ -310,6 +310,58 @@ development:
     journal_mode: :wal
     synchronous: :normal
     cache_size: 10000
+```
+
+#### Several writers at once
+
+SQLite lets one connection write at a time. With more than one process or thread writing (Puma workers, a
+job worker, a console), use **Rails 8 or newer**: it takes the write lock when a transaction begins and waits
+for it while your other threads run.
+
+Before Rails 8, SQLite refuses a transaction that reads and then writes as soon as another one has written,
+whatever `timeout` says, and a wait that does happen stops every Ruby thread in the process. On Rails 7.2,
+RED therefore never waits inside SQLite. It asks for the lock, sleeps for a moment when it is refused, and
+starts that write again:
+
+| RED writes | It tries for up to |
+|------------|--------------------|
+| A capture, or a counter flush, on your request's own thread | `capture_connection_timeout` (0.1 s) for all of that capture's writes together, from the first refusal |
+| RED's jobs, the dashboard, webhooks and rake tasks | 5 s for each write |
+
+What to expect there:
+
+- While something else keeps the lock for longer than that, a capture is dropped, with one line in your log,
+  or its group is counted without that occurrence's own row. RED's capture job is retried. Async capture
+  (`config.async_logging = true`) waits the longer time.
+  A longer `capture_connection_timeout` loses fewer captures and can hold a request for longer.
+- Your connection's `timeout` is 0 while RED's write runs, and is put back before its `COMMIT`, so your own
+  queries and commit callbacks keep it. A busy handler of your own is left as it is, and RED's writes wait as
+  long as it does.
+- Inside a transaction of yours, with `config.isolate_capture_writes = false`, RED doesn't try again: only
+  you can start that transaction again.
+- In a journal mode other than WAL (Rails' default), `COMMIT` waits for readers inside SQLite, as any
+  write of yours does.
+
+Your own writes have the same problem on Rails 7.2, and RED doesn't change those. If you can't move to Rails 8,
+give your connections both halves of what it does. `default_transaction_mode: immediate` **alone makes it
+worse**: more transactions then wait inside SQLite.
+
+```ruby
+# config/database.yml, for each SQLite database:
+#   timeout: 5000
+#   default_transaction_mode: immediate
+
+# config/initializers/sqlite_busy_handler.rb, on Rails 7.2 only
+ActiveSupport.on_load(:active_record_sqlite3adapter) do
+  prepend(Module.new do
+    private
+
+    def configure_connection
+      super
+      @raw_connection.busy_handler_timeout = @config[:timeout].to_i if @config[:timeout]
+    end
+  end)
+end
 ```
 
 ---

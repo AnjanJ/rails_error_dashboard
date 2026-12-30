@@ -38,7 +38,7 @@ module RailsErrorDashboard
             # then the comment: see MuteError. A transaction for each error, so
             # one is locked at a time and a refused comment undoes its own error
             # only; requires_new, so that it does inside a caller's too.
-            error.transaction(requires_new: true) do
+            ErrorLog.write_transaction(requires_new: true) do
               error.update!(
                 muted: true,
                 muted_at: Time.current,

@@ -817,13 +817,16 @@ module RailsErrorDashboard
       end
 
       dump = Services::DiagnosticDumpGenerator.call
+      application = Commands::FindOrCreateApplication.call
 
-      DiagnosticDump.create!(
-        application_id: Commands::FindOrCreateApplication.call.id,
-        dump_data: dump.to_json,
-        captured_at: Time.current,
-        note: params[:note].presence
-      )
+      DiagnosticDump.write_transaction do
+        DiagnosticDump.create!(
+          application_id: application.id,
+          dump_data: dump.to_json,
+          captured_at: Time.current,
+          note: params[:note].presence
+        )
+      end
 
       flash[:notice] = red_t("red.flash.diagnostic_dump.captured")
       redirect_to diagnostic_dumps_errors_path

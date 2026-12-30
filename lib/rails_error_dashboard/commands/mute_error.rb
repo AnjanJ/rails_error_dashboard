@@ -38,7 +38,7 @@ module RailsErrorDashboard
         # its error in share mode, and two writers that each held that lock
         # deadlocked over the update. requires_new, so that a refused comment
         # undoes the update inside a caller's transaction too.
-        error.transaction(requires_new: true) do
+        ErrorLog.write_transaction(requires_new: true) do
           error.update!(attributes)
 
           if @reason.present?

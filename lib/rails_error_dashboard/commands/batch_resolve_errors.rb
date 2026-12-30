@@ -35,14 +35,16 @@ module RailsErrorDashboard
 
         errors.each do |error|
           begin
-            error.update!(
-              resolved: true,
-              resolved_at: Time.current,
-              resolved_by_name: @resolved_by_name,
-              resolution_comment: @resolution_comment,
-              status: "resolved",
-              **mark
-            )
+            ErrorLog.write_transaction do
+              error.update!(
+                resolved: true,
+                resolved_at: Time.current,
+                resolved_by_name: @resolved_by_name,
+                resolution_comment: @resolution_comment,
+                status: "resolved",
+                **mark
+              )
+            end
             resolved_count += 1
             resolved_errors << error
           rescue => e

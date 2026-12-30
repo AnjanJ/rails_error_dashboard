@@ -48,7 +48,7 @@ module RailsErrorDashboard
       private
 
       def store(values)
-        ErrorOccurrenceContext.transaction(requires_new: true) do
+        ErrorOccurrenceContext.write_transaction(requires_new: true) do
           # An app that updated the gem but has not migrated yet
           next unless ErrorOccurrenceContext.table_exists?
 
@@ -77,7 +77,11 @@ module RailsErrorDashboard
       def trim
         stale = ErrorOccurrenceContext.where(error_log_id: @occurrence.error_log_id)
           .order(id: :desc).offset(RailsErrorDashboard.configuration.occurrence_context_limit.to_i).pluck(:id)
-        ErrorOccurrenceContext.where(id: stale).delete_all if stale.any?
+        return if stale.empty?
+
+        ErrorOccurrenceContext.write_transaction(single_statement: true) do
+          ErrorOccurrenceContext.where(id: stale).delete_all
+        end
       rescue => e
         report(e)
       end

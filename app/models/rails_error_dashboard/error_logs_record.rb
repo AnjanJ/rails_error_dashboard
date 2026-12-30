@@ -99,6 +99,159 @@ module RailsErrorDashboard
       nil
     end
 
+    # Rails 8 begins a transaction on SQLite with the write lock, and waits for
+    # it in Ruby.
+    SQLITE_WAITS_IN_RUBY = ActiveRecord.version >= Gem::Version.new("8.0")
+
+    # Seconds a write goes on trying while SQLite refuses it, unless
+    # with_write_wait says otherwise: as long as Rails' own configuration has
+    # SQLite wait for a lock.
+    WRITE_WAIT = 5
+
+    WRITE_WAIT_KEY = :rails_error_dashboard_write_wait
+    private_constant :WRITE_WAIT_KEY
+
+    # Whether a write SQLite refused is tried again, and the pause before it is.
+    # The time runs from the first refusal, so a capture that is slow for
+    # another reason can still wait for the database.
+    class BusyWait
+      # The longest pause, in seconds. Each is a random part of it, so two
+      # writers that refused each other don't come back together. About as long
+      # as a capture's write takes: with 10 ms, four processes capturing without
+      # a break still lost 2 to 5 of 1,200 captures at their limit, with 2 ms
+      # none.
+      PAUSE = 0.002
+
+      # @param limit [Numeric] seconds
+      def initialize(limit)
+        @limit = limit
+      end
+
+      # Pauses before it says yes.
+      # @param error [ActiveRecord::StatementInvalid]
+      # @return [Boolean]
+      def again?(error)
+        return false unless defined?(::SQLite3::BusyException) && error.cause.is_a?(::SQLite3::BusyException)
+
+        now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        @ends_at ||= now + @limit
+        return false if now >= @ends_at
+
+        sleep(rand * PAUSE)
+        true
+      end
+    end
+    private_constant :BusyWait
+
+    # Every write of RED's goes through here (hardening-1-0-rc2/REQ-130;
+    # spec/lint/write_transactions_spec.rb finds one that doesn't). On PostgreSQL, MySQL and
+    # Rails 8 it is Rails' own `transaction` and nothing else.
+    #
+    # On SQLite before Rails 8, a transaction begins without the write lock. One
+    # that reads and then writes is refused at once, whatever the host's
+    # timeout, when another connection has written since or is writing: only
+    # running it again, with a new read, helps. One that begins with a write
+    # waits inside SQLite, where it keeps every other Ruby thread from running,
+    # the one that holds the lock among them: the process stood still for the
+    # whole timeout. So there SQLite is told not to wait, and a refused block is
+    # run again from its start after a short sleep.
+    #
+    # The block must therefore stand being run twice: what it reads it reads
+    # inside, and a counter that is only added to stays outside. It isn't run
+    # again once it has finished (a commit callback raised, and the write would
+    # be done twice), nor inside a caller's transaction, whose own reads are out
+    # of date too. There this is a plain `transaction`.
+    #
+    # @param requires_new [Boolean] as for `transaction`
+    # @param single_statement [Boolean] the block sends one statement, which
+    #   needs no transaction around it: none is opened, here or on the other
+    #   databases
+    # @return what the block returns
+    def self.write_transaction(requires_new: false, single_statement: false, &block)
+      if SQLITE_WAITS_IN_RUBY || !connection_pool.db_config.adapter.to_s.match?(/sqlite/i) || current_transaction.open?
+        return single_statement ? yield : transaction(requires_new: requires_new, &block)
+      end
+
+      write_without_waiting_in_sqlite(requires_new, single_statement, &block)
+    end
+
+    # Gives every write_transaction in the block one time limit between them. An
+    # outer limit stays: what a capture runs is part of that capture.
+    # @param limit [Numeric] seconds
+    def self.with_write_wait(limit)
+      state = ActiveSupport::IsolatedExecutionState
+      return yield if state[WRITE_WAIT_KEY]
+
+      begin
+        state[WRITE_WAIT_KEY] = BusyWait.new(limit)
+        yield
+      ensure
+        state[WRITE_WAIT_KEY] = nil
+      end
+    end
+
+    # The host's timeout is put back as soon as the block has finished: a commit
+    # callback can run the host's code. Nothing waits for the COMMIT in WAL mode,
+    # which Rails sets; in another journal mode it waits for readers, as it did.
+    #
+    # A timeout of 0 is none, or a busy handler of the host's, which can't be
+    # read back. It is left alone.
+    def self.write_without_waiting_in_sqlite(requires_new, single_statement)
+      wait = ActiveSupport::IsolatedExecutionState[WRITE_WAIT_KEY] || BusyWait.new(WRITE_WAIT)
+
+      with_connection do |connection|
+        timeout = busy_timeout(connection)
+        lowered = false
+        begin
+          begin
+            finished = false
+            if timeout.positive? && !lowered
+              lowered = true
+              busy_timeout(connection, 0)
+            end
+            write = proc do
+              result = yield
+              finished = true
+              if lowered
+                busy_timeout(connection, timeout)
+                lowered = false
+              end
+              result
+            end
+            single_statement ? write.call : transaction(requires_new: requires_new, &write)
+          rescue ActiveRecord::StatementInvalid => e
+            raise if finished || !wait.again?(e)
+
+            retry
+          end
+        ensure
+          restore_busy_timeout(connection, timeout) if lowered
+        end
+      end
+    end
+    private_class_method :write_without_waiting_in_sqlite
+
+    # Reads the connection's busy timeout, in milliseconds, or sets it. A setting
+    # of the connection, not a question to the database, so it isn't logged or
+    # counted as one. with_raw_connection is private to Rails; `raw_connection`
+    # would turn off lazy transactions for the host. Only Rails 7.2 comes here.
+    def self.busy_timeout(connection, to = nil)
+      connection.send(:with_raw_connection, materialize_transactions: false) do |sqlite|
+        to ? sqlite.busy_timeout(to) : sqlite.get_first_value("PRAGMA busy_timeout").to_i
+      end
+    end
+    private_class_method :busy_timeout
+
+    # A connection that can't take the host's timeout back is not given back to
+    # the host either. One that Rails has closed has none to restore.
+    def self.restore_busy_timeout(connection, timeout)
+      busy_timeout(connection, timeout) if connection.connected?
+    rescue StandardError => e
+      RailsErrorDashboard::Logger.debug("Could not restore the host's busy timeout (#{e.class})")
+      connection.throw_away!
+    end
+    private_class_method :restore_busy_timeout
+
     # Read-side half of the invalid-bytes defence. Capture scrubs what it
     # writes, but SQLite and MySQL will happily hold a row written before that
     # (or by anything else), and one such string takes down every page that

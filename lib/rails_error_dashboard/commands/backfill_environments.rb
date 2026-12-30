@@ -80,7 +80,7 @@ module RailsErrorDashboard
       def fill(id, env)
         # Locked by id first: an UPDATE takes the groups as it scans them, and
         # deadlocked with a storm flush of the same ones (hardening-1-0-rc2/REQ-110).
-        ErrorLog.transaction(requires_new: true) do
+        ErrorLog.write_transaction(requires_new: true) do
           held = ErrorLog.where(id: id, environment: nil).lock_by_id.pluck(:id)
           ErrorLog.where(id: held).update_all(environment: env)
         end

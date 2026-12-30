@@ -77,6 +77,9 @@ module RailsErrorDashboard
       # gone by the time the capture looked for it: a delete had it
       # (hardening-1-0-rc2/REQ-134). Nothing is in the way of the second try.
       #
+      # SQLite before Rails 8 can refuse it many times over; write_transaction
+      # runs it again for that (hardening-1-0-rc2/REQ-130).
+      #
       # Not when the write was done and something after it raised (a commit
       # callback): writing it again would count it twice. Nor inside a caller's
       # transaction, which the deadlock ended too.
@@ -84,7 +87,7 @@ module RailsErrorDashboard
         retried = false
         begin
           written = false
-          ErrorLog.transaction do
+          ErrorLog.write_transaction do
             move_to_current_hash(find_or_create).tap { written = true }
           end
         rescue ActiveRecord::Deadlocked, ActiveRecord::RecordNotUnique
@@ -130,7 +133,7 @@ module RailsErrorDashboard
       def move_to_current_hash(error)
         return error unless @error_hash_v1 && error&.error_hash == @error_hash_v1
 
-        ErrorLog.transaction(requires_new: true) { error.update_columns(error_hash: @error_hash) }
+        ErrorLog.write_transaction(requires_new: true) { error.update_columns(error_hash: @error_hash) }
         error
       rescue ActiveRecord::RecordNotUnique
         error.error_hash = @error_hash_v1
@@ -347,7 +350,7 @@ module RailsErrorDashboard
         end
 
         begin
-          ErrorLog.transaction(requires_new: true) { error.update!(attrs) }
+          ErrorLog.write_transaction(requires_new: true) { error.update!(attrs) }
           error
         rescue ActiveRecord::RecordNotUnique
           group_window = error.respond_to?(:group_window) ? error.group_window : nil
@@ -396,7 +399,7 @@ module RailsErrorDashboard
 
         # Savepoint, as in create_new_or_retry: on PostgreSQL a unique
         # violation poisons the enclosing transaction.
-        ErrorLog.transaction(requires_new: true) { error.update!(attrs) }
+        ErrorLog.write_transaction(requires_new: true) { error.update!(attrs) }
         error.just_reopened = true
         error
       rescue ActiveRecord::RecordNotUnique
@@ -453,7 +456,7 @@ module RailsErrorDashboard
         # Savepoint: on PostgreSQL a unique-violation poisons the enclosing
         # transaction, and the retry lookups below would fail with "current
         # transaction is aborted" instead of finding the winner's row.
-        created = ErrorLog.transaction(requires_new: true) do
+        created = ErrorLog.write_transaction(requires_new: true) do
           # The block runs before the row is validated. It hands the row the
           # application the capture holds, where it carried one: `belongs_to`
           # otherwise reads that row again, one SELECT for every new group

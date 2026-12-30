@@ -42,7 +42,7 @@ module RailsErrorDashboard
       # back. A caller's transaction goes with it, so only the caller can start
       # again.
       def create
-        Application.transaction(requires_new: true) { Application.create!(name: @name) }
+        Application.write_transaction(requires_new: true) { Application.create!(name: @name) }
       rescue ActiveRecord::RecordNotUnique, ActiveRecord::RecordInvalid, ActiveRecord::Deadlocked => e
         raise if e.is_a?(ActiveRecord::Deadlocked) && Application.connection.transaction_open?
 

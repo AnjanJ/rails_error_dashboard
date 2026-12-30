@@ -206,7 +206,7 @@ The features guide's [Sensitive Data Filtering](/rails_error_dashboard/docs/feat
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | `isolate_capture_writes` | Boolean | `true` | Keep a capture's write apart from the database state of the code that reported it: it waits for an open transaction to end, and is written in the writing role with writes allowed. `false` writes as 1.0.0-rc.1 did. See [Captures Inside Your Transactions](#captures-inside-your-transactions) |
-| `capture_connection_timeout` | Float | `0.1` | Seconds a capture waits for a database connection before it gives up. While `isolate_capture_writes` is on it must be a positive number, or boot fails |
+| `capture_connection_timeout` | Float | `0.1` | Seconds a capture waits for a database connection before it gives up. While `isolate_capture_writes` is on it must be a positive number, or boot fails. On SQLite before Rails 8 it also bounds a capture's wait for the write lock: see [Several writers at once](/rails_error_dashboard/docs/guides/database-optimization/#several-writers-at-once) |
 
 ### Rate Limiting
 
@@ -830,6 +830,9 @@ with the database when it reported the error:
   capture, lasts at most `capture_connection_timeout` seconds, once; then the capture is dropped. A
   queue that needs no database connection, such as Sidekiq's, waits for none. RED's own capture
   job, in your worker, keeps the pool's `checkout_timeout` and retries.
+- **SQLite's write lock.** On Rails 8 a capture waits for it as long as your database's `timeout`. Before
+  Rails 8 it waits at most `capture_connection_timeout`, with `isolate_capture_writes` on or off, and RED's
+  own capture job 5 s. See [Several writers at once](/rails_error_dashboard/docs/guides/database-optimization/#several-writers-at-once).
 
 ```ruby
 RailsErrorDashboard.configure do |config|

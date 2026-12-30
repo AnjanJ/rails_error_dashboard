@@ -41,7 +41,7 @@ module RailsErrorDashboard
         parent_ids = @tallies.map { |tally| tally[:parent_error_id] }.uniq
         child_ids = @tallies.map { |tally| tally[:child_error_id] }.uniq
 
-        ErrorLog.transaction do
+        ErrorLog.write_transaction do
           # The groups by id first: storing a pattern has the database lock its
           # parent and its child, in that order, and a delete of the two
           # deadlocked with it (hardening-1-0-rc2/REQ-110). Under the lock no

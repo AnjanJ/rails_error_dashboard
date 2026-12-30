@@ -40,8 +40,8 @@ module RailsErrorDashboard
         # them in. The scope is checked again under the
         # lock: a pattern detected while this waited for it stays.
         scope.in_batches(of: BATCH_SIZE) do |batch|
-          CascadePattern.transaction do
-            deleted += CascadePattern.where(id: batch.reorder(:id).lock.pluck(:id)).delete_all
+          deleted += CascadePattern.write_transaction do
+            CascadePattern.where(id: batch.reorder(:id).lock.pluck(:id)).delete_all
           end
         end
         deleted

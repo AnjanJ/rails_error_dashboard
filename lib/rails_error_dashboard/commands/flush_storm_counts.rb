@@ -179,16 +179,20 @@ module RailsErrorDashboard
       # only joins it, and neither the locks nor the writes would be undone.
       def apply_entries(ledger, application, again:)
         @known_groups = nil
-        @written_hashes = nil
-        @bucket_counts = Hash.new(0)
         counted = 0
         failed = 0
+        transient = nil
         # What the chunk could not store if its groups can't be read or locked.
         @chunk_failed = @entries.size
         known, refusing = groups_to_hold(application, again: again)
         ordered = in_lock_order(application)
 
-        ErrorLog.transaction(requires_new: true) do
+        ErrorLog.write_transaction(requires_new: true) do
+          # SQLite before Rails 8 can have this run again from here.
+          @written_hashes = nil
+          @bucket_counts = Hash.new(0)
+          counted = 0
+          failed = 0
           claim_batch!(ledger)
           hold_groups(known, refusing)
           @chunk_failed = 0
@@ -207,7 +211,7 @@ module RailsErrorDashboard
             # the job retry the batch. The generic rescue below still keeps a
             # permanently malformed entry from poisoning its chunk.
             @chunk_failed = failed + 1
-            report_transient_failure(e)
+            transient = e
             raise
           rescue => e
             # A corrupt (non-Hash) entry must not abort the whole batch — and the
@@ -229,7 +233,7 @@ module RailsErrorDashboard
           rescue EventCountWriteFailed, *Commands::LogError::RETRYABLE_STORE_ERRORS => e
             # As for a count: roll the chunk back and let the job retry it.
             @chunk_failed = failed + 1
-            report_transient_failure(e)
+            transient = e
             raise
           end
 
@@ -251,6 +255,11 @@ module RailsErrorDashboard
         end
 
         { counted: counted, skipped: 0, failed: failed }
+      rescue StandardError => e
+        # Reported once the chunk is given up, not for each refusal
+        # write_transaction tried again after (hardening-1-0-rc2/REQ-130).
+        report_transient_failure(e) if e.equal?(transient)
+        raise
       end
 
       def report_transient_failure(error)
@@ -647,7 +656,7 @@ module RailsErrorDashboard
           # its transaction, and every later statement -- including the recovery
           # lookup below -- fails with InFailedSqlTransaction. The savepoint
           # confines the damage to this INSERT so the batch can continue.
-          ErrorLog.transaction(requires_new: true) do
+          ErrorLog.write_transaction(requires_new: true) do
             # The block runs before the row is validated, and hands it the
             # application this command already holds: validating the new row
             # otherwise loads it again, one SELECT for every group a flush
@@ -696,7 +705,7 @@ module RailsErrorDashboard
       # (hardening-1-0-rc2/REQ-122). The savepoint undoes the increment with
       # the reopen, and keeps the chunk's transaction usable on PostgreSQL.
       def reopen(resolved, count, last_seen, env, hashes)
-        ErrorLog.transaction(requires_new: true) do
+        ErrorLog.write_transaction(requires_new: true) do
           # The count is incremented in SQL, never read into Ruby and written
           # back. This branch used to compute `resolved.occurrence_count + count`
           # and write that ABSOLUTE value, so two concurrent batches both read N
@@ -790,7 +799,7 @@ module RailsErrorDashboard
       def move_to_current_hash(row, hashes)
         return if hashes.size == 1 || row.error_hash != hashes.last
 
-        ErrorLog.transaction(requires_new: true) do
+        ErrorLog.write_transaction(requires_new: true) do
           ErrorLog.where(id: row.id).update_all(error_hash: hashes.first)
         end
       rescue ActiveRecord::RecordNotUnique
@@ -818,7 +827,7 @@ module RailsErrorDashboard
         changed =
           if env && target.environment.blank?
             begin
-              ErrorLog.transaction(requires_new: true) do
+              ErrorLog.write_transaction(requires_new: true) do
                 scope.update_all([
                   "occurrence_count = occurrence_count + ?, last_seen_at = ?, environment = ?",
                   count, last_seen, env
@@ -1050,29 +1059,32 @@ module RailsErrorDashboard
         started_at = parse_time(@episode["started_at"])
         return unless started_at
 
-        event = StormEvent.active.recent_first.first || StormEvent.create!(started_at: started_at)
+        # Read inside: a write that is tried again adds to what is stored by then.
+        StormEvent.write_transaction do
+          event = StormEvent.active.recent_first.first || StormEvent.create!(started_at: started_at)
 
-        event.events_counted_only = event.events_counted_only.to_i + counted
-        event.events_overflow = event.events_overflow.to_i + @overflow
-        # events_total is the count-only total: in-map reconciled + overflow.
-        # It deliberately excludes :lite/:full admissions (those became real
-        # ErrorLog rows on the hot path and are never counted here), so it is
-        # always events_counted_only + events_overflow. Derive it rather than
-        # accumulate so it can't drift from its two components.
-        event.events_total = event.events_counted_only.to_i + event.events_overflow.to_i
-        event.fingerprints_affected = [ event.fingerprints_affected.to_i, @batch_entries.size ].max
-        event.peak_rate_per_minute = [ event.peak_rate_per_minute.to_i, @episode["peak_rate_per_minute"].to_i ].max
-        event.reached_open ||= @episode["reached_open"] == true
-        # Sticky, like reached_open: once an episode has lost bucket timing it
-        # has lost it, and a later flush that happens to succeed does not make
-        # the earlier gap reappear. Guarded on the column so a host that has
-        # not run the migration yet keeps flushing normally.
-        if @buckets_incomplete && event.respond_to?(:buckets_incomplete)
-          event.buckets_incomplete = true
+          event.events_counted_only = event.events_counted_only.to_i + counted
+          event.events_overflow = event.events_overflow.to_i + @overflow
+          # events_total is the count-only total: in-map reconciled + overflow.
+          # It deliberately excludes :lite/:full admissions (those became real
+          # ErrorLog rows on the hot path and are never counted here), so it is
+          # always events_counted_only + events_overflow. Derive it rather than
+          # accumulate so it can't drift from its two components.
+          event.events_total = event.events_counted_only.to_i + event.events_overflow.to_i
+          event.fingerprints_affected = [ event.fingerprints_affected.to_i, @batch_entries.size ].max
+          event.peak_rate_per_minute = [ event.peak_rate_per_minute.to_i, @episode["peak_rate_per_minute"].to_i ].max
+          event.reached_open ||= @episode["reached_open"] == true
+          # Sticky, like reached_open: once an episode has lost bucket timing it
+          # has lost it, and a later flush that happens to succeed does not make
+          # the earlier gap reappear. Guarded on the column so a host that has
+          # not run the migration yet keeps flushing normally.
+          if @buckets_incomplete && event.respond_to?(:buckets_incomplete)
+            event.buckets_incomplete = true
+          end
+          event.top_fingerprints = top_fingerprints_json(event)
+          event.ended_at = parse_time(@episode["ended_at"]) if @episode["ended_at"]
+          event.save!
         end
-        event.top_fingerprints = top_fingerprints_json(event)
-        event.ended_at = parse_time(@episode["ended_at"]) if @episode["ended_at"]
-        event.save!
       rescue => e
         RailsErrorDashboard::Services::CaptureFailureLog.report("Commands::FlushStormCounts#upsert_storm_event", e) do
           "Storm event upsert failed: #{e.class} - #{e.message}"

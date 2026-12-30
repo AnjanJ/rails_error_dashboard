@@ -81,14 +81,12 @@ module RailsErrorDashboard
       return :unavailable unless table_checked || table_exists?
 
       bucket = bucket_for(bucket_at)
-      updated = where(error_log_id: error_log_id, bucket_at: bucket)
-        .update_all([ "count = count + ?, updated_at = ?", count.to_i, Time.current ])
-      return :written if updated.positive?
+      return :written if add_to_bucket(error_log_id, bucket, count.to_i).positive?
 
       begin
         # requires_new: a failed INSERT aborts its transaction on PostgreSQL,
         # which would take the caller's surrounding transaction with it.
-        transaction(requires_new: true) do
+        write_transaction(requires_new: true) do
           create!(error_log_id: error_log_id, bucket_at: bucket, count: count.to_i)
         end
         :written
@@ -96,9 +94,7 @@ module RailsErrorDashboard
         # Another process created the same bucket between the UPDATE and the
         # INSERT. The row exists now, so the UPDATE that missed a moment ago
         # succeeds.
-        where(error_log_id: error_log_id, bucket_at: bucket)
-          .update_all([ "count = count + ?, updated_at = ?", count.to_i, Time.current ])
-          .positive? ? :written : :unavailable
+        add_to_bucket(error_log_id, bucket, count.to_i).positive? ? :written : :unavailable
       end
     rescue *Commands::LogError::RETRYABLE_STORE_ERRORS => e
       # TRANSIENT: the store may be back in a moment. Do NOT swallow it.
@@ -125,6 +121,15 @@ module RailsErrorDashboard
       :unavailable
     end
 
+    # @return [Integer] rows updated: 0 when the bucket has no row yet
+    def self.add_to_bucket(error_log_id, bucket, count)
+      write_transaction(single_statement: true) do
+        where(error_log_id: error_log_id, bucket_at: bucket)
+          .update_all([ "count = count + ?, updated_at = ?", count, Time.current ])
+      end
+    end
+    private_class_method :add_to_bucket
+
     # Adds many events to their buckets in ONE statement, creating the rows
     # that are not there yet and adding to the ones that are
     # (hardening-1-0-rc2/REQ-119). All of them land or none does. The statement
@@ -150,7 +155,7 @@ module RailsErrorDashboard
           { error_log_id: error_log_id, bucket_at: bucket_at, count: count, created_at: now, updated_at: now }
         end
 
-      write_rows(rows)
+      write_transaction(single_statement: true) { write_rows(rows) }
       :written
     rescue *Commands::LogError::RETRYABLE_STORE_ERRORS => e
       RailsErrorDashboard::Logger.debug(

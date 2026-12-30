@@ -56,7 +56,7 @@ module RailsErrorDashboard
 
         drop = -> { tables.each { |table| connection.drop_table(table, if_exists: true) } }
         if connection.supports_ddl_transactions?
-          connection.transaction(requires_new: true) { drop.call }
+          RailsErrorDashboard::ErrorLogsRecord.write_transaction(requires_new: true) { drop.call }
         else
           drop.call
         end

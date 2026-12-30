@@ -573,11 +573,18 @@ module RailsErrorDashboard
       # true) isn't the host's request: it keeps the pool's own wait, and a
       # connection timeout there is retried (maintainer's decision,
       # 2026-11-24).
+      #
+      # Its writes have one time limit between them for SQLite's write lock,
+      # before Rails 8: as long as it waits for a connection in the host's
+      # request, longer in RED's own job (hardening-1-0-rc2/REQ-130).
       def call
-        return capture if @worker || !RailsErrorDashboard.configuration.isolate_capture_writes
+        wait = @worker ? ErrorLogsRecord::WRITE_WAIT : Services::CaptureWriteGuard.connection_timeout
+        ErrorLogsRecord.with_write_wait(wait) do
+          next capture if @worker || !RailsErrorDashboard.configuration.isolate_capture_writes
 
-        Services::CaptureWriteGuard.allow_writes do
-          Services::CaptureWriteGuard.lease(ErrorLogsRecord) { capture }
+          Services::CaptureWriteGuard.allow_writes do
+            Services::CaptureWriteGuard.lease(ErrorLogsRecord) { capture }
+          end
         end
       end
 
@@ -932,7 +939,7 @@ module RailsErrorDashboard
       def store_occurrence(occurrence_attrs, attributes)
         retried = false
         begin
-          ErrorOccurrence.transaction do
+          ErrorOccurrence.write_transaction do
             occurrence = ErrorOccurrence.create(occurrence_attrs)
             RecordOccurrenceContext.call(occurrence, attributes) if occurrence.persisted? && !retried
           end

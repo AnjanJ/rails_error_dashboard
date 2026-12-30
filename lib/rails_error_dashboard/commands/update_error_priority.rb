@@ -26,7 +26,7 @@ module RailsErrorDashboard
           return { success: false, error: error, reason: :invalid_priority }
         end
 
-        error.update!(priority_level: level)
+        ErrorLog.write_transaction { error.update!(priority_level: level) }
         { success: true, error: error }
       end
 

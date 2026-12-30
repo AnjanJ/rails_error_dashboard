@@ -52,7 +52,7 @@ module RailsErrorDashboard
           attrs[:external_issue_repo] = normalize_repo(parsed[:provider], parsed[:repo])
         end
 
-        error.update!(attrs)
+        ErrorLog.write_transaction { error.update!(attrs) }
 
         { success: true, issue_url: @issue_url, provider: parsed[:provider] }
       rescue ActiveRecord::RecordNotFound
