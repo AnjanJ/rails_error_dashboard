@@ -876,6 +876,40 @@ which we know isnt working as expected"). rc.3 now adds one migration (REQ-124).
   Measured on a Capistrano-style app: `app/`, `lib/` and `config/` are unaffected (Rails resolves `Rails.root`);
   a symlinked folder inside the app and a script loaded through `current/` split. rc.1's v1 splits the same way.
   Chosen by the maintainer 2026-12-30 (option A+E, `.shipkit/research/rc3-round2/g5-symlinks.md`).
+- **REQ-144.** CI's integration test shall run its separate-database app with `async_logging` on, as it claims.
+
+  Found 2026-12-30: CI's log on Ubuntu shows `sed: can't read s/config.async_logging = false/...` (a BSD-only
+  `sed -i ''` in `bin/full-integration-test`), so that app has always run sync.
+- **REQ-145.** RED's own jobs shall be handed to the queue when RED enqueues them, whatever the host's
+  `enqueue_after_transaction_commit`; their SQL shall not reach the host's trail.
+
+  Found 2026-12-30 by T130, reproduced on PostgreSQL: 1 crumb on Rails 7.2.4 and 8.0.5.2 with the setting on.
+- **REQ-146.** The dashboard's error page shall render in the language chosen in the session.
+
+  Found 2026-12-30 by T130: with "fr" chosen a 400 page came back in English; the locale is cleared in an
+  `ensure` before `rescue_from` renders.
+- **REQ-147.** An error's group shall not change across deploys because the release directory's name changes,
+  for app code outside `Rails.root` in a per-release directory, and a stored frame shall not keep a deploy path.
+  To be researched, with options brought to the maintainer before code; due before 1.0.0, since the recipe
+  freezes then.
+
+  Found 2026-12-30 by the G5 root-cause agent: `releases/<ts>/engines/bill` gave `1bdd2af7c3dae083`, then
+  `f6a958f60a6c73d2`; `BacktraceProcessor` strips only `Rails.root` from stored frames (by reading).
+- **REQ-148.** By default, a crash file shall be found and imported only by the application that wrote it, and
+  written whole before any process can read it.
+
+  Found 2026-12-30 by T128, by reading: `Dir.tmpdir` is shared by every app on a machine; `File.write` in place.
+- **REQ-141 amended.** A reference or an issue URL shall have no form limit (a form's `maxlength` cuts a pasted
+  link without a word: 315 characters became 255 in Chrome); its limit is what its column holds on that adapter
+  (255 on MySQL, none on PostgreSQL and SQLite). A NUL byte in any dashboard text, an issue number past the column,
+  and a diagnostic-dump note over its column shall each get the message, not a 500 or the database's error.
+- **REQ-112 amended (names).** Every place that names the application (channel messages, the tracer) shall use the
+  shared name chain.
+- **REQ-121 amended (lambdas).** `issue_tracker_token` and `llm_api_key` are host code: what they do is recorded.
+- **REQ-137 note.** A file already over 7 days old when first refused is set aside: kept as written, and said so
+  in the guide.
+- **REQ-131 note.** The upgrade notes say a 1-hour lookback keeps out weaker cascades onto frequent errors that a
+  24-hour lookback stores.
 - **REQ-129 amended.** RED shall describe a cascade as one error often following another everywhere it says so:
   the generator's initializer template, the guides, locale strings and code comments; only Ruby's exception cause
   is called a cause.

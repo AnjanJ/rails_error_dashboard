@@ -1781,6 +1781,36 @@ and chaos on the combined branch before a push.
     `bin/pre-release-test full_sync` from a /tmp checkout passes, which is the only way its red record clears
   - After: none
   - Done when: the hash and capture specs on SQLite and PostgreSQL, and full_sync from /tmp → 0 failures
+- [ ] **T136** CI's separate-database app runs async → REQ-144
+  - Files: bin/full-integration-test, its spec
+  - Test: a spec fails while the script calls a BSD-only `sed -i ''`; CI's log shows async_logging true for that app
+  - After: T127 (same script)
+  - Done when: CI's integration job passes with the app async
+- [ ] **T137** RED's jobs are never deferred to the host's commit → REQ-145
+  - Files: app/jobs/rails_error_dashboard/application_job.rb, its spec
+  - Test: with enqueue_after_transaction_commit on, Rails 7.2 and 8.0, RED's job enqueued in a host transaction
+    puts nothing on the trail and reaches the queue at once (fails today, PostgreSQL)
+  - After: T130
+  - Done when: the specs on Rails 7.2, 8.0, 8.1, SQLite and PostgreSQL → 0 failures
+- [ ] **T138** The error page keeps the session's language → REQ-146
+  - Files: app/controllers/rails_error_dashboard/application_controller.rb, its spec
+  - Test: "fr" chosen, a 400 page renders in French with lang="fr" (fails today)
+  - After: T130 (same controller)
+  - Done when: the specs on SQLite and PostgreSQL → 0 failures
+- [ ] **T139** Research: groups that change on every deploy, and stored deploy paths → REQ-147
+  - Files: none (research); `.shipkit/research/rc3-round2/`
+  - Test: reproduce on a releases/<ts> layout; options with regrouping impact measured, brought to the maintainer
+  - After: T141
+  - Done when: the maintainer has chosen, before 1.0.0
+- [ ] **T140** Crash files are per application and written whole → REQ-148
+  - Files: lib/rails_error_dashboard/services/crash_capture.rb, configuration.rb (default path), the guides, its spec
+  - Test: two apps on one machine import only their own crash files; a reader during a write never sees half a
+    file; reproduced first
+  - After: T128
+  - Done when: the specs on SQLite, PostgreSQL and MySQL → 0 failures
+- Reworks of held branches, before they land: T132 (REQ-141 amended: no form limit on links, the column's limit,
+  the NUL byte, the issue number and the dump note); T130 (the two lambdas wrapped); T128 (the two name chains,
+  the atomic crash write moves to T140); T115b (upgrade-note line, REQ-131 note); REQ-137's note in the guide.
 - [ ] **T135** The time-of-day harness is a script in the repo → REQ-106
   - Files: bin/time-of-day-test (from T95's wrapper and pthread_cond_timedwait hook), a spec for it, the testing guide
   - Test: the script refuses to run when libfaketime is missing; its probe proves `Thread#join(0.1)` takes 0.1 s at a
