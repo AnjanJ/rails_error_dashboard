@@ -63,6 +63,32 @@ log_error() {
 }
 
 # ---------------------------------------------------------------------------
+# Run one step of an app's setup. On success the last lines of what it printed
+# are shown. On failure all of it is, the app gets a failed result, and 1 is
+# returned: stop the app there. Unchecked, a failed step carried on without
+# its work (hardening-1-0-rc2/REQ-105).
+# Args: dir label lines_shown command... (stdin is the command's)
+# ---------------------------------------------------------------------------
+run_step() {
+  local dir=$1
+  local label=$2
+  local shown=$3
+  shift 3
+
+  local output status
+  output=$(cd "$dir" && "$@" 2>&1)
+  status=$?
+  if [ "$status" -ne 0 ]; then
+    echo "$output"
+    log_error "$label failed (exit $status)"
+    echo "0:1:ERR" >> "$RESULTS_FILE"
+    return 1
+  fi
+  echo "$output" | grep -v "^$" | tail -"$shown"
+  return 0
+}
+
+# ---------------------------------------------------------------------------
 # Create a fresh Rails app (reused from bin/pre-release-test)
 # ---------------------------------------------------------------------------
 create_app() {
@@ -71,23 +97,19 @@ create_app() {
 
   log_step "Creating Rails app: $app_name"
 
-  (
-    cd "$TEST_DIR"
-    RAILS_ENV=development rails new "$app_name" \
-      --skip-git \
-      --skip-docker \
-      --skip-action-mailbox \
-      --skip-action-text \
-      --skip-active-storage \
-      --skip-action-cable \
-      --skip-hotwire \
-      --skip-jbuilder \
-      --skip-test \
-      --skip-system-test \
-      --skip-bootsnap \
-      --skip-bundle \
-      2>&1 | tail -1
-  )
+  run_step "$TEST_DIR" "$app_name: rails new" 1 env RAILS_ENV=development rails new "$app_name" \
+    --skip-git \
+    --skip-docker \
+    --skip-action-mailbox \
+    --skip-action-text \
+    --skip-active-storage \
+    --skip-action-cable \
+    --skip-hotwire \
+    --skip-jbuilder \
+    --skip-test \
+    --skip-system-test \
+    --skip-bootsnap \
+    --skip-bundle || return 1
 
   echo "" >> "$app_dir/Gemfile"
   echo "gem 'rails_error_dashboard', path: '$GEM_DIR'" >> "$app_dir/Gemfile"
@@ -100,7 +122,7 @@ create_app() {
   fi
 
   log_step "Running bundle install..."
-  (cd "$app_dir" && bundle install 2>&1 | tail -3)
+  run_step "$app_dir" "$app_name: bundle install" 3 bundle install || return 1
 
   configure_for_production "$app_dir"
   log_success "App created: $app_dir"
@@ -167,13 +189,15 @@ install_gem() {
   shift 2
 
   log_step "Running generator..."
-  (cd "$app_dir" && ERROR_DASHBOARD_USER=chaos_test_admin ERROR_DASHBOARD_PASSWORD=chaos_test_secret_42 bin/rails generate rails_error_dashboard:install --no-interactive "$@" 2>&1 | grep -v "^$" | head -5)
+  run_step "$app_dir" "$(basename "$app_dir"): the generator" 5 \
+    env ERROR_DASHBOARD_USER=chaos_test_admin ERROR_DASHBOARD_PASSWORD=chaos_test_secret_42 \
+    bin/rails generate rails_error_dashboard:install --no-interactive "$@" || return 1
 
   log_step "Applying initializer template: $(basename "$initializer_file")"
   cp "$initializer_file" "$app_dir/config/initializers/rails_error_dashboard.rb"
 
   log_step "Running migrations..."
-  (cd "$app_dir" && bin/rails db:migrate 2>&1 | tail -3)
+  run_step "$app_dir" "$(basename "$app_dir"): db:migrate" 3 bin/rails db:migrate || return 1
 
   log_success "Gem installed and configured"
 }
@@ -237,8 +261,13 @@ class TestErrorsController < ApplicationController
   rescue => e
     render json: { error: e.class.name, message: e.message }, status: 500
   end
+
+  def capture_writers
+    render json: CaptureWriters.stored
+  end
 end
 RUBY
+  cp "$TEMPLATES_DIR/capture_writers.rb" "$app_dir/config/initializers/zz_capture_writers.rb"
 
   # Append test routes — remove trailing 'end' and re-add with our routes
   # Uses Ruby for cross-platform compatibility (sed -i differs on macOS vs Linux)
@@ -260,6 +289,7 @@ RUBY
   get "test/custom_error"     => "test_errors#custom_error"
   get "test/report_error"     => "test_errors#report_error"
   get "test/error_count"      => "test_errors#error_count"
+  get "test/capture_writers"  => "test_errors#capture_writers"
 end
 ROUTES
 
@@ -273,7 +303,7 @@ seed_test_data() {
   local app_dir=$1
 
   log_step "Seeding diverse test data..."
-  (cd "$app_dir" && bin/rails runner - 2>&1 <<'RUBY'
+  run_step "$app_dir" "$(basename "$app_dir"): seeding" 4 bin/rails runner - <<'RUBY'
 # Seed diverse errors for integration testing
 errors_data = [
   # [error_type, message, platform, severity_hint, occurrence_count]
@@ -407,16 +437,18 @@ puts "Seeded #{created.length} errors, #{RailsErrorDashboard::ErrorComment.count
 puts "Applications: #{RailsErrorDashboard::Application.pluck(:name).join(', ')}"
 puts "Statuses: #{RailsErrorDashboard::ErrorLog.group(:status).count.inspect}"
 puts "Platforms: #{RailsErrorDashboard::ErrorLog.group(:platform).count.inspect}"
+abort "Only #{created.length} of #{errors_data.length} errors were captured" unless created.length == errors_data.length
 RUBY
-  )
 }
 
 # ---------------------------------------------------------------------------
 # Start server, run tests, stop server
+# Args: app_dir label writer (who writes a capture's row: request or job)
 # ---------------------------------------------------------------------------
 run_integration_tests() {
   local app_dir=$1
   local label=$2
+  local writer=$3
 
   if ! start_server "$app_dir"; then
     echo "0:1:ERR" >> "$RESULTS_FILE"
@@ -427,7 +459,7 @@ run_integration_tests() {
   log_step "Running integration tests..."
   local output
   local exit_code=0
-  output=$(PORT="$SERVER_PORT" ruby "$INTEGRATION_TEST" 2>&1) || exit_code=$?
+  output=$(PORT="$SERVER_PORT" CAPTURE_WRITER="$writer" ruby "$INTEGRATION_TEST" 2>&1) || exit_code=$?
 
   # Parse results
   local results_line
@@ -462,15 +494,15 @@ run_integration_tests() {
 test_shared_db() {
   log_header "APP 1: Shared DB — Sync + All Features (production)"
 
-  create_app "shared_db_app"
+  create_app "shared_db_app" || return 1
 
   local app_dir="$TEST_DIR/shared_db_app"
 
-  install_gem "$app_dir" "$TEMPLATES_DIR/full_sync_initializer.rb"
+  install_gem "$app_dir" "$TEMPLATES_DIR/full_sync_initializer.rb" || return 1
   inject_test_fixtures "$app_dir"
-  seed_test_data "$app_dir"
+  seed_test_data "$app_dir" || return 1
 
-  run_integration_tests "$app_dir" "Shared DB"
+  run_integration_tests "$app_dir" "Shared DB" request
 }
 
 # ---------------------------------------------------------------------------
@@ -510,7 +542,7 @@ check_async_logging() {
 test_separate_db() {
   log_header "APP 2: Separate DB — Async + All Features (production)"
 
-  create_app "separate_db_app"
+  create_app "separate_db_app" || return 1
 
   local app_dir="$TEST_DIR/separate_db_app"
 
@@ -559,7 +591,9 @@ YAML
 
   # Run generator with separate-database flag
   log_step "Running generator with --separate-database..."
-  (cd "$app_dir" && ERROR_DASHBOARD_USER=chaos_test_admin ERROR_DASHBOARD_PASSWORD=chaos_test_secret_42 bin/rails generate rails_error_dashboard:install --no-interactive --separate-database --database=error_dashboard 2>&1 | grep -v "^$" | head -5)
+  run_step "$app_dir" "separate_db_app: the generator" 5 \
+    env ERROR_DASHBOARD_USER=chaos_test_admin ERROR_DASHBOARD_PASSWORD=chaos_test_secret_42 \
+    bin/rails generate rails_error_dashboard:install --no-interactive --separate-database --database=error_dashboard || return 1
 
   # Apply initializer
   log_step "Applying initializer template: full_separate_db_initializer.rb"
@@ -583,10 +617,10 @@ RUBY
 
   # Migrate both databases
   log_step "Migrating primary database..."
-  (cd "$app_dir" && bin/rails db:migrate 2>&1 | tail -3)
+  run_step "$app_dir" "$(basename "$app_dir"): db:migrate" 3 bin/rails db:migrate || return 1
 
   log_step "Migrating error_dashboard database..."
-  (cd "$app_dir" && bin/rails db:migrate:error_dashboard 2>&1 | tail -3)
+  run_step "$app_dir" "separate_db_app: db:migrate:error_dashboard" 3 bin/rails db:migrate:error_dashboard || return 1
 
   if ! check_async_logging "$app_dir"; then
     echo "0:1:ERR" >> "$RESULTS_FILE"
@@ -595,9 +629,9 @@ RUBY
   log_success "Gem installed and configured (separate DB + async)"
 
   inject_test_fixtures "$app_dir"
-  seed_test_data "$app_dir"
+  seed_test_data "$app_dir" || return 1
 
-  run_integration_tests "$app_dir" "Separate DB"
+  run_integration_tests "$app_dir" "Separate DB" job
 }
 
 # ---------------------------------------------------------------------------

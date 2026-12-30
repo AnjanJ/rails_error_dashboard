@@ -12,6 +12,8 @@
 #   MOUNT_PATH   - Engine mount path (default: /error_dashboard)
 #   AUTH_USER    - Basic auth username (default: gandalf)
 #   AUTH_PASS    - Basic auth password (default: youshallnotpass)
+#   CAPTURE_WRITER - Who writes a capture's row in this app: "request" (sync)
+#                  or "job" (async). Required.
 # ============================================================================
 
 require_relative "../lib/integration_test_runner"
@@ -21,6 +23,7 @@ MOUNT = ENV.fetch("MOUNT_PATH", "/red")
 BASE_URL = "http://localhost:#{PORT}#{MOUNT}"
 AUTH_USER = ENV.fetch("AUTH_USER", "chaos_test_admin")
 AUTH_PASS = ENV.fetch("AUTH_PASS", "chaos_test_secret_42")
+CAPTURE_WRITER = ENV.fetch("CAPTURE_WRITER")
 
 IntegrationTestRunner.configure(
   base_url: BASE_URL,
@@ -446,6 +449,21 @@ if resp && resp.code.to_i == 200
     has_type = body.include?(error_type)
     assert "Captured #{error_type} visible on dashboard", has_type
   end
+end
+
+# Those types are among the seeded errors too, so the page alone doesn't show
+# that these requests were captured, or by whom. The app notes who inserted
+# each row since it booted (templates/capture_writers.rb): in an async app,
+# AsyncErrorLoggingJob must have (hardening-1-0-rc2/REQ-144).
+rows = begin
+  JSON.parse(Net::HTTP.get(URI("#{test_base}/test/capture_writers")))
+rescue StandardError => e
+  $stdout.puts "  [HTTP ERROR] /test/capture_writers: #{e.class}: #{e.message}"
+  []
+end
+test_error_endpoints.each do |_, error_type|
+  writers = rows.select { |row| row["error_type"] == error_type }.map { |row| row["writer"] }.uniq
+  assert "#{error_type}: row written by the #{CAPTURE_WRITER}", writers == [ CAPTURE_WRITER ], "written by #{writers.inspect}"
 end
 
 # Check error_count endpoint for verification
