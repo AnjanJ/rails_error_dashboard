@@ -601,7 +601,7 @@ RailsErrorDashboard.configure do |config|
   # is absent, every span call is a zero-overhead no-op.
   #
   # config.enable_otel_export = true
-  # config.otel_service_name = "my-app"  # Falls back to application_name when nil
+  # config.otel_service_name = "my-app"  # Falls back to application_name, then APPLICATION_NAME, then the Rails app's module name
   #
   # Per-span opt-out: pass any subset to disable individual span kinds
   # without code changes. Useful when e.g. notification dispatch is slow due
