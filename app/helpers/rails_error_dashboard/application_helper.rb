@@ -94,7 +94,7 @@ module RailsErrorDashboard
       return false if days.blank?
 
       key = [ "red/retention_overdue", days, Services::AnalyticsCacheManager.generation ].join("/")
-      Rails.cache.fetch(key, expires_in: 1.hour) do
+      Services::DashboardCache.fetch(key, expires_in: 1.hour) do
         RetentionCleanupJob.expired_scope((days + RETENTION_GRACE_DAYS).days.ago).exists?
       end
     rescue StandardError

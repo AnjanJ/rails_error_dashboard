@@ -105,4 +105,62 @@ RSpec.describe "The dashboard with a cache store that raises", type: :request do
       expect(working).to have_received(:write).exactly(writes).times
     end
   end
+
+  # These rescued the store's error themselves, and showed nothing: the page
+  # answered without its source code, blame, banner or issue.
+  describe "keeps what the page reads through the cache" do
+    let(:config) { RailsErrorDashboard.configuration }
+    let(:helper) { Object.new.extend(RailsErrorDashboard::BacktraceHelper) }
+    let(:frame) { { file_path: Rails.root.join("config/routes.rb").to_s, line_number: 1, category: :app } }
+
+    it "the source code of a frame" do
+      config.enable_source_code_integration = true
+
+      expect(helper.read_source_code(frame)).to include(error: nil, lines: be_present)
+    end
+
+    it "the blame of a frame" do
+      config.enable_source_code_integration = true
+      config.enable_git_blame = true
+      blame = { author: "Ada", sha: "abc1234" }
+      allow(RailsErrorDashboard::Services::GitBlameReader).to receive(:new).and_return(double(read_blame: blame))
+
+      expect(helper.read_git_blame(frame)).to eq(blame)
+    end
+
+    it "the banner about a retention job that isn't running" do
+      config.retention_days = 30
+      create(:error_log, occurred_at: 60.days.ago, first_seen_at: 60.days.ago, last_seen_at: 60.days.ago)
+
+      get "/error_dashboard/errors"
+
+      expect(Nokogiri::HTML(response.body).at_css("#retention-overdue-warning")).to be_present
+    end
+
+    describe "of the linked issue" do
+      let(:client) do
+        instance_double(RailsErrorDashboard::Services::GitHubIssueClient,
+          fetch_issue: { success: true, state: "reopened-upstream", assignees: [], labels: [] },
+          fetch_comments: { success: true, comments: [ { author: "bob", body: "seen upstream", created_at: "2026-01-01T00:00:00Z" } ] })
+      end
+
+      before do
+        config.enable_issue_tracking = true
+        allow(RailsErrorDashboard::Services::IssueTrackerClient).to receive(:for_error).and_return(client)
+        error.update_columns(external_issue_url: "https://github.com/a/b/issues/1",
+          external_issue_number: 1, external_issue_provider: "github")
+        get "/error_dashboard/errors/#{error.id}"
+      end
+
+      it "its state" do
+        expect(Nokogiri::HTML(response.body).at_css("#issue-tracking").text).to include("reopened-upstream")
+        expect(client).to have_received(:fetch_issue).once
+      end
+
+      it "its comments" do
+        expect(response.body).to include("seen upstream")
+        expect(client).to have_received(:fetch_comments).once
+      end
+    end
+  end
 end

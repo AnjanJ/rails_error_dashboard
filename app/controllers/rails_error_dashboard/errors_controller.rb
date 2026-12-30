@@ -1200,7 +1200,7 @@ module RailsErrorDashboard
       # `return nil unless client` used to leave the METHOD, so the block never
       # finished and nothing was written; a raising client skipped the write the
       # same way. Either meant one API attempt (and its timeout) per page view.
-      cached = Rails.cache.fetch(cache_key, expires_in: 60.seconds) do
+      cached = Services::DashboardCache.fetch(cache_key, expires_in: 60.seconds) do
         fetch_issue_state(error) || NO_PLATFORM_DATA
       end
       cached == NO_PLATFORM_DATA ? nil : cached
@@ -1225,7 +1225,7 @@ module RailsErrorDashboard
       # Cache for 60 seconds to avoid API hammering on page refreshes
       cache_key = issue_cache_key("issue_comments", error)
       # (an empty list is cached like any other answer -- see fetch_platform_issue)
-      Rails.cache.fetch(cache_key, expires_in: 60.seconds) do
+      Services::DashboardCache.fetch(cache_key, expires_in: 60.seconds) do
         fetch_issue_comments(error)
       end || []
     rescue => e
