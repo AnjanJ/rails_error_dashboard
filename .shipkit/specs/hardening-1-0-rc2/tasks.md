@@ -1767,7 +1767,7 @@ and chaos on the combined branch before a push.
     static spec rejects number_with_delimiter in views
   - After: none
   - Done when: the specs and a system spec on SQLite and PostgreSQL → 0 failures
-- [ ] **T133** "Often follows" everywhere → REQ-129
+- [x] **T133** "Often follows" everywhere → REQ-129
   - Files: the generator's initializer template, the guides and their Jekyll copies, locale strings, code comments, a docs spec
   - Test: the docs spec rejects the old phrases (fails before)
   - After: T115b
@@ -1781,18 +1781,18 @@ and chaos on the combined branch before a push.
     `bin/pre-release-test full_sync` from a /tmp checkout passes, which is the only way its red record clears
   - After: none
   - Done when: the hash and capture specs on SQLite and PostgreSQL, and full_sync from /tmp → 0 failures
-- [ ] **T136** CI's separate-database app runs async → REQ-144
+- [x] **T136** CI's separate-database app runs async → REQ-144
   - Files: bin/full-integration-test, its spec
   - Test: a spec fails while the script calls a BSD-only `sed -i ''`; CI's log shows async_logging true for that app
   - After: T127 (same script)
   - Done when: CI's integration job passes with the app async
-- [ ] **T137** RED's jobs are never deferred to the host's commit → REQ-145
+- [x] **T137** RED's jobs are never deferred to the host's commit → REQ-145
   - Files: app/jobs/rails_error_dashboard/application_job.rb, its spec
   - Test: with enqueue_after_transaction_commit on, Rails 7.2 and 8.0, RED's job enqueued in a host transaction
     puts nothing on the trail and reaches the queue at once (fails today, PostgreSQL)
   - After: T130
   - Done when: the specs on Rails 7.2, 8.0, 8.1, SQLite and PostgreSQL → 0 failures
-- [ ] **T138** The error page keeps the session's language → REQ-146
+- [x] **T138** The error page keeps the session's language → REQ-146
   - Files: app/controllers/rails_error_dashboard/application_controller.rb, its spec
   - Test: "fr" chosen, a 400 page renders in French with lang="fr" (fails today)
   - After: T130 (same controller)
@@ -1802,7 +1802,7 @@ and chaos on the combined branch before a push.
   - Test: reproduce on a releases/<ts> layout; options with regrouping impact measured, brought to the maintainer
   - After: T141
   - Done when: the maintainer has chosen, before 1.0.0
-- [ ] **T140** Crash files are per application and written whole → REQ-148
+- [x] **T140** Crash files are per application and written whole → REQ-148
   - Files: lib/rails_error_dashboard/services/crash_capture.rb, configuration.rb (default path), the guides, its spec
   - Test: two apps on one machine import only their own crash files; a reader during a write never sees half a
     file; two crashes with the same pid leave two files, and two set aside leave two .failed (REQ-148 amended);
