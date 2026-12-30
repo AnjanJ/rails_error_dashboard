@@ -152,7 +152,7 @@ module RailsErrorDashboard
       def self.column_visibility(application_id)
         key = [ "red/columns", AnalyticsCacheManager.generation, application_id || "all" ].join("/")
 
-        Rails.cache.fetch(key, expires_in: COLUMN_VISIBILITY_TTL) do
+        DashboardCache.fetch(key, expires_in: COLUMN_VISIBILITY_TTL) do
           scope = application_id ? ErrorLog.where(application_id: application_id) : ErrorLog.all
           {
             platform: scope.platform_listed.distinct.pluck(:platform).compact.size > 1,

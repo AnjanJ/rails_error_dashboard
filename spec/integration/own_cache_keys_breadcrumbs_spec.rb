@@ -204,7 +204,7 @@ RSpec.describe "RED's own cache keys in a capture's breadcrumbs", type: :request
 
     it "is built by code this spec covers" do
       root = RailsErrorDashboard::Engine.root
-      uses = Dir[root.join("{lib,app}/**/*.{rb,erb}")].select { |path| File.read(path).match?(/^(?!\s*#).*(Rails\.cache|<% cache(_if)?\b)/) }
+      uses = Dir[root.join("{lib,app}/**/*.{rb,erb}")].select { |path| File.read(path).match?(/^(?!\s*#).*(Rails\.cache|DashboardCache\.|<% cache(_if)?\b)/) }
 
       expect(uses.map { |path| Pathname(path).relative_path_from(root).to_s }).to match_array(%w[
         app/controllers/rails_error_dashboard/errors_controller.rb
@@ -218,6 +218,7 @@ RSpec.describe "RED's own cache keys in a capture's breadcrumbs", type: :request
         lib/rails_error_dashboard/queries/dashboard_stats.rb
         lib/rails_error_dashboard/queries/filter_options.rb
         lib/rails_error_dashboard/services/analytics_cache_manager.rb
+        lib/rails_error_dashboard/services/dashboard_cache.rb
         lib/rails_error_dashboard/services/error_broadcaster.rb
       ])
     end

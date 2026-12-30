@@ -10,7 +10,6 @@ module RailsErrorDashboard
 
       def initialize(app)
         @app = app
-        @cache = Rails.cache
       end
 
       def call(env)
@@ -23,16 +22,17 @@ module RailsErrorDashboard
 
         limit_config = { limit: configured_limit, period: PERIOD }
 
-        # Check rate limit
+        # Check rate limit. A cache that is down counts nothing and lets the
+        # request through (hardening-1-0-rc2/REQ-138).
         key = rate_limit_key(request, limit_config)
-        current_count = own_work { @cache.read(key) }.to_i
+        current_count = own_work { Services::DashboardCache.read(key) }.to_i
 
         if current_count >= limit_config[:limit]
           return html_rate_limit_response(limit_config)
         end
 
         # Increment counter with expiration
-        own_work { @cache.write(key, current_count + 1, expires_in: limit_config[:period].seconds) }
+        own_work { Services::DashboardCache.write(key, current_count + 1, expires_in: limit_config[:period].seconds) }
 
         @app.call(env)
       end
