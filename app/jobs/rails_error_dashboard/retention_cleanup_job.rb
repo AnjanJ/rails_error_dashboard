@@ -45,29 +45,10 @@ module RailsErrorDashboard
     # @param scope [ActiveRecord::Relation] the ErrorLog rows to delete
     # @return [Integer] number of error logs deleted
     def self.delete_with_dependents(scope)
-      ids = scope.select(:id)
-
-      # Each occurrence's stored context. Named here for the same reason as the
-      # event counts below: delete_all fires no :dependent callback.
-      if ErrorOccurrenceContext.table_exists?
-        ErrorOccurrenceContext.where(error_log_id: ids).in_batches(of: 1000).delete_all
-      end
-      ErrorOccurrence.where(error_log_id: ids).in_batches(of: 1000).delete_all
-      # Hour buckets for storm-shed events. Listed explicitly because delete_all
-      # does not fire the has_many :dependent callback on ErrorLog -- without
-      # this line the buckets outlive the group they describe, forever.
-      # Locked in the order a storm flush and accumulate_all add to them: a
-      # DELETE takes its rows as it scans them, and deadlocked with either
-      # (hardening-1-0-rc2/REQ-110).
-      if EventCount.table_exists?
-        EventCount.where(error_log_id: ids).in_batches(of: 1000) do |batch|
-          EventCount.transaction do
-            EventCount.where(id: batch.reorder(:error_log_id, :bucket_at).lock.pluck(:id)).delete_all
-          end
-        end
-      end
-      ErrorComment.where(error_log_id: ids).in_batches(of: 1000).delete_all
-      delete_cascade_patterns_of(ids)
+      # The bulk of it, a batch at a time and with no group locked: a capture
+      # waits for its group's lock, and one group can have hundreds of
+      # thousands of occurrences.
+      delete_dependents_of(scope.select(:id))
 
       deleted = 0
       # Locked by id first: a DELETE takes the groups as it scans them, and
@@ -77,15 +58,44 @@ module RailsErrorDashboard
       scope.in_batches(of: 1000) do |batch|
         ErrorLog.transaction do
           held = batch.lock_by_id(true).pluck(:id)
-          # Again, for a pattern that detection stored while this waited for
-          # its groups: their foreign keys would refuse the delete. None can be
-          # stored now (Commands::UpsertCascadePattern locks its groups too).
-          delete_cascade_patterns_of(held)
+          # Again, for what was stored since: an occurrence, a comment or a
+          # cascade pattern, whose foreign key would refuse the delete
+          # (hardening-1-0-rc2/REQ-127). None can be stored now: each needs a
+          # lock on its group that this one refuses.
+          delete_dependents_of(held)
           deleted += ErrorLog.where(id: held).delete_all
         end
       end
       deleted
     end
+
+    # Everything that references the errors, 1,000 rows at a time.
+    #
+    # @param error_ids [ActiveRecord::Relation, Array<Integer>]
+    def self.delete_dependents_of(error_ids)
+      # Each occurrence's stored context. Named here for the same reason as the
+      # event counts below: delete_all fires no :dependent callback.
+      if ErrorOccurrenceContext.table_exists?
+        ErrorOccurrenceContext.where(error_log_id: error_ids).in_batches(of: 1000).delete_all
+      end
+      ErrorOccurrence.where(error_log_id: error_ids).in_batches(of: 1000).delete_all
+      # Hour buckets for storm-shed events. Listed explicitly because delete_all
+      # does not fire the has_many :dependent callback on ErrorLog -- without
+      # this line the buckets outlive the group they describe, forever.
+      # Locked in the order a storm flush and accumulate_all add to them: a
+      # DELETE takes its rows as it scans them, and deadlocked with either
+      # (hardening-1-0-rc2/REQ-110).
+      if EventCount.table_exists?
+        EventCount.where(error_log_id: error_ids).in_batches(of: 1000) do |batch|
+          EventCount.transaction do
+            EventCount.where(id: batch.reorder(:error_log_id, :bucket_at).lock.pluck(:id)).delete_all
+          end
+        end
+      end
+      ErrorComment.where(error_log_id: error_ids).in_batches(of: 1000).delete_all
+      delete_cascade_patterns_of(error_ids)
+    end
+    private_class_method :delete_dependents_of
 
     def self.delete_cascade_patterns_of(error_ids)
       Commands::DeleteCascadePatterns.call(
