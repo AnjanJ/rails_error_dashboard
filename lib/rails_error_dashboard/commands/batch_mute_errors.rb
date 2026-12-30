@@ -43,7 +43,7 @@ module RailsErrorDashboard
                 muted: true,
                 muted_at: Time.current,
                 muted_by: @muted_by,
-                muted_reason: @reason,
+                muted_reason: MuteError.column_reason(@reason),
                 **mark
               )
               # The comment a single mute writes, so the reason shows in the thread

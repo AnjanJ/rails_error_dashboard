@@ -1356,6 +1356,15 @@ fr:
       open_duplicate:
         named: "Rien n'a changé : l'erreur #%{id} est déjà ouverte pour le même groupe. Travaillez sur celle-ci."
         unknown: "Rien n'a changé : une autre erreur est déjà ouverte pour le même groupe."
+      text_too_long:
+        single: "%{field} : le texte est trop long. La limite est de %{limit} caractères. Rien n'a été enregistré."
+        with_lines: "%{field} : le texte est trop long. La limite est de %{limit} caractères, et un saut de ligne peut compter pour deux. Rien n'a été enregistré."
+        fields:
+          comment: "Commentaire"
+          issue_url: "URL de l'issue"
+          reason: "Motif"
+          resolution_comment: "Notes de résolution"
+          resolution_reference: "Référence"
       not_enabled: "%{feature} n'est pas activé. Activez-le dans %{file}"
       not_enabled_plural: "%{feature} ne sont pas activés. Activez-les dans %{file}"
       not_enabled_options: "%{feature} n'est pas activé. Activez %{options} dans %{file}"

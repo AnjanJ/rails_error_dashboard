@@ -119,7 +119,7 @@
           <div class="col-md-6">
             <h6 class="text-muted mb-2"><%= red_t("red.errors.issue_section.link_existing") %></h6>
             <%= form_tag link_issue_error_path(@error), method: :post, class: "d-flex gap-2" do %>
-              <%= text_field_tag :issue_url, nil, placeholder: "https://github.com/user/repo/issues/42", class: "form-control form-control-sm", required: true %>
+              <%= text_field_tag :issue_url, nil, maxlength: RailsErrorDashboard::ErrorsController::TEXT_LIMITS["link_issue"][:issue_url], placeholder: "https://github.com/user/repo/issues/42", class: "form-control form-control-sm", required: true %>
               <button type="submit" class="btn btn-sm btn-outline-secondary text-nowrap">
                 <i class="bi bi-link"></i> <%= red_t("red.errors.issue_section.link") %>
               </button>

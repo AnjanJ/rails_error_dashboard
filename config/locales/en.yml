@@ -1761,6 +1761,19 @@ en:
       open_duplicate:
         named: "Nothing changed: error #%{id} is already open for the same group. Work on that one."
         unknown: "Nothing changed: another error is already open for the same group."
+      # REQ-141: text longer than its column or its comment holds. Nothing is
+      # stored. %{field} is one of the names below, %{limit} a number.
+      # with_lines is for text stored in a comment, where the browser's line
+      # break is two characters.
+      text_too_long:
+        single: "%{field}: the text is too long. The limit is %{limit} characters. Nothing was saved."
+        with_lines: "%{field}: the text is too long. The limit is %{limit} characters, and a line break can count as two. Nothing was saved."
+        fields:
+          comment: "Comment"
+          issue_url: "Issue URL"
+          reason: "Reason"
+          resolution_comment: "Resolution notes"
+          resolution_reference: "Reference"
 
       # The "X is not enabled" notice was written out eleven times with only
       # the feature name changing. Two keys rather than one because English

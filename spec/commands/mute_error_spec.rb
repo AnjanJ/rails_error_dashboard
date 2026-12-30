@@ -28,6 +28,16 @@ RSpec.describe RailsErrorDashboard::Commands::MuteError do
       expect(result.muted_reason).to eq("known scanner noise")
     end
 
+    # MySQL's string column holds 255 characters and refused the rest.
+    it "keeps the whole of a long reason in the comment, and what the column holds in muted_reason (hardening-1-0-rc2/REQ-141)" do
+      reason = "r" * 299 + "!"
+      described_class.call(error_log.id, reason: reason)
+
+      held = RailsErrorDashboard::ErrorLog.connection.adapter_name.match?(/mysql|trilogy/i) ? "r" * 255 : reason
+      expect(error_log.reload.muted_reason).to eq(held)
+      expect(error_log.comments.sole.body).to eq("Muted notifications: #{reason}")
+    end
+
     it "creates a comment when reason is provided" do
       expect {
         described_class.call(error_log.id, reason: "expected error from bots")

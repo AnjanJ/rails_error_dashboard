@@ -1376,6 +1376,15 @@ uk:
       open_duplicate:
         named: "Нічого не змінено: помилка #%{id} уже відкрита для тієї самої групи. Працюйте з нею."
         unknown: "Нічого не змінено: для тієї самої групи вже відкрита інша помилка."
+      text_too_long:
+        single: "%{field}: текст задовгий. Обмеження — %{limit} символів. Нічого не збережено."
+        with_lines: "%{field}: текст задовгий. Обмеження — %{limit} символів, а перенесення рядка може рахуватися за два. Нічого не збережено."
+        fields:
+          comment: "Коментар"
+          issue_url: "URL-адреса задачі"
+          reason: "Причина"
+          resolution_comment: "Нотатки щодо вирішення"
+          resolution_reference: "Посилання"
       not_enabled: "%{feature} не увімкнено. Увімкніть у %{file}"
       not_enabled_plural: "%{feature} не увімкнено. Увімкніть їх у %{file}"
       not_enabled_options: "%{feature} не увімкнено. Увімкніть %{options} у %{file}"

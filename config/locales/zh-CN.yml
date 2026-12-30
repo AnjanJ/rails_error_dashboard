@@ -1161,6 +1161,15 @@ zh-CN:
       open_duplicate:
         named: "未作更改：同一分组的错误 #%{id} 已处于未解决状态。请在那条错误上处理。"
         unknown: "未作更改：同一分组已有另一条未解决的错误。"
+      text_too_long:
+        single: "%{field}：文本过长。上限为 %{limit} 个字符。未保存任何内容。"
+        with_lines: "%{field}：文本过长。上限为 %{limit} 个字符，换行可能按两个字符计算。未保存任何内容。"
+        fields:
+          comment: "评论"
+          issue_url: "工单 URL"
+          reason: "原因"
+          resolution_comment: "解决说明"
+          resolution_reference: "关联引用"
       not_enabled: "%{feature}未启用。请在 %{file} 中启用。"
       not_enabled_plural: "%{feature}未启用。请在 %{file} 中启用。"
       not_enabled_options: "%{feature}未启用。请在 %{file} 中启用 %{options}。"

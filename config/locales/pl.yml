@@ -1379,6 +1379,15 @@ pl:
       open_duplicate:
         named: "Nic nie zmieniono: błąd #%{id} jest już otwarty dla tej samej grupy. Pracuj nad nim."
         unknown: "Nic nie zmieniono: inny błąd jest już otwarty dla tej samej grupy."
+      text_too_long:
+        single: "%{field}: tekst jest za długi. Limit wynosi %{limit} znaków. Nic nie zapisano."
+        with_lines: "%{field}: tekst jest za długi. Limit wynosi %{limit} znaków, a podział wiersza może liczyć się jako dwa. Nic nie zapisano."
+        fields:
+          comment: "Komentarz"
+          issue_url: "Adres URL zgłoszenia"
+          reason: "Powód"
+          resolution_comment: "Notatki o rozwiązaniu"
+          resolution_reference: "Odnośnik"
       not_enabled: "%{feature} nie jest włączone. Włącz w %{file}"
       not_enabled_plural: "%{feature} nie są włączone. Włącz je w %{file}"
       not_enabled_options: "%{feature} nie jest włączone. Włącz %{options} w %{file}"

@@ -224,6 +224,12 @@ All are `POST /errors/:id/<action>`. All except `ai_help` redirect back to the e
 An invalid value (an unknown status, a priority of 4, `hours=0`) changes nothing. The redirect
 carries a message saying why.
 
+Text has a limit, in characters, on every database: 255 for `resolution_reference` and `issue_url`, 16,000
+for `resolution_comment`, 9,979 for a mute's `reason`, 9,977 for a snooze's and 9,969 for `comment`. Longer
+text changes nothing, and the message names the field and its limit. In a `reason` or a `comment`, a line
+break sent as `\r\n` can count as two. `resolved_by_name`, `muted_by` and `assigned_to` are cut at 255
+instead. On MySQL the error's `muted_reason` keeps the first 255 characters; the comment has the whole reason.
+
 #### Priority and status
 
 | `priority_level` | Label |

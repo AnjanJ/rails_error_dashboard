@@ -1166,6 +1166,15 @@ ja:
       open_duplicate:
         named: "変更はありません。同じグループのエラー #%{id} がすでに未解決です。そちらで作業してください。"
         unknown: "変更はありません。同じグループの別のエラーがすでに未解決です。"
+      text_too_long:
+        single: "%{field}: テキストが長すぎます。上限は %{limit} 文字です。何も保存されていません。"
+        with_lines: "%{field}: テキストが長すぎます。上限は %{limit} 文字で、改行は 2 文字と数えられることがあります。何も保存されていません。"
+        fields:
+          comment: "コメント"
+          issue_url: "イシューの URL"
+          reason: "理由"
+          resolution_comment: "解決メモ"
+          resolution_reference: "参照"
       not_enabled: "%{feature}は有効になっていません。%{file}で有効にしてください"
       not_enabled_plural: "%{feature}は有効になっていません。%{file}で有効にしてください"
       not_enabled_options: "%{feature}は有効になっていません。%{file}で%{options}を有効にしてください"

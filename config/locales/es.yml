@@ -1356,6 +1356,15 @@ es:
       open_duplicate:
         named: "No se cambió nada: el error #%{id} ya está abierto para el mismo grupo. Trabaje en ese."
         unknown: "No se cambió nada: ya hay otro error abierto para el mismo grupo."
+      text_too_long:
+        single: "%{field}: el texto es demasiado largo. El límite es de %{limit} caracteres. No se guardó nada."
+        with_lines: "%{field}: el texto es demasiado largo. El límite es de %{limit} caracteres, y un salto de línea puede contar como dos. No se guardó nada."
+        fields:
+          comment: "Comentario"
+          issue_url: "URL de la issue"
+          reason: "Motivo"
+          resolution_comment: "Notas de resolución"
+          resolution_reference: "Referencia"
       not_enabled: "%{feature} no está activado. Actívelo en %{file}"
       not_enabled_plural: "%{feature} no están activados. Actívelos en %{file}"
       not_enabled_options: "%{feature} no está activado. Active %{options} en %{file}"

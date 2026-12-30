@@ -1347,6 +1347,15 @@ it:
       open_duplicate:
         named: "Nessuna modifica: l'errore #%{id} è già aperto per lo stesso gruppo. Lavora su quello."
         unknown: "Nessuna modifica: un altro errore è già aperto per lo stesso gruppo."
+      text_too_long:
+        single: "%{field}: il testo è troppo lungo. Il limite è di %{limit} caratteri. Non è stato salvato nulla."
+        with_lines: "%{field}: il testo è troppo lungo. Il limite è di %{limit} caratteri, e un'interruzione di riga può contare come due. Non è stato salvato nulla."
+        fields:
+          comment: "Commento"
+          issue_url: "URL della segnalazione"
+          reason: "Motivo"
+          resolution_comment: "Note sulla risoluzione"
+          resolution_reference: "Riferimento"
       not_enabled: "%{feature} non è abilitato. Abilitalo in %{file}"
       not_enabled_plural: "%{feature} non sono abilitati. Abilitali in %{file}"
       not_enabled_options: "%{feature} non è abilitato. Abilita %{options} in %{file}"

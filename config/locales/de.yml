@@ -1307,6 +1307,15 @@ de:
       open_duplicate:
         named: "Nichts geändert: Fehler #%{id} ist für dieselbe Gruppe bereits offen. Arbeiten Sie dort weiter."
         unknown: "Nichts geändert: Für dieselbe Gruppe ist bereits ein anderer Fehler offen."
+      text_too_long:
+        single: "%{field}: Der Text ist zu lang. Erlaubt sind höchstens %{limit} Zeichen. Es wurde nichts gespeichert."
+        with_lines: "%{field}: Der Text ist zu lang. Erlaubt sind höchstens %{limit} Zeichen, wobei ein Zeilenumbruch als zwei zählen kann. Es wurde nichts gespeichert."
+        fields:
+          comment: "Kommentar"
+          issue_url: "Issue-URL"
+          reason: "Grund"
+          resolution_comment: "Notizen zur Behebung"
+          resolution_reference: "Referenz"
       not_enabled: "%{feature} ist nicht aktiviert. Aktivieren Sie es in %{file}"
       not_enabled_plural: "%{feature} sind nicht aktiviert. Aktivieren Sie sie in
         %{file}"

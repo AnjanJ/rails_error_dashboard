@@ -7,6 +7,29 @@ module RailsErrorDashboard
     before_action :set_application_context
     before_action :check_default_credentials
     before_action :load_storm_banner, except: :live_streams
+    around_action :refuse_text_over_limit, only: %i[resolve snooze mute update_status link_issue batch_action]
+
+    # Longest name the actor columns take: MySQL's limit for a string column,
+    # and a comment's for its author. A longer one is cut, as an assignee's is.
+    ACTOR_NAME_LIMIT = 255
+
+    # Longest text each form takes, in characters (hardening-1-0-rc2/REQ-141):
+    # the forms stop there, and refuse_text_over_limit refuses what comes past
+    # them. A reason or a comment is stored in an ErrorComment, 10,000 at most,
+    # after the words the command puts before it, so the longest of those comes
+    # off. 16,000 four-byte characters fit MySQL's 65,535-byte text column. A
+    # reference or a link is refused, never cut: half a link is wrong.
+    COMMENT_LIMIT = 10_000
+    TEXT_LIMITS = {
+      "resolve" => { resolution_reference: 255, resolution_comment: 16_000 },
+      "snooze" => { reason: COMMENT_LIMIT - "Snoozed for #{Commands::SnoozeError::MAX_SNOOZE_HOURS} hours: ".length },
+      "mute" => { reason: COMMENT_LIMIT - "Muted notifications: ".length },
+      "update_status" => { comment: COMMENT_LIMIT - "Status changed to in_progress: ".length },
+      "link_issue" => { issue_url: 255 }
+    }.freeze
+
+    # The fields above that are stored in a comment.
+    COMMENT_FIELDS = %i[reason comment].freeze
 
     FILTERABLE_PARAMS = %i[
       error_type
@@ -407,7 +430,10 @@ module RailsErrorDashboard
           red_t("red.commands.invalid_action")
         end
       else
-        flash[:alert] = red_t("red.flash.batch.failed", reason: result[:errors].join(", "))
+        # A batch command reports a refused write instead of raising it, so the
+        # comment refuse_text_over_limit would name is named here.
+        field = text_over_limit(stored: true)
+        flash[:alert] = field ? text_over_limit_alert(field) : red_t("red.flash.batch.failed", reason: result[:errors].join(", "))
       end
 
       redirect_to errors_path(**app_context_params)
@@ -993,8 +1019,54 @@ module RailsErrorDashboard
       red_t("red.flash.open_duplicate.named", id: open_error.id)
     end
 
-    # Longest name the actor columns take: MySQL's limit for a string column.
-    ACTOR_NAME_LIMIT = 255
+    # The one place a form's text over its limit is answered: back to the page it
+    # came from, with a message naming the field and its limit, and nothing
+    # stored. Asked before the command runs, so that every database answers the
+    # same, and counted as the form counts it: a line break is one character
+    # there and two in the request. A comment is stored with both, so one the
+    # form let through can still be refused by the write, which is the rescue.
+    def refuse_text_over_limit
+      field = text_over_limit
+      return redirect_text_over_limit(field) if field
+
+      yield
+    rescue ActiveRecord::RecordInvalid, ActiveRecord::ValueTooLong
+      # Refused for anything else: the dashboard's error page, as before.
+      raise unless (field = text_over_limit(stored: true))
+
+      redirect_text_over_limit(field)
+    end
+
+    # The first field over its limit, or nil. stored: true counts a comment's
+    # line breaks as the two characters it stores.
+    def text_over_limit(stored: false)
+      text_limits.find do |field, limit|
+        text = params[field]
+        next unless text.is_a?(String)
+
+        text = text.gsub("\r\n", "\n") unless stored && COMMENT_FIELDS.include?(field)
+        text.length > limit
+      end&.first
+    end
+
+    # A batch takes the text its action takes for one error.
+    def text_limits
+      TEXT_LIMITS.fetch(action_name == "batch_action" ? params[:action_type].to_s : action_name, {})
+    end
+
+    def redirect_text_over_limit(field)
+      flash[:alert] = text_over_limit_alert(field)
+      return redirect_to(errors_path(**app_context_params)) if action_name == "batch_action"
+
+      anchor = { anchor: "issue-tracking" } if action_name == "link_issue"
+      redirect_to error_path(params[:id], **anchor.to_h, **app_context_params)
+    end
+
+    def text_over_limit_alert(field)
+      red_t("red.flash.text_too_long.#{COMMENT_FIELDS.include?(field) ? "with_lines" : "single"}",
+            field: red_t("red.flash.text_too_long.fields.#{field}"),
+            limit: helpers.number_with_delimiter(text_limits.fetch(field)))
+    end
 
     # The name to record for a resolve, a mute or a status change, and whether it is verified:
     # config.dashboard_actor's answer for whoever is signed in when it gives one,
@@ -1002,7 +1074,10 @@ module RailsErrorDashboard
     # the assignee is who should investigate, not who acted.
     def recorded_actor(typed)
       name = dashboard_actor_name
-      name ? [ name, true ] : [ typed.presence, false ]
+      return [ name, true ] if name
+
+      typed = typed.strip.truncate(ACTOR_NAME_LIMIT, omission: "") if typed.is_a?(String)
+      [ typed.presence, false ]
     end
 
     # config.dashboard_actor, run in this controller as authenticate_with is, so
