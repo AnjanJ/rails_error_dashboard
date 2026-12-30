@@ -622,7 +622,8 @@ RSpec.describe "Query Integration", type: :system do
 
         # The cascade section should show parent→child relationship
         expect(page).to have_content("Error Cascades")
-        expect(page).to have_content("Triggered By")
+        expect(page).to have_content("One error followed another within 60 seconds") # hardening-1-0-rc2/REQ-129
+        expect(page).to have_content("Came Before")
         expect(page).to have_content(/DatabaseConnectionError/i)
 
         # Verify frequency: started at 7, incremented once = 8 (badge uppercases to 8X)

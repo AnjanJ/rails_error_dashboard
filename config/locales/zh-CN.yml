@@ -423,18 +423,18 @@ zh-CN:
         link: 关联
       cascades:
         title: 错误级联
-        hint: 错误之间的因果关系
-        triggered_by: 由以下错误引发
-        triggered_by_hint: "（导致此错误的错误）"
-        triggers: 引发以下错误
-        triggers_hint: "（由此错误导致的错误）"
+        hint: 一个错误发生后 %{window} 秒内出现了另一个错误
+        came_before: 先发生的错误
+        came_before_hint: "（此错误之前发生的错误）"
+        came_after: 后发生的错误
+        came_after_hint: "（此错误之后发生的错误）"
         column_error_type: 错误类型
         column_message: 消息
         column_probability: 概率
         column_frequency: 频率
         column_avg_delay: 平均间隔
         view: 查看
-        footnote: 级联模式反映因果关系。概率高（≥%{probability}%）且频率高（≥%{frequency}）表示级联关系较强。
+        footnote: 级联表示时间上的先后顺序，而非因果关系。概率是后一个错误随后发生的次数占前一个错误发生次数的比例。概率高（≥%{probability}%）且频率高（≥%{frequency}）表示级联关系较强。
       llm_summary:
         title: LLM 调用
         hint: 根据请求的 breadcrumbs 汇总

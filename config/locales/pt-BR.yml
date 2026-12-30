@@ -480,20 +480,21 @@ pt-BR:
         link: Vincular
       cascades:
         title: Cascatas de erros
-        hint: Relações de causa e efeito entre os erros
-        triggered_by: Disparado por
-        triggered_by_hint: "(erros que causam este)"
-        triggers: Dispara
-        triggers_hint: "(erros causados por este)"
+        hint: Um erro ocorreu depois de outro em até %{window} segundos
+        came_before: Ocorreram antes
+        came_before_hint: "(erros seguidos por este)"
+        came_after: Ocorreram depois
+        came_after_hint: "(erros que se seguiram a este)"
         column_error_type: Tipo de erro
         column_message: Mensagem
         column_probability: Probabilidade
         column_frequency: Frequência
         column_avg_delay: Intervalo méd.
         view: Ver
-        footnote: Os padrões de cascata mostram relações de causa e efeito. Probabilidade
-          (≥%{probability} %) e frequência (≥%{frequency}) altas indicam cascatas
-          fortes.
+        footnote: Uma cascata é uma sequência no tempo, não uma causa. A
+          probabilidade indica quantas vezes o erro posterior se seguiu, como
+          proporção das ocorrências do anterior. Probabilidade (≥%{probability} %)
+          e frequência (≥%{frequency}) altas indicam cascatas fortes.
       llm_summary:
         title: Chamadas de LLM
         hint: Agregadas a partir dos breadcrumbs da requisição

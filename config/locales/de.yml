@@ -464,20 +464,22 @@ de:
         link: Verknüpfen
       cascades:
         title: Fehlerkaskaden
-        hint: Ursächliche Zusammenhänge zwischen Fehlern
-        triggered_by: Ausgelöst durch
-        triggered_by_hint: "(Fehler, die diesen verursachen)"
-        triggers: Löst aus
-        triggers_hint: "(Fehler, die durch diesen verursacht werden)"
+        hint: Ein Fehler folgte auf einen anderen innerhalb von %{window} Sekunden
+        came_before: Davor aufgetreten
+        came_before_hint: "(Fehler, auf die dieser folgte)"
+        came_after: Danach aufgetreten
+        came_after_hint: "(Fehler, die auf diesen folgten)"
         column_error_type: Fehlertyp
         column_message: Meldung
         column_probability: Wahrscheinlichkeit
         column_frequency: Häufigkeit
         column_avg_delay: Ø Abstand
         view: Ansehen
-        footnote: Kaskadenmuster zeigen ursächliche Zusammenhänge. Eine hohe Wahrscheinlichkeit
-          (≥%{probability} %) und Häufigkeit (≥%{frequency}) weisen auf starke Kaskaden
-          hin.
+        footnote: Eine Kaskade ist eine zeitliche Abfolge, keine Ursache. Die
+          Wahrscheinlichkeit gibt an, wie oft der spätere Fehler folgte, als
+          Anteil an den Vorkommen des früheren. Eine hohe Wahrscheinlichkeit
+          (≥%{probability} %) und Häufigkeit (≥%{frequency}) weisen auf starke
+          Kaskaden hin.
       llm_summary:
         title: LLM-Aufrufe
         hint: Aggregiert aus den Breadcrumbs der Anfrage

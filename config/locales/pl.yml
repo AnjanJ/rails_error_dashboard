@@ -482,19 +482,22 @@ pl:
         link: Powiąż
       cascades:
         title: Kaskady błędów
-        hint: Zależności przyczynowe między błędami
-        triggered_by: Wywołany przez
-        triggered_by_hint: "(błędy powodujące ten)"
-        triggers: Wywołuje
-        triggers_hint: "(błędy spowodowane przez ten)"
+        hint: Jeden błąd wystąpił po drugim w ciągu %{window} sekund
+        came_before: Wystąpiły wcześniej
+        came_before_hint: "(błędy, po których wystąpił ten)"
+        came_after: Wystąpiły później
+        came_after_hint: "(błędy, które wystąpiły po tym)"
         column_error_type: Typ błędu
         column_message: Komunikat
         column_probability: Prawdopodobieństwo
         column_frequency: Częstotliwość
         column_avg_delay: Śr. opóźnienie
         view: Zobacz
-        footnote: Wzorce kaskad pokazują zależności przyczynowe. Wysokie prawdopodobieństwo
-          (≥%{probability}%) i częstotliwość (≥%{frequency}) wskazują na silne kaskady.
+        footnote: Kaskada to następstwo w czasie, a nie przyczyna.
+          Prawdopodobieństwo pokazuje, jak często późniejszy błąd następował po
+          wcześniejszym, jako udział w wystąpieniach wcześniejszego. Wysokie
+          prawdopodobieństwo (≥%{probability}%) i częstotliwość (≥%{frequency})
+          wskazują na silne kaskady.
       llm_summary:
         title: Wywołania LLM
         hint: Zagregowane z breadcrumbs żądania

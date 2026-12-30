@@ -482,20 +482,22 @@ fr:
         link: Lier
       cascades:
         title: Cascades d'erreurs
-        hint: Relations de cause à effet entre les erreurs
-        triggered_by: Déclenchée par
-        triggered_by_hint: "(erreurs qui provoquent celle-ci)"
-        triggers: Déclenche
-        triggers_hint: "(erreurs provoquées par celle-ci)"
+        hint: Une erreur en a suivi une autre dans un délai de %{window} secondes
+        came_before: Survenues avant
+        came_before_hint: "(erreurs que celle-ci a suivies)"
+        came_after: Survenues après
+        came_after_hint: "(erreurs qui ont suivi celle-ci)"
         column_error_type: Type d'erreur
         column_message: Message
         column_probability: Probabilité
         column_frequency: Fréquence
         column_avg_delay: Écart moy.
         view: Voir
-        footnote: Les motifs de cascade montrent des relations de cause à effet. Une
-          probabilité (≥%{probability} %) et une fréquence (≥%{frequency}) élevées
-          indiquent des cascades marquées.
+        footnote: Une cascade est une succession dans le temps, pas une cause. La
+          probabilité indique combien de fois l'erreur ultérieure a suivi, en
+          proportion des occurrences de l'erreur antérieure. Une probabilité
+          (≥%{probability} %) et une fréquence (≥%{frequency}) élevées indiquent
+          des cascades marquées.
       llm_summary:
         title: Appels LLM
         hint: Agrégés depuis les breadcrumbs de la requête

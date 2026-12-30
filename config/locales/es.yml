@@ -480,20 +480,22 @@ es:
         link: Vincular
       cascades:
         title: Cascadas de errores
-        hint: Relaciones causales entre errores
-        triggered_by: Desencadenado por
-        triggered_by_hint: "(errores que provocan este)"
-        triggers: Desencadena
-        triggers_hint: "(errores provocados por este)"
+        hint: Un error siguió a otro en un plazo de %{window} segundos
+        came_before: Ocurrieron antes
+        came_before_hint: "(errores a los que siguió este)"
+        came_after: Ocurrieron después
+        came_after_hint: "(errores que siguieron a este)"
         column_error_type: Tipo de error
         column_message: Mensaje
         column_probability: Probabilidad
         column_frequency: Frecuencia
         column_avg_delay: Intervalo med.
         view: Ver
-        footnote: Los patrones de cascada muestran relaciones causales. Una probabilidad
-          (≥%{probability} %) y una frecuencia (≥%{frequency}) altas indican cascadas
-          marcadas.
+        footnote: Una cascada es una secuencia en el tiempo, no una causa. La
+          probabilidad indica cuántas veces siguió el error posterior, como
+          proporción de las ocurrencias del anterior. Una probabilidad
+          (≥%{probability} %) y una frecuencia (≥%{frequency}) altas indican
+          cascadas marcadas.
       llm_summary:
         title: Llamadas a LLM
         hint: Agregadas a partir de los breadcrumbs de la solicitud

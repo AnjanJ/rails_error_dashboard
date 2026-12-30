@@ -663,11 +663,12 @@ en:
 
       cascades:
         title: "Error Cascades"
-        hint: "Causal relationships between errors"
-        triggered_by: "Triggered By"
-        triggered_by_hint: "(errors that cause this one)"
-        triggers: "Triggers"
-        triggers_hint: "(errors caused by this one)"
+        # %{window} is the detection window in seconds, from CascadeDetector.
+        hint: "One error followed another within %{window} seconds"
+        came_before: "Came Before"
+        came_before_hint: "(errors this one followed)"
+        came_after: "Came After"
+        came_after_hint: "(errors that followed this one)"
         # One key set: the parent and child tables render the same columns.
         column_error_type: "Error Type"
         column_message: "Message"
@@ -678,8 +679,9 @@ en:
         # %{probability} and %{frequency} are the thresholds the footnote cites,
         # so the sentence and the code that sets them cannot drift apart.
         footnote: >-
-          Cascade patterns show causal relationships. High probability (≥%{probability}%)
-          and frequency (≥%{frequency}) indicate strong cascades.
+          A cascade is a sequence in time, not a cause. Probability is how often the later
+          error followed, as a share of the earlier error's occurrences. High probability
+          (≥%{probability}%) and frequency (≥%{frequency}) indicate strong cascades.
 
       llm_summary:
         title: "LLM Calls"

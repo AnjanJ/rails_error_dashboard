@@ -475,19 +475,22 @@ it:
         link: Collega
       cascades:
         title: Cascate di errori
-        hint: Relazioni causali tra gli errori
-        triggered_by: Innescato da
-        triggered_by_hint: "(errori che causano questo)"
-        triggers: Innesca
-        triggers_hint: "(errori causati da questo)"
+        hint: Un errore ne ha seguito un altro entro %{window} secondi
+        came_before: Avvenuti prima
+        came_before_hint: "(errori seguiti da questo)"
+        came_after: Avvenuti dopo
+        came_after_hint: "(errori che hanno seguito questo)"
         column_error_type: Tipo di errore
         column_message: Messaggio
         column_probability: Probabilità
         column_frequency: Frequenza
         column_avg_delay: Ritardo medio
         view: Vedi
-        footnote: Gli schemi a cascata mostrano relazioni causali. Probabilità alta
-          (≥%{probability}%) e frequenza alta (≥%{frequency}) indicano cascate marcate.
+        footnote: Una cascata è una sequenza nel tempo, non una causa. La
+          probabilità indica quante volte è seguito l'errore successivo, in
+          proporzione alle occorrenze di quello precedente. Probabilità alta
+          (≥%{probability}%) e frequenza alta (≥%{frequency}) indicano cascate
+          marcate.
       llm_summary:
         title: Chiamate LLM
         hint: Aggregate dai breadcrumbs della richiesta

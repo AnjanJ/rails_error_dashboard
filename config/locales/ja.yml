@@ -425,19 +425,18 @@ ja:
         link: 連携
       cascades:
         title: エラーの連鎖
-        hint: エラー間の因果関係
-        triggered_by: 起因するエラー
-        triggered_by_hint: "(このエラーを引き起こすエラー)"
-        triggers: 誘発するエラー
-        triggers_hint: "(このエラーが引き起こすエラー)"
+        hint: あるエラーの後、%{window}秒以内に別のエラーが発生
+        came_before: 先に発生したエラー
+        came_before_hint: "(このエラーの前に発生したエラー)"
+        came_after: 後に発生したエラー
+        came_after_hint: "(このエラーの後に発生したエラー)"
         column_error_type: エラー種別
         column_message: メッセージ
         column_probability: 確率
         column_frequency: 頻度
         column_avg_delay: 平均遅延
         view: 表示
-        footnote: 連鎖パターンは因果関係を示します。確率が高く (%{probability}%以上)、頻度が高い (%{frequency}以上)
-          場合は強い連鎖を示します。
+        footnote: 連鎖は時間的な順序を示すもので、原因を示すものではありません。確率は、先のエラーの発生回数に対する、後のエラーが続いて発生した回数の割合です。確率が高く (%{probability}%以上)、頻度が高い (%{frequency}以上) 場合は強い連鎖を示します。
       llm_summary:
         title: LLM 呼び出し
         hint: リクエストの breadcrumb から集計
