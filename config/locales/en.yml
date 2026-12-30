@@ -1769,11 +1769,18 @@ en:
         single: "%{field}: the text is too long. The limit is %{limit} characters. Nothing was saved."
         with_lines: "%{field}: the text is too long. The limit is %{limit} characters, and a line break can count as two. Nothing was saved."
         fields:
+          assigned_to: "Assignee"
           comment: "Comment"
+          filter: "Filter"
           issue_url: "Issue URL"
+          name: "Name"
+          note: "Note"
           reason: "Reason"
           resolution_comment: "Resolution notes"
           resolution_reference: "Reference"
+          search: "Search"
+      # A NUL byte in a form or a filter. %{field} is one of the names above.
+      text_nul: "%{field}: the text has a NUL character (an invisible zero byte), which can't be stored or searched for. Nothing was changed. Remove it and try again."
 
       # The "X is not enabled" notice was written out eleven times with only
       # the feature name changing. Two keys rather than one because English
@@ -1850,6 +1857,9 @@ en:
         already_linked: "Error already has a linked issue: %{url}"
         url_required: "Issue URL is required"
         url_invalid: "Issue URL must start with http:// or https://"
+        # %{limit} is a number: the largest issue number, then a length.
+        number_too_large: "The issue number is too large. The largest that can be stored is %{limit}"
+        repo_too_long: "The repository name in the URL is too long. The limit is %{limit} characters"
       # %{id} is the requested error's id.
       error_not_found: "Error not found: %{id}"
       # %{count} errors could not be updated in a batch operation.

@@ -1382,11 +1382,17 @@ ru:
         single: "%{field}: текст слишком длинный. Предел — %{limit} символов. Ничего не сохранено."
         with_lines: "%{field}: текст слишком длинный. Предел — %{limit} символов, а перенос строки может считаться за два. Ничего не сохранено."
         fields:
+          assigned_to: "Исполнитель"
           comment: "Комментарий"
+          filter: "Фильтр"
           issue_url: "URL задачи"
+          name: "Имя"
+          note: "Заметка"
           reason: "Причина"
           resolution_comment: "Примечания к решению"
           resolution_reference: "Ссылка"
+          search: "Поиск"
+      text_nul: "%{field}: текст содержит символ NUL (невидимый нулевой байт), который нельзя ни сохранить, ни найти. Ничего не изменено. Удалите его и повторите попытку."
       not_enabled: "%{feature} не включено. Включите в %{file}"
       not_enabled_plural: "%{feature} не включены. Включите их в %{file}"
       not_enabled_options: "%{feature} не включено. Включите %{options} в %{file}"
@@ -1429,6 +1435,8 @@ ru:
         already_linked: 'К ошибке уже привязана задача: %{url}'
         url_required: Требуется URL задачи
         url_invalid: URL задачи должен начинаться с http:// или https://
+        number_too_large: "Номер задачи слишком большой. Наибольший, который можно сохранить, — %{limit}"
+        repo_too_long: "Имя репозитория в URL слишком длинное. Предел — %{limit} символов"
       error_not_found: 'Ошибка не найдена: %{id}'
       batch_failed:
         mute:

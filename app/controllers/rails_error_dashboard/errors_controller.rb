@@ -7,7 +7,9 @@ module RailsErrorDashboard
     before_action :set_application_context
     before_action :check_default_credentials
     before_action :load_storm_banner, except: :live_streams
-    around_action :refuse_text_over_limit, only: %i[resolve snooze mute update_status link_issue batch_action]
+    before_action :refuse_nul_in_form, only: %i[resolve assign snooze mute update_status link_issue batch_action create_diagnostic_dump]
+    before_action :refuse_nul_in_filter, only: :index
+    around_action :refuse_text_over_limit, only: %i[resolve snooze mute update_status link_issue batch_action create_diagnostic_dump]
 
     # Longest name the actor columns take: MySQL's limit for a string column,
     # and a comment's for its author. A longer one is cut, as an assignee's is.
@@ -17,19 +19,40 @@ module RailsErrorDashboard
     # the forms stop there, and refuse_text_over_limit refuses what comes past
     # them. A reason or a comment is stored in an ErrorComment, 10,000 at most,
     # after the words the command puts before it, so the longest of those comes
-    # off. 16,000 four-byte characters fit MySQL's 65,535-byte text column. A
-    # reference or a link is refused, never cut: half a link is wrong.
+    # off. 16,000 four-byte characters fit MySQL's 65,535-byte text column.
+    #
+    # A lambda is what the field's column holds on this database: 255 on MySQL,
+    # nil for no limit on PostgreSQL and SQLite. Its form has no maxlength,
+    # which cuts a pasted link without a word, and half a link is wrong.
     COMMENT_LIMIT = 10_000
     TEXT_LIMITS = {
-      "resolve" => { resolution_reference: 255, resolution_comment: 16_000 },
+      "resolve" => { resolution_reference: -> { ErrorLog.columns_hash["resolution_reference"]&.limit }, resolution_comment: 16_000 },
       "snooze" => { reason: COMMENT_LIMIT - "Snoozed for #{Commands::SnoozeError::MAX_SNOOZE_HOURS} hours: ".length },
       "mute" => { reason: COMMENT_LIMIT - "Muted notifications: ".length },
       "update_status" => { comment: COMMENT_LIMIT - "Status changed to in_progress: ".length },
-      "link_issue" => { issue_url: 255 }
+      "link_issue" => { issue_url: -> { ErrorLog.columns_hash["external_issue_url"]&.limit } },
+      "create_diagnostic_dump" => { note: -> { DiagnosticDump.columns_hash["note"]&.limit } }
     }.freeze
 
     # The fields above that are stored in a comment.
     COMMENT_FIELDS = %i[reason comment].freeze
+
+    # Every text field of the forms, and the key of its name in a message.
+    TEXT_FIELDS = {
+      reason: :reason,
+      comment: :comment,
+      resolution_comment: :resolution_comment,
+      resolution_reference: :resolution_reference,
+      issue_url: :issue_url,
+      note: :note,
+      resolved_by_name: :name,
+      muted_by: :name,
+      assigned_to: :assigned_to
+    }.freeze
+
+    # A flash is kept in the session, by default a cookie of 4 KB, and a
+    # reason in one can repeat a stored link of any length.
+    MAX_FLASH_REASON = 500
 
     FILTERABLE_PARAMS = %i[
       error_type
@@ -278,7 +301,7 @@ module RailsErrorDashboard
         flash[:notice] = red_t("red.flash.issue.created")
         flash[:new_issue_url] = result[:issue_url]
       else
-        flash[:alert] = red_t("red.flash.issue.create_failed", reason: result[:error])
+        flash[:alert] = red_t("red.flash.issue.create_failed", reason: result[:error].to_s.truncate(MAX_FLASH_REASON))
       end
       redirect_to error_path(params[:id], anchor: "issue-tracking", **app_context_params)
     end
@@ -1019,6 +1042,31 @@ module RailsErrorDashboard
       red_t("red.flash.open_duplicate.named", id: open_error.id)
     end
 
+    # A NUL byte is refused on every database (hardening-1-0-rc2/REQ-141).
+    # PostgreSQL stores none and searches for none, and raises an ArgumentError
+    # for either; MySQL and SQLite would keep one nobody can see.
+    def refuse_nul_in_form
+      field = TEXT_FIELDS.keys.find { |key| nul?(params[key]) }
+      redirect_to_form(nul_alert(TEXT_FIELDS[field])) if field
+    end
+
+    # Back to the list without the filters that have one.
+    def refuse_nul_in_filter
+      refused, kept = filter_params.partition { |_, value| nul?(value) }
+      return if refused.empty?
+
+      flash[:alert] = nul_alert(refused.any? { |key, _| key == :search } ? :search : :filter)
+      redirect_to errors_path(kept.to_h)
+    end
+
+    def nul?(text)
+      text.is_a?(String) && text.include?("\0")
+    end
+
+    def nul_alert(name)
+      red_t("red.flash.text_nul", field: red_t("red.flash.text_too_long.fields.#{name}"))
+    end
+
     # The one place a form's text over its limit is answered: back to the page it
     # came from, with a message naming the field and its limit, and nothing
     # stored. Asked before the command runs, so that every database answers the
@@ -1049,14 +1097,22 @@ module RailsErrorDashboard
       end&.first
     end
 
-    # A batch takes the text its action takes for one error.
+    # A batch takes the text its action takes for one error. A field with no
+    # limit here is left out.
     def text_limits
-      TEXT_LIMITS.fetch(action_name == "batch_action" ? params[:action_type].to_s : action_name, {})
+      limits = TEXT_LIMITS.fetch(action_name == "batch_action" ? params[:action_type].to_s : action_name, {})
+      limits.transform_values { |limit| limit.respond_to?(:call) ? limit.call : limit }.compact
     end
 
     def redirect_text_over_limit(field)
-      flash[:alert] = text_over_limit_alert(field)
+      redirect_to_form(text_over_limit_alert(field))
+    end
+
+    # Back to the page the form is on, with why nothing was stored.
+    def redirect_to_form(alert)
+      flash[:alert] = alert
       return redirect_to(errors_path(**app_context_params)) if action_name == "batch_action"
+      return redirect_to(diagnostic_dumps_errors_path) if action_name == "create_diagnostic_dump"
 
       anchor = { anchor: "issue-tracking" } if action_name == "link_issue"
       redirect_to error_path(params[:id], **anchor.to_h, **app_context_params)
@@ -1064,7 +1120,7 @@ module RailsErrorDashboard
 
     def text_over_limit_alert(field)
       red_t("red.flash.text_too_long.#{COMMENT_FIELDS.include?(field) ? "with_lines" : "single"}",
-            field: red_t("red.flash.text_too_long.fields.#{field}"),
+            field: red_t("red.flash.text_too_long.fields.#{TEXT_FIELDS.fetch(field)}"),
             limit: helpers.number_with_delimiter(text_limits.fetch(field)))
     end
 

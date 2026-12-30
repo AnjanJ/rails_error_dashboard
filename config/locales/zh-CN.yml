@@ -1165,11 +1165,17 @@ zh-CN:
         single: "%{field}：文本过长。上限为 %{limit} 个字符。未保存任何内容。"
         with_lines: "%{field}：文本过长。上限为 %{limit} 个字符，换行可能按两个字符计算。未保存任何内容。"
         fields:
+          assigned_to: "负责人"
           comment: "评论"
+          filter: "筛选条件"
           issue_url: "工单 URL"
+          name: "姓名"
+          note: "备注"
           reason: "原因"
           resolution_comment: "解决说明"
           resolution_reference: "关联引用"
+          search: "搜索"
+      text_nul: "%{field}：文本包含 NUL 字符（不可见的零字节），无法存储或搜索。未做任何更改。请将其删除后重试。"
       not_enabled: "%{feature}未启用。请在 %{file} 中启用。"
       not_enabled_plural: "%{feature}未启用。请在 %{file} 中启用。"
       not_enabled_options: "%{feature}未启用。请在 %{file} 中启用 %{options}。"
@@ -1210,6 +1216,8 @@ zh-CN:
         already_linked: 该错误已关联工单：%{url}
         url_required: 必须提供工单 URL
         url_invalid: 工单 URL 必须以 http:// 或 https:// 开头
+        number_too_large: "工单编号过大。可存储的最大编号为 %{limit}"
+        repo_too_long: "URL 中的仓库名称过长。上限为 %{limit} 个字符"
       error_not_found: 未找到错误：%{id}
       batch_failed:
         mute:

@@ -1360,11 +1360,17 @@ fr:
         single: "%{field} : le texte est trop long. La limite est de %{limit} caractères. Rien n'a été enregistré."
         with_lines: "%{field} : le texte est trop long. La limite est de %{limit} caractères, et un saut de ligne peut compter pour deux. Rien n'a été enregistré."
         fields:
+          assigned_to: "Assigné"
           comment: "Commentaire"
+          filter: "Filtre"
           issue_url: "URL de l'issue"
+          name: "Nom"
+          note: "Note"
           reason: "Motif"
           resolution_comment: "Notes de résolution"
           resolution_reference: "Référence"
+          search: "Recherche"
+      text_nul: "%{field} : le texte contient un caractère NUL (un octet nul invisible), qui ne peut être ni enregistré ni recherché. Rien n'a changé. Supprimez-le et réessayez."
       not_enabled: "%{feature} n'est pas activé. Activez-le dans %{file}"
       not_enabled_plural: "%{feature} ne sont pas activés. Activez-les dans %{file}"
       not_enabled_options: "%{feature} n'est pas activé. Activez %{options} dans %{file}"
@@ -1408,6 +1414,8 @@ fr:
         already_linked: 'L''erreur a déjà une issue liée : %{url}'
         url_required: L'URL de l'issue est requise
         url_invalid: L'URL de l'issue doit commencer par http:// ou https://
+        number_too_large: "Le numéro de l'issue est trop grand. Le plus grand qui puisse être enregistré est %{limit}"
+        repo_too_long: "Le nom du dépôt dans l'URL est trop long. La limite est de %{limit} caractères"
       error_not_found: 'Erreur introuvable : %{id}'
       batch_failed:
         mute:

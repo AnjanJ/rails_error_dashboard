@@ -1383,11 +1383,17 @@ pl:
         single: "%{field}: tekst jest za długi. Limit wynosi %{limit} znaków. Nic nie zapisano."
         with_lines: "%{field}: tekst jest za długi. Limit wynosi %{limit} znaków, a podział wiersza może liczyć się jako dwa. Nic nie zapisano."
         fields:
+          assigned_to: "Osoba przypisana"
           comment: "Komentarz"
+          filter: "Filtr"
           issue_url: "Adres URL zgłoszenia"
+          name: "Imię"
+          note: "Notatka"
           reason: "Powód"
           resolution_comment: "Notatki o rozwiązaniu"
           resolution_reference: "Odnośnik"
+          search: "Wyszukiwanie"
+      text_nul: "%{field}: tekst zawiera znak NUL (niewidoczny bajt zerowy), którego nie można zapisać ani wyszukać. Nic nie zmieniono. Usuń go i spróbuj ponownie."
       not_enabled: "%{feature} nie jest włączone. Włącz w %{file}"
       not_enabled_plural: "%{feature} nie są włączone. Włącz je w %{file}"
       not_enabled_options: "%{feature} nie jest włączone. Włącz %{options} w %{file}"
@@ -1430,6 +1436,8 @@ pl:
         already_linked: 'Błąd ma już powiązane zgłoszenie: %{url}'
         url_required: Adres URL zgłoszenia jest wymagany
         url_invalid: Adres URL zgłoszenia musi zaczynać się od http:// lub https://
+        number_too_large: "Numer zgłoszenia jest za duży. Największy, jaki można zapisać, to %{limit}"
+        repo_too_long: "Nazwa repozytorium w adresie URL jest za długa. Limit wynosi %{limit} znaków"
       error_not_found: 'Nie znaleziono błędu: %{id}'
       batch_failed:
         mute:

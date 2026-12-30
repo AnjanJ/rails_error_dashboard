@@ -25,7 +25,7 @@
 
           <div class="mb-3">
             <label for="resolution_reference" class="form-label"><%= red_t("red.errors.modals.resolve.reference_label") %></label>
-            <%= text_field_tag :resolution_reference, nil, maxlength: limits["resolve"][:resolution_reference], class: "form-control", placeholder: red_t("red.errors.modals.resolve.reference_placeholder") %>
+            <%= text_field_tag :resolution_reference, nil, class: "form-control", placeholder: red_t("red.errors.modals.resolve.reference_placeholder") %>
             <small class="text-muted"><%= red_t("red.errors.modals.resolve.reference_hint") %></small>
           </div>
 

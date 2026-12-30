@@ -1170,11 +1170,17 @@ ja:
         single: "%{field}: テキストが長すぎます。上限は %{limit} 文字です。何も保存されていません。"
         with_lines: "%{field}: テキストが長すぎます。上限は %{limit} 文字で、改行は 2 文字と数えられることがあります。何も保存されていません。"
         fields:
+          assigned_to: "担当者"
           comment: "コメント"
+          filter: "フィルター"
           issue_url: "イシューの URL"
+          name: "名前"
+          note: "メモ"
           reason: "理由"
           resolution_comment: "解決メモ"
           resolution_reference: "参照"
+          search: "検索"
+      text_nul: "%{field}: テキストに NUL 文字 (目に見えないゼロバイト) が含まれています。NUL 文字は保存も検索もできません。変更はありません。削除してもう一度お試しください。"
       not_enabled: "%{feature}は有効になっていません。%{file}で有効にしてください"
       not_enabled_plural: "%{feature}は有効になっていません。%{file}で有効にしてください"
       not_enabled_options: "%{feature}は有効になっていません。%{file}で%{options}を有効にしてください"
@@ -1215,6 +1221,8 @@ ja:
         already_linked: 'このエラーにはすでにイシューが連携されています: %{url}'
         url_required: イシューの URL を入力してください
         url_invalid: イシューの URL は http:// または https:// で始まる必要があります
+        number_too_large: "イシュー番号が大きすぎます。保存できる最大の番号は %{limit} です"
+        repo_too_long: "URL のリポジトリ名が長すぎます。上限は %{limit} 文字です"
       error_not_found: 'エラーが見つかりません: %{id}'
       batch_failed:
         mute:

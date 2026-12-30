@@ -1351,11 +1351,17 @@ it:
         single: "%{field}: il testo è troppo lungo. Il limite è di %{limit} caratteri. Non è stato salvato nulla."
         with_lines: "%{field}: il testo è troppo lungo. Il limite è di %{limit} caratteri, e un'interruzione di riga può contare come due. Non è stato salvato nulla."
         fields:
+          assigned_to: "Assegnatario"
           comment: "Commento"
+          filter: "Filtro"
           issue_url: "URL della segnalazione"
+          name: "Nome"
+          note: "Nota"
           reason: "Motivo"
           resolution_comment: "Note sulla risoluzione"
           resolution_reference: "Riferimento"
+          search: "Ricerca"
+      text_nul: "%{field}: il testo contiene un carattere NUL (un byte zero invisibile), che non può essere salvato né cercato. Non è stato modificato nulla. Rimuovilo e riprova."
       not_enabled: "%{feature} non è abilitato. Abilitalo in %{file}"
       not_enabled_plural: "%{feature} non sono abilitati. Abilitali in %{file}"
       not_enabled_options: "%{feature} non è abilitato. Abilita %{options} in %{file}"
@@ -1399,6 +1405,8 @@ it:
         already_linked: 'L''errore ha già una segnalazione collegata: %{url}'
         url_required: L'URL della segnalazione è obbligatorio
         url_invalid: L'URL della segnalazione deve iniziare con http:// o https://
+        number_too_large: "Il numero della segnalazione è troppo grande. Il più grande che si può salvare è %{limit}"
+        repo_too_long: "Il nome del repository nell'URL è troppo lungo. Il limite è di %{limit} caratteri"
       error_not_found: 'Errore non trovato: %{id}'
       batch_failed:
         mute:

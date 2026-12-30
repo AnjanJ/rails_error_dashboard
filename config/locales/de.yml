@@ -1311,11 +1311,17 @@ de:
         single: "%{field}: Der Text ist zu lang. Erlaubt sind höchstens %{limit} Zeichen. Es wurde nichts gespeichert."
         with_lines: "%{field}: Der Text ist zu lang. Erlaubt sind höchstens %{limit} Zeichen, wobei ein Zeilenumbruch als zwei zählen kann. Es wurde nichts gespeichert."
         fields:
+          assigned_to: "Zuständige Person"
           comment: "Kommentar"
+          filter: "Filter"
           issue_url: "Issue-URL"
+          name: "Name"
+          note: "Notiz"
           reason: "Grund"
           resolution_comment: "Notizen zur Behebung"
           resolution_reference: "Referenz"
+          search: "Suche"
+      text_nul: "%{field}: Der Text enthält ein NUL-Zeichen (ein unsichtbares Nullbyte), das weder gespeichert noch gesucht werden kann. Es wurde nichts geändert. Entfernen Sie es und versuchen Sie es erneut."
       not_enabled: "%{feature} ist nicht aktiviert. Aktivieren Sie es in %{file}"
       not_enabled_plural: "%{feature} sind nicht aktiviert. Aktivieren Sie sie in
         %{file}"
@@ -1361,6 +1367,8 @@ de:
         already_linked: 'Der Fehler hat bereits ein verknüpftes Issue: %{url}'
         url_required: Die Issue-URL ist erforderlich
         url_invalid: Die Issue-URL muss mit http:// oder https:// beginnen
+        number_too_large: "Die Issue-Nummer ist zu groß. Die größte speicherbare Nummer ist %{limit}"
+        repo_too_long: "Der Repository-Name in der URL ist zu lang. Erlaubt sind höchstens %{limit} Zeichen"
       error_not_found: 'Fehler nicht gefunden: %{id}'
       batch_failed:
         mute:

@@ -1380,11 +1380,17 @@ uk:
         single: "%{field}: текст задовгий. Обмеження — %{limit} символів. Нічого не збережено."
         with_lines: "%{field}: текст задовгий. Обмеження — %{limit} символів, а перенесення рядка може рахуватися за два. Нічого не збережено."
         fields:
+          assigned_to: "Виконавець"
           comment: "Коментар"
+          filter: "Фільтр"
           issue_url: "URL-адреса задачі"
+          name: "Ім'я"
+          note: "Нотатка"
           reason: "Причина"
           resolution_comment: "Нотатки щодо вирішення"
           resolution_reference: "Посилання"
+          search: "Пошук"
+      text_nul: "%{field}: текст містить символ NUL (невидимий нульовий байт), який не можна ні зберегти, ні знайти. Нічого не змінено. Видаліть його та спробуйте ще раз."
       not_enabled: "%{feature} не увімкнено. Увімкніть у %{file}"
       not_enabled_plural: "%{feature} не увімкнено. Увімкніть їх у %{file}"
       not_enabled_options: "%{feature} не увімкнено. Увімкніть %{options} у %{file}"
@@ -1427,6 +1433,8 @@ uk:
         already_linked: 'До помилки вже приєднано задачу: %{url}'
         url_required: Потрібна URL-адреса задачі
         url_invalid: URL-адреса задачі має починатися з http:// або https://
+        number_too_large: "Номер задачі завеликий. Найбільший, який можна зберегти, — %{limit}"
+        repo_too_long: "Назва репозиторію в URL-адресі задовга. Обмеження — %{limit} символів"
       error_not_found: 'Помилку не знайдено: %{id}'
       batch_failed:
         mute:

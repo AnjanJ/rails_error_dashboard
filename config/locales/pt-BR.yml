@@ -1350,11 +1350,17 @@ pt-BR:
         single: "%{field}: o texto é longo demais. O limite é de %{limit} caracteres. Nada foi salvo."
         with_lines: "%{field}: o texto é longo demais. O limite é de %{limit} caracteres, e uma quebra de linha pode contar como dois. Nada foi salvo."
         fields:
+          assigned_to: "Responsável"
           comment: "Comentário"
+          filter: "Filtro"
           issue_url: "URL da issue"
+          name: "Nome"
+          note: "Nota"
           reason: "Motivo"
           resolution_comment: "Notas de resolução"
           resolution_reference: "Referência"
+          search: "Pesquisa"
+      text_nul: "%{field}: o texto contém um caractere NUL (um byte zero invisível), que não pode ser salvo nem pesquisado. Nada foi alterado. Remova-o e tente novamente."
       not_enabled: "%{feature} não está ativado. Ative em %{file}"
       not_enabled_plural: "%{feature} não estão ativados. Ative-os em %{file}"
       not_enabled_options: "%{feature} não está ativado. Ative %{options} em %{file}"
@@ -1398,6 +1404,8 @@ pt-BR:
         already_linked: 'O erro já tem uma issue vinculada: %{url}'
         url_required: A URL da issue é obrigatória
         url_invalid: A URL da issue deve começar com http:// ou https://
+        number_too_large: "O número da issue é grande demais. O maior que pode ser salvo é %{limit}"
+        repo_too_long: "O nome do repositório na URL é longo demais. O limite é de %{limit} caracteres"
       error_not_found: 'Erro não encontrado: %{id}'
       batch_failed:
         mute:
