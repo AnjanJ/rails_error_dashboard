@@ -1660,7 +1660,7 @@ on SQLite and PostgreSQL (MySQL where the code is adapter-specific). No migratio
   - Done when: reproduced (or shown impossible, with the reason here), and the delete and retention specs on
     SQLite and PostgreSQL → 0 failures
     Reproduced 2026-12-30 (50 of 50 rounds); the held fix `38a412df` is reworked by T123's claim.
-- [ ] **T120** Cascade follow-ups → REQ-129, REQ-114, REQ-130
+- [x] **T120** Cascade follow-ups → REQ-129, REQ-114, REQ-130
   - Files: app/views/rails_error_dashboard/errors/_error_cascades.html.erb and the eleven locales,
     docs/guides/ADVANCED_ERROR_GROUPING.md and its `_guides/` copy, lib/tasks (retention_cleanup), the
     cascade detector, their specs
@@ -1671,6 +1671,7 @@ on SQLite and PostgreSQL (MySQL where the code is adapter-specific). No migratio
   - Done when: each part's specs on SQLite and PostgreSQL → 0 failures, and REQ-130 reproduced and fixed or
     shown impossible with the reason here
     Card and guides done 2026-12-30 (`82d09569`, `92af0e8b`). REQ-130 is T126; the rake task lands with T103 (a); the rest of the wording is T133.
+    Rake task done 2026-12-31 (`50441666`): it always finishes stopped deletes and deletes hidden patterns, and its preview counts both (also REQ-133).
 - [ ] **T121** The pager and the unresolved count use thousands separators → REQ-117
   - Files: the error list view and its helper, their specs
   - Test: 1,234 matches show "1,234" in the pager's total and "1,201 to 1,225" on its page; the unresolved
