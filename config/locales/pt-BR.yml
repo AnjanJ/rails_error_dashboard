@@ -489,6 +489,7 @@ pt-BR:
         column_message: Mensagem
         column_probability: Probabilidade
         column_frequency: Frequência
+        frequency_of: "%{followed} de %{occurrences}"
         column_avg_delay: Intervalo méd.
         view: Ver
         footnote: Uma cascata é uma sequência no tempo, não uma causa. A

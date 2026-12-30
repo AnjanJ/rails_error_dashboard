@@ -494,6 +494,7 @@ ru:
         column_message: Сообщение
         column_probability: Вероятность
         column_frequency: Частота
+        frequency_of: "%{followed} из %{occurrences}"
         column_avg_delay: Средняя задержка
         view: Открыть
         footnote: Каскад — это последовательность во времени, а не причина.

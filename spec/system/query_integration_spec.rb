@@ -615,9 +615,9 @@ RSpec.describe "Query Integration", type: :system do
         expect(page).to have_content("Came Before")
         expect(page).to have_content(/DatabaseConnectionError/i)
 
-        # 8 of the parent's 10 occurrences (badge uppercases to 8X)
+        # 8 of the parent's 10 occurrences (the badge is in capitals)
         expect(page).to have_content("80.0%") # hardening-1-0-rc2/REQ-124
-        expect(page).to have_content(/8x/i)
+        expect(page).to have_content(/8 of 10/i)
 
         # Verify avg_delay: ((10.0 * 7) + 14.0) / 8 = 84/8 = 10.5
         expect(page).to have_content("10.5s")

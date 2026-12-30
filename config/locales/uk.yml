@@ -491,6 +491,7 @@ uk:
         column_message: Повідомлення
         column_probability: Імовірність
         column_frequency: Частота
+        frequency_of: "%{followed} з %{occurrences}"
         column_avg_delay: Сер. затримка
         view: Переглянути
         footnote: Каскад — це послідовність у часі, а не причина. Імовірність

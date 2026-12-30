@@ -489,6 +489,7 @@ es:
         column_message: Mensaje
         column_probability: Probabilidad
         column_frequency: Frecuencia
+        frequency_of: "%{followed} de %{occurrences}"
         column_avg_delay: Intervalo med.
         view: Ver
         footnote: Una cascada es una secuencia en el tiempo, no una causa. La

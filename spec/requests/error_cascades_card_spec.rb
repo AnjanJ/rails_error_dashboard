@@ -35,6 +35,21 @@ RSpec.describe "The error page's cascade card", type: :request do
     "zh-CN" => "级联表示时间上的先后顺序，而非因果关系。"
   }
 
+  # What the later error did 1,234 times out of the earlier one's 1,500.
+  followed_of = {
+    "en" => "1,234 of 1,500",
+    "de" => "1,234 von 1,500",
+    "es" => "1,234 de 1,500",
+    "fr" => "1,234 sur 1,500",
+    "it" => "1,234 su 1,500",
+    "ja" => "1,500回中1,234回",
+    "pl" => "1,234 z 1,500",
+    "pt-BR" => "1,234 de 1,500",
+    "ru" => "1,234 из 1,500",
+    "uk" => "1,234 з 1,500",
+    "zh-CN" => "1,500 次中有 1,234 次"
+  }
+
   let!(:application) { create(:application) }
   let!(:error) { create(:error_log, application: application, error_type: "MiddleError") }
   let!(:earlier) { create(:error_log, application: application, error_type: "EarlierError") }
@@ -88,6 +103,20 @@ RSpec.describe "The error page's cascade card", type: :request do
     )
   end
 
+  it "shows how many of the earlier error's occurrences the later one followed, in both tables (hardening-1-0-rc2/REQ-124)" do
+    tables = card.css("table").map { |table| table.css("tbody td").map { |cell| text(cell) } }
+
+    expect(tables.map { |cells| cells.values_at(2, 3) }).to eq([ [ "80.0%", "4 of 5" ] ] * 2)
+  end
+
+  followed_of.each do |locale, words|
+    it "writes the two numbers in #{locale} (hardening-1-0-rc2/REQ-124)" do
+      RailsErrorDashboard::CascadePattern.update_all(frequency: 1234, parent_occurrences: 1500)
+
+      expect(card(locale).css("tbody td:nth-child(4)").map { |badge| text(badge) }).to eq([ words ] * 2)
+    end
+  end
+
   it "takes the window it names from the detector (hardening-1-0-rc2/REQ-129)" do
     stub_const("RailsErrorDashboard::Services::CascadeDetector::DETECTION_WINDOW", 90.seconds)
 
@@ -99,6 +128,7 @@ RSpec.describe "The error page's cascade card", type: :request do
 
     expect(causal_words.keys).to match_array(shipped)
     expect(sequence_not_a_cause.keys).to match_array(shipped)
+    expect(followed_of.keys).to match_array(shipped)
   end
 
   sequence_not_a_cause.each do |locale, sentence|

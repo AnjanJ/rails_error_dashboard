@@ -473,6 +473,7 @@ de:
         column_message: Meldung
         column_probability: Wahrscheinlichkeit
         column_frequency: Häufigkeit
+        frequency_of: "%{followed} von %{occurrences}"
         column_avg_delay: Ø Abstand
         view: Ansehen
         footnote: Eine Kaskade ist eine zeitliche Abfolge, keine Ursache. Die

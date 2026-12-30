@@ -432,6 +432,7 @@ zh-CN:
         column_message: 消息
         column_probability: 概率
         column_frequency: 频率
+        frequency_of: "%{occurrences} 次中有 %{followed} 次"
         column_avg_delay: 平均间隔
         view: 查看
         footnote: 级联表示时间上的先后顺序，而非因果关系。概率是后一个错误随后发生的次数占前一个错误发生次数的比例。概率高（≥%{probability}%）且频率高（≥%{frequency}）表示级联关系较强。

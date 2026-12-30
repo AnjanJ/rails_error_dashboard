@@ -674,6 +674,8 @@ en:
         column_message: "Message"
         column_probability: "Probability"
         column_frequency: "Frequency"
+        # Of the earlier error's %{occurrences}, the later one followed %{followed}.
+        frequency_of: "%{followed} of %{occurrences}"
         column_avg_delay: "Avg Delay"
         view: "View"
         # %{probability} and %{frequency} are the thresholds the footnote cites,

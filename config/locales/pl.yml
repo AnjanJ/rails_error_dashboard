@@ -491,6 +491,7 @@ pl:
         column_message: Komunikat
         column_probability: Prawdopodobieństwo
         column_frequency: Częstotliwość
+        frequency_of: "%{followed} z %{occurrences}"
         column_avg_delay: Śr. opóźnienie
         view: Zobacz
         footnote: Kaskada to następstwo w czasie, a nie przyczyna.

@@ -484,6 +484,7 @@ it:
         column_message: Messaggio
         column_probability: Probabilità
         column_frequency: Frequenza
+        frequency_of: "%{followed} su %{occurrences}"
         column_avg_delay: Ritardo medio
         view: Vedi
         footnote: Una cascata è una sequenza nel tempo, non una causa. La

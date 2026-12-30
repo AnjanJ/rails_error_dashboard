@@ -491,6 +491,7 @@ fr:
         column_message: Message
         column_probability: Probabilité
         column_frequency: Fréquence
+        frequency_of: "%{followed} sur %{occurrences}"
         column_avg_delay: Écart moy.
         view: Voir
         footnote: Une cascade est une succession dans le temps, pas une cause. La
