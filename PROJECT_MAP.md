@@ -54,7 +54,7 @@ see `docs/VERSIONING.md` and `docs/PUBLIC_API.md` for what 1.0 promises.
 | `app/mailers/rails_error_dashboard/` | Error notification + digest mailers |
 | `app/views/rails_error_dashboard/` | Dashboard ERB views + mailer views |
 | `config/routes.rb`, `config/locales/` | Engine routes (mounted by host); 11 locale files |
-| `db/migrate/` | 55 migrations (latest 20261129000001, group-identity index on MySQL; also `actor_verified` and a repaired group-identity index on PostgreSQL) |
+| `db/migrate/` | 56 migrations (latest 20261230000001, counted occurrences on cascade patterns; also a group-identity index on MySQL, `actor_verified` and a repaired group-identity index on PostgreSQL) |
 | `spec/` | RSpec unit/integration/system specs (`spec/dummy/` host app) |
 | `test/pre_release/` | Chaos test scripts + Rails-app templates; orchestrated by `bin/pre-release-test` |
 | `bin/` | Dev scripts: `pre-release-test`, `check-schema-parity`, `i18n-check`, `i18n-merge`, `with-ruby`, `smoke-test`, `full-integration-test`, `benchmark`, `benchmark-load` |
