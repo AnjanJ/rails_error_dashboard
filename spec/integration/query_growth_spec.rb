@@ -40,6 +40,21 @@ RSpec.describe QueryGrowth do
     expect(first.count).to eq(1)
   end
 
+  # What Rails keeps on the connection rather than in the schema cache. A pool
+  # can hand an example a connection that no example has grouped on yet, with
+  # every table already looked at.
+  it "measures the same statements whether or not the connection has named a column alias before (hardening-1-0-rc2/REQ-106)" do
+    grouped = -> { described_class.measure { model.group(:error_log_id).count } }
+    grouped.call
+    model.connection.instance_variable_set(:@max_identifier_length, nil)
+
+    fresh = grouped.call
+    used = grouped.call
+
+    expect(described_class.difference(fresh, used)).to eq([])
+    expect(fresh.count).to eq(1)
+  end
+
   it "counts a catalog query the code under test runs, every time it runs it" do
     run = described_class.measure { 3.times { model.table_exists? } }
 

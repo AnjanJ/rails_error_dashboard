@@ -127,6 +127,10 @@ module QueryGrowth
       # from the database every time, on purpose, so it shows as a query.
       model.attribute_names
       model.define_attribute_methods
+      # Kept on each connection: PostgreSQL is asked for its longest identifier
+      # (SHOW max_identifier_length) at the connection's first column alias,
+      # which a grouped query makes.
+      model.connection.table_alias_length
     end
   end
 
