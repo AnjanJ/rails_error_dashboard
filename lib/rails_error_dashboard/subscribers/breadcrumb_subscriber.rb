@@ -13,7 +13,7 @@ module RailsErrorDashboard
     # - Never raise from subscriber callbacks
     # - Skip if buffer is nil (not in a request context)
     # - Filter out internal gem queries to avoid recursion, and the gem's own
-    #   cache reads and writes: a trail is what the host did
+    #   transactions, cache reads and writes: a trail is what the host did
     class BreadcrumbSubscriber
       SQL_MESSAGE_MAX = 200
 
@@ -28,6 +28,9 @@ module RailsErrorDashboard
       # already cleared the buffer. So we snapshot on the way out and leave the
       # snapshot here for LogError to pick up.
       JOB_TRAIL_KEY = :rails_error_dashboard_job_breadcrumb_trail
+
+      # Set while a RED model runs a transaction of its own (own_transaction).
+      OWN_TRANSACTION_KEY = :rails_error_dashboard_own_transaction
 
       # Every key RED itself uses in Rails.cache, but the rate limiter's (see
       # own_cache_key?). A store reports a key with its namespace, if any, in
@@ -155,21 +158,40 @@ module RailsErrorDashboard
         #
         # AsyncErrorLoggingJob descends from ActiveJob::Base, so it runs
         # through the around_perform above like any host job. Opening a buffer
-        # for it collects the gem's own write traffic -- its cache reads for
-        # the application record, its SAVEPOINT/RELEASE SAVEPOINT pairs -- and
-        # the anti-recursion filter does not catch those (it is a substring
-        # test for "rails_error_dashboard_" against the SQL text, and
-        # transaction control carries no table name).
-        #
-        # Today that noise is discarded because the envelope wins in LogError.
-        # Once a failing job's buffer is snapshotted and stored, it would
-        # become the trail on the gem's own failure path. Never open one.
+        # for it would collect what the gem's own write does that the filters
+        # below don't know as the gem's, such as a query without one of its
+        # tables. The envelope wins over it in LogError, but a failing job's
+        # buffer is snapshotted and stored, and would become the trail on the
+        # gem's own failure path. Never open one.
         # @param job [ActiveJob::Base]
         # @return [Boolean]
         def capture_job?(job)
           job.class.name.to_s.start_with?("RailsErrorDashboard::")
         rescue StandardError
           false
+        end
+
+        # Runs a transaction of RED's own, and keeps its statements off this
+        # thread's trail (hardening-1-0-rc2/REQ-121). BEGIN, SAVEPOINT and COMMIT
+        # name no table, and with one database for both they run on the host's
+        # connection, so only the model that opens the transaction can tell whose
+        # they are. ErrorLogsRecord calls this for every transaction of a RED
+        # model. With no trail open it only yields.
+        #
+        # Rails sends BEGIN at a transaction's first query. A transaction the
+        # host has opened and not used yet would send its own inside the block,
+        # so it is sent first, while it still counts as the host's.
+        # @param model [Class] the model whose connection the transaction uses
+        def own_transaction(model)
+          return yield if Thread.current[OWN_TRANSACTION_KEY] || !Services::BreadcrumbCollector.current_buffer
+
+          model.with_connection do |connection|
+            connection.materialize_transactions
+            Thread.current[OWN_TRANSACTION_KEY] = true
+            yield
+          ensure
+            Thread.current[OWN_TRANSACTION_KEY] = nil
+          end
         end
 
         # Remove all breadcrumb subscribers
@@ -256,7 +278,11 @@ module RailsErrorDashboard
           return unless payload
 
           # Skip SCHEMA queries (e.g., "SCHEMA" name during migrations/introspection)
-          return if payload[:name].to_s == "SCHEMA"
+          name = payload[:name].to_s
+          return if name == "SCHEMA"
+
+          # Skip the statements of RED's own transactions (see own_transaction)
+          return if name == "TRANSACTION" && Thread.current[OWN_TRANSACTION_KEY]
 
           sql = payload[:sql].to_s
 
