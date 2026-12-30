@@ -73,7 +73,7 @@ RSpec.describe "Errors show — Quick Actions", type: :request do
 
       received_args = nil
       allow(RailsErrorDashboard::Services::LlmClient).to receive(:stream) do |error:, question:, context:, &block|
-        received_args ||= { error: error, question: question, context: context }
+        received_args = { error: error, question: question, context: context }
         block.call("Check the quest ")
         block.call("data at index 3.")
         { provider: "openai", model: "gpt-5" }
@@ -91,11 +91,8 @@ RSpec.describe "Errors show — Quick Actions", type: :request do
       expect(response.body).to include('event: done')
       expect(response.body).to include('"provider":"openai"')
 
-      # On Rails 7.1/7.2 reading response.body re-iterates the
-      # ActionController::Live enumerator, so :stream may be invoked more than
-      # once. Assert it was called and verify the arguments from the first
-      # invocation rather than pinning an exact call count via .with.
-      expect(RailsErrorDashboard::Services::LlmClient).to have_received(:stream).at_least(:once)
+      # Once: each call is a question the provider charges for.
+      expect(RailsErrorDashboard::Services::LlmClient).to have_received(:stream).once
       expect(received_args[:error]).to eq(error)
       expect(received_args[:question]).to eq("What caused this?")
       expect(received_args[:context]).to include("QuestDataCorruptionError")

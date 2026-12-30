@@ -345,6 +345,11 @@ module RailsErrorDashboard
       response.headers["Content-Type"] = "text/event-stream"
       response.headers["Cache-Control"] = "no-cache"
       response.headers["X-Accel-Buffering"] = "no"
+      # Rack::ETag reads a whole body to digest it unless the response has a
+      # validator. On Rails 7.2 it takes this one for an array: the answer came
+      # in one piece, and the server then read the body again, which sent the
+      # question to the provider twice.
+      response.headers["Last-Modified"] = Time.now.httpdate
 
       self.response_body = Enumerator.new do |stream|
         begin
