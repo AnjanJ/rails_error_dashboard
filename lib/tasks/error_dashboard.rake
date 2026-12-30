@@ -562,6 +562,20 @@ namespace :rails_error_dashboard do
       next
     end
 
+    # Held to its column as the dashboard's note is (ErrorsController::TEXT_LIMITS):
+    # 255 on MySQL, no limit on PostgreSQL and SQLite. In English, as this
+    # task's output is, and with a failing exit status, since nothing is saved.
+    note = RailsErrorDashboard::Services::EncodingSanitizer.scrub(ENV["NOTE"])
+    note_limit = RailsErrorDashboard::DiagnosticDump.columns_hash["note"]&.limit
+    if note && note_limit && note.length > note_limit
+      abort RailsErrorDashboard::I18nStore.translate(
+        "red.flash.text_too_long.single",
+        locale: "en",
+        field: RailsErrorDashboard::I18nStore.translate("red.flash.text_too_long.fields.note", locale: "en"),
+        limit: note_limit
+      )
+    end
+
     puts "\n" + "=" * 70
     puts "  RAILS ERROR DASHBOARD - DIAGNOSTIC DUMP"
     puts "=" * 70
@@ -574,7 +588,7 @@ namespace :rails_error_dashboard do
       application_id: app.id,
       dump_data: dump.to_json,
       captured_at: Time.current,
-      note: RailsErrorDashboard::Services::EncodingSanitizer.scrub(ENV["NOTE"])
+      note: note
     )
 
     puts "\n" + JSON.pretty_generate(dump)
