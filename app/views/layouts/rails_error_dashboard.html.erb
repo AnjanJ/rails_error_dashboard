@@ -110,15 +110,11 @@
          (red_number). In <head>, before any page's script draws a chart. -->
     <script<%= " nonce=\"#{red_csp_nonce}\"".html_safe if red_csp_nonce %>>
     (function(){
-      var payload = window.RED_I18N || {};
-      var delimiter = payload.number && payload.number.delimiter;
-      if (typeof delimiter !== 'string') delimiter = ',';
-      var tag = payload.js && payload.js.intl_locale, decimal = '.';
-      try {
-        decimal = new Intl.NumberFormat(tag).format(1.5).replace(/\d/g, '') || '.';
-      } catch (e) {
-        tag = undefined;
-      }
+      var payload = window.RED_I18N || {}, format = payload.number || {};
+      var delimiter = typeof format.delimiter === 'string' ? format.delimiter : ',';
+      var decimal = typeof format.decimal === 'string' ? format.decimal : '.';
+      var tag = payload.js && payload.js.intl_locale;
+      try { new Intl.NumberFormat(tag); } catch (e) { tag = undefined; }
 
       // Chartkick writes its own axis and tooltip numbers, from these two.
       if (typeof Chartkick !== 'undefined') {

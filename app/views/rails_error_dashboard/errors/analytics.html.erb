@@ -56,7 +56,7 @@
     </div>
     <div class="card stat-card" style="border-left: 3px solid var(--status-success); padding: var(--space-5) var(--space-6);">
       <div class="stat-label" style="margin-bottom: 4px;"><%= red_t("red.analytics.overview.stats.resolution_rate") %></div>
-      <span class="stat-value" style="color: var(--status-success);"><%= @resolution_rate %>%</span>
+      <span class="stat-value" style="color: var(--status-success);"><%= red_number(@resolution_rate) %>%</span>
     </div>
   </div>
 
@@ -352,7 +352,7 @@
                              aria-valuenow="<%= count %>"
                              aria-valuemin="0"
                              aria-valuemax="<%= @error_stats[:total] %>">
-                          <%= (count.to_f / @error_stats[:total] * 100).round(1) %>%
+                          <%= red_number((count.to_f / @error_stats[:total] * 100).round(1)) %>%
                         </div>
                       </div>
                     </td>
@@ -516,7 +516,7 @@
                 <small class="text-muted"><%= red_t("red.analytics.overview.releases.change") %></small>
                 <h4 class="<%= @release_comparison[:change_percentage] > 0 ? 'text-danger' : 'text-success' %>">
                   <%= @release_comparison[:change_percentage] > 0 ? '↑' : '↓' %>
-                  <%= @release_comparison[:change_percentage].abs %>%
+                  <%= red_number(@release_comparison[:change_percentage].abs) %>%
                 </h4>
               </div>
             <% else %>
@@ -559,7 +559,7 @@
             <div class="card border-info">
               <div class="card-body text-center">
                 <small class="text-muted d-block"><%= red_t("red.analytics.overview.mttr.overall_title") %></small>
-                <h3 class="text-info mb-0"><%= @mttr_stats[:overall_mttr] %>h</h3>
+                <h3 class="text-info mb-0"><%= red_number(@mttr_stats[:overall_mttr]) %>h</h3>
                 <small class="text-muted"><%= red_t("red.analytics.overview.mttr.overall_hint") %></small>
               </div>
             </div>
@@ -581,7 +581,7 @@
             <div class="card border-danger">
               <div class="card-body text-center">
                 <small class="text-muted d-block"><%= red_t("red.analytics.overview.mttr.slowest_title") %></small>
-                <h3 class="text-danger mb-0"><%= @mttr_stats[:slowest_resolution] || 0 %>h</h3>
+                <h3 class="text-danger mb-0"><%= red_number(@mttr_stats[:slowest_resolution] || 0) %>h</h3>
                 <small class="text-muted"><%= red_t("red.analytics.overview.mttr.slowest_hint") %></small>
               </div>
             </div>

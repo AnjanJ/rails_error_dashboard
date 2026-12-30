@@ -56,7 +56,7 @@
               <div class="display-6 text-secondary"><%= red_t("red.common.not_available") %></div>
             <% else %>
               <% hit_color = @avg_hit_rate >= 80 ? "success" : (@avg_hit_rate >= 50 ? "warning" : "danger") %>
-              <div class="display-6 text-<%= hit_color %>"><%= @avg_hit_rate %>%</div>
+              <div class="display-6 text-<%= hit_color %>"><%= red_number(@avg_hit_rate) %>%</div>
             <% end %>
             <small class="text-muted"><%= red_t("red.health.cache.stats.avg_hit_rate") %></small>
           </div>
@@ -106,14 +106,14 @@
                       <span class="badge bg-secondary"><%= red_t("red.common.not_available") %></span>
                     <% else %>
                       <% rate_color = entry[:hit_rate] >= 80 ? "success" : (entry[:hit_rate] >= 50 ? "warning" : "danger") %>
-                      <span class="badge bg-<%= rate_color %>"><%= entry[:hit_rate] %>%</span>
+                      <span class="badge bg-<%= rate_color %>"><%= red_number(entry[:hit_rate]) %>%</span>
                     <% end %>
                   </td>
-                  <td><%= entry[:total_duration_ms] %> ms</td>
+                  <td><%= red_number(entry[:total_duration_ms]) %> ms</td>
                   <td>
                     <% if entry[:slowest_message] %>
                       <small class="text-muted"><%= truncate(entry[:slowest_message], length: 60) %></small>
-                      <small class="text-danger">(<%= entry[:slowest_duration_ms] %> ms)</small>
+                      <small class="text-danger">(<%= red_number(entry[:slowest_duration_ms]) %> ms)</small>
                     <% end %>
                   </td>
                   <td><%= local_time_ago(entry[:occurred_at]) %></td>

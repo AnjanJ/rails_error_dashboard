@@ -45,7 +45,7 @@
                      aria-valuenow="<%= user_data[:count] || user_data[:total_errors] %>"
                      aria-valuemin="0"
                      aria-valuemax="100">
-                  <%= ((user_data[:count] || user_data[:total_errors]).to_f / total_errors * 100).round(1) %>%
+                  <%= red_number(((user_data[:count] || user_data[:total_errors]).to_f / total_errors * 100).round(1)) %>%
                 </div>
               </div>
             </td>

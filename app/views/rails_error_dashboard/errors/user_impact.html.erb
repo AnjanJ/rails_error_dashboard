@@ -129,7 +129,7 @@
                             bar_class = pct > 10 ? "bg-danger" : (pct > 5 ? "bg-warning" : "bg-info")
                           %>
                           <div class="progress-bar <%= bar_class %>" style="width: <%= [ pct, 100 ].min %>%;">
-                            <%= pct %>%
+                            <%= red_number(pct) %>%
                           </div>
                         </div>
                       </div>

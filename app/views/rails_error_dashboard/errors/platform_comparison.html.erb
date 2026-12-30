@@ -56,7 +56,7 @@
                 <div class="mb-3">
                   <div class="d-flex justify-content-between align-items-center mb-1">
                     <small class="text-muted"><%= red_t("red.analytics.platform_comparison.health_card.stability_score") %></small>
-                    <strong><%= health[:stability_score] %>/100</strong>
+                    <strong><%= red_number(health[:stability_score]) %>/100</strong>
                   </div>
                   <div class="progress" style="height: 8px;">
                     <div class="progress-bar <%= health[:stability_score] >= 80 ? 'bg-success' : health[:stability_score] >= 60 ? 'bg-warning' : 'bg-danger' %>"
@@ -86,12 +86,12 @@
                 </div>
                 <div class="d-flex justify-content-between mb-1">
                   <span class="text-muted"><%= red_t("red.analytics.platform_comparison.health_card.resolution_rate") %></span>
-                  <strong><%= health[:resolution_rate] %>%</strong>
+                  <strong><%= red_number(health[:resolution_rate]) %>%</strong>
                 </div>
                 <div class="d-flex justify-content-between">
                   <span class="text-muted"><%= red_t("red.analytics.platform_comparison.health_card.error_velocity") %></span>
                   <strong class="<%= health[:error_velocity] > 0 ? 'text-danger' : 'text-success' %>">
-                    <%= health[:error_velocity] > 0 ? '+' : '' %><%= health[:error_velocity] %>%
+                    <%= health[:error_velocity] > 0 ? '+' : '' %><%= red_number(health[:error_velocity]) %>%
                   </strong>
                 </div>
               </div>

@@ -56,7 +56,7 @@
             </div>
             <div>
               <span class="badge bg-<%= @period_comparison[:change] > 0 ? 'danger' : 'success' %> fs-6">
-                <%= @period_comparison[:change_percentage] > 0 ? '+' : '' %><%= @period_comparison[:change_percentage] %>%
+                <%= @period_comparison[:change_percentage] > 0 ? '+' : '' %><%= red_number(@period_comparison[:change_percentage]) %>%
               </span>
               <span class="ms-2 text-muted"><%= red_t("red.analytics.trend.#{@period_comparison[:trend]}", default: @period_comparison[:trend].to_s) %></span>
             </div>
@@ -102,7 +102,7 @@
                   <td><strong class="text-danger"><%= red_number(release[:error_count]) %></strong></td>
                   <td>
                     <span class="badge bg-danger">
-                      +<%= release[:deviation_from_avg] %>%
+                      +<%= red_number(release[:deviation_from_avg]) %>%
                     </span>
                   </td>
                   <td><%= red_number(release[:critical_count]) %></td>

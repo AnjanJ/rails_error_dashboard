@@ -32,6 +32,6 @@ RSpec.describe "The digest's number format" do
     mail = RailsErrorDashboard::DigestMailer.digest_summary(fallen, [ "a@example.com" ], locale: "de")
 
     expect(mail.html_part.decoded.force_encoding("UTF-8")).to include("-1.234")
-    expect(mail.text_part.decoded.force_encoding("UTF-8")).to include("-1.234 (-12.5%)")
+    expect(mail.text_part.decoded.force_encoding("UTF-8")).to include("-1.234 (-12,5%)")
   end
 end

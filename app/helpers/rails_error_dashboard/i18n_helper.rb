@@ -50,26 +50,14 @@ module RailsErrorDashboard
     # A number as the dashboard's locale writes it: 1234 is "1,234" or "1.234",
     # 12.5 is "12.5" or "12,5". Use this, never number_with_delimiter, which
     # follows the host's locale and calls the host's I18n backend. A count
-    # passed to red_t as %{count} needs neither: the store writes it the same
-    # way. Not for CSS or an aria-value*: those are read
+    # passed to red_t as %{count}, or a number with decimals, needs neither: the
+    # store writes it the same way. Not for CSS or an aria-value*: those are read
     # by machines.
     #
     # @param precision [Integer, nil] decimals to write, or as many as it has
     # @return [String] anything but a number as its own text; never raises
     def red_number(value, precision: nil)
       I18nStore.number(value, locale: red_locale, precision: precision)
-    end
-
-    # An average of counts. One decimal says something about 12.5 and nothing
-    # about 1234.5, which has no separator: from 1,000 it is a whole number.
-    #
-    # @return [String, nil] nil for nil, so a caller can say "N/A"
-    def red_average(value)
-      return if value.nil?
-
-      red_number(value.abs >= 1_000 ? value.round : value)
-    rescue StandardError
-      value.to_s
     end
 
     SIZE_UNITS = %w[kb mb gb tb pb eb].freeze

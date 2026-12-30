@@ -211,9 +211,9 @@
                 <div style="padding: var(--space-2) 0; border-bottom: 1px solid var(--border-primary); font-size: 12px;">
                   <div style="color: var(--text-tertiary); font-weight: 500; text-transform: capitalize; margin-bottom: 4px;"><%= red_t("red.errors.show.baselines.#{type}", default: type.to_s) %></div>
                   <div style="display: flex; gap: var(--space-4);">
-                    <span><%= red_t("red.errors.show.baselines.mean") %> <strong><%= red_average(baseline.mean&.round(1)) || red_t("red.common.not_available") %></strong></span>
-                    <span><%= red_t("red.errors.show.baselines.std_dev") %> <strong><%= red_average(baseline.std_dev&.round(1)) || red_t("red.common.not_available") %></strong></span>
-                    <span><%= red_t("red.errors.show.baselines.percentile_95") %> <strong><%= red_average(baseline.percentile_95&.round(1)) || red_t("red.common.not_available") %></strong></span>
+                    <span><%= red_t("red.errors.show.baselines.mean") %> <strong><%= baseline.mean && red_number(baseline.mean.round(1)) || red_t("red.common.not_available") %></strong></span>
+                    <span><%= red_t("red.errors.show.baselines.std_dev") %> <strong><%= baseline.std_dev && red_number(baseline.std_dev.round(1)) || red_t("red.common.not_available") %></strong></span>
+                    <span><%= red_t("red.errors.show.baselines.percentile_95") %> <strong><%= baseline.percentile_95 && red_number(baseline.percentile_95.round(1)) || red_t("red.common.not_available") %></strong></span>
                   </div>
                 </div>
               <% end %>

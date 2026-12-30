@@ -26,7 +26,7 @@
           <div class="col-4">
             <div class="fs-4 fw-bold">
               <% if llm_summary[:total_cost_usd] > 0 %>
-                $<%= "%.4f" % llm_summary[:total_cost_usd] %>
+                $<%= red_number(llm_summary[:total_cost_usd], precision: 4) %>
               <% else %>
                 <span class="text-muted">--</span>
               <% end %>
@@ -52,7 +52,7 @@
           <% end %>
           <div class="d-flex justify-content-between mb-1">
             <small class="text-muted"><%= red_t("red.errors.llm_summary.total_time") %></small>
-            <small><strong><%= "%.1f" % llm_summary[:total_duration_ms] %>ms</strong></small>
+            <small><strong><%= red_number(llm_summary[:total_duration_ms], precision: 1) %>ms</strong></small>
           </div>
           <% if llm_summary[:error_count] > 0 %>
             <div class="d-flex justify-content-between mb-1">
@@ -76,7 +76,7 @@
               <small class="text-muted text-nowrap">
                 <%= red_number(row[:calls]) %> · <%= red_number(row[:tokens]) %>tok
                 <% if row[:cost_usd] > 0 %>
-                  · $<%= "%.4f" % row[:cost_usd] %>
+                  · $<%= red_number(row[:cost_usd], precision: 4) %>
                 <% end %>
               </small>
             </div>

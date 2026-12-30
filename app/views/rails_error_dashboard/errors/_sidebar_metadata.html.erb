@@ -375,7 +375,7 @@
                       <small class="text-muted"><%= red_t("red.errors.sidebar.health.memory_rss") %></small>
                       <% mem = pm[:rss_mb].to_f %>
                       <code class="ms-1 text-<%= mem > 1024 ? 'danger' : mem > 512 ? 'warning' : 'success' %>">
-                        <%= mem %> MB
+                        <%= red_number(mem) %> MB
                       </code>
                     </div>
                     <% if pm[:swap_mb].to_f > 0 %>
@@ -404,7 +404,7 @@
                       <small class="text-muted"><%= red_t("red.errors.sidebar.health.memory_rss") %></small>
                       <% mem = health[:process_memory_mb].to_f %>
                       <code class="ms-1 text-<%= mem > 1024 ? 'danger' : mem > 512 ? 'warning' : 'success' %>">
-                        <%= mem %> MB
+                        <%= red_number(mem) %> MB
                       </code>
                     </div>
                     <% if health[:thread_count] %>
@@ -421,7 +421,7 @@
                       <small class="text-muted"><%= red_t("red.errors.sidebar.health.file_descriptors") %></small>
                       <% fd_pct = fd[:utilization_pct].to_f %>
                       <code class="ms-1 text-<%= fd_pct > 80 ? 'danger' : fd_pct > 60 ? 'warning' : 'success' %>">
-                        <%= red_number(fd[:open]) %> / <%= red_number(fd[:limit]) %> (<%= fd_pct %>%)
+                        <%= red_number(fd[:open]) %> / <%= red_number(fd[:limit]) %> (<%= red_number(fd_pct) %>%)
                       </code>
                     </div>
                   <% end %>
@@ -432,9 +432,9 @@
                       <small class="text-muted"><%= red_t("red.errors.sidebar.health.load_average") %></small>
                       <% lr = sl[:load_ratio].to_f %>
                       <code class="ms-1 text-<%= lr > 2.0 ? 'danger' : lr > 1.0 ? 'warning' : 'success' %>">
-                        <%= sl[:load_1m] %><% if sl[:cpu_count] %> / <%= sl[:cpu_count] %> CPUs<% end %>
+                        <%= red_number(sl[:load_1m]) %><% if sl[:cpu_count] %> / <%= sl[:cpu_count] %> CPUs<% end %>
                       </code>
-                      <small class="text-muted ms-1">(5m: <%= sl[:load_5m] %>, 15m: <%= sl[:load_15m] %>)</small>
+                      <small class="text-muted ms-1">(5m: <%= red_number(sl[:load_5m]) %>, 15m: <%= red_number(sl[:load_15m]) %>)</small>
                     </div>
                   <% end %>
 
@@ -444,7 +444,7 @@
                       <small class="text-muted"><%= red_t("red.errors.sidebar.health.system_memory") %></small>
                       <% used_pct = sm[:used_pct].to_f %>
                       <code class="ms-1 text-<%= used_pct > 90 ? 'danger' : used_pct > 80 ? 'warning' : 'success' %>">
-                        <%= red_number(sm[:available_mb]) %> MB free / <%= red_number(sm[:total_mb]) %> MB (<%= used_pct %>% used)
+                        <%= red_number(sm[:available_mb]) %> MB free / <%= red_number(sm[:total_mb]) %> MB (<%= red_number(used_pct) %>% used)
                       </code>
                     </div>
                     <% if sm[:swap_used_mb].to_i > 0 %>
@@ -560,13 +560,13 @@
                     <% if yj[:code_region_size] %>
                       <div class="mb-1">
                         <small class="text-muted"><%= red_t("red.errors.sidebar.health.yjit_code_size") %></small>
-                        <code class="ms-1"><%= (yj[:code_region_size].to_f / 1024).round(1) %> KB</code>
+                        <code class="ms-1"><%= red_number((yj[:code_region_size].to_f / 1024).round(1)) %> KB</code>
                       </div>
                     <% end %>
                     <% if yj[:compile_time_ns] %>
                       <div class="mb-1">
                         <small class="text-muted"><%= red_t("red.errors.sidebar.health.yjit_compile_time") %></small>
-                        <code class="ms-1"><%= (yj[:compile_time_ns].to_f / 1_000_000).round(2) %> ms</code>
+                        <code class="ms-1"><%= red_number((yj[:compile_time_ns].to_f / 1_000_000).round(2)) %> ms</code>
                       </div>
                     <% end %>
                   <% end %>

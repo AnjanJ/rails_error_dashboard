@@ -64,7 +64,7 @@
           <div class="stat-label"><%= red_t("red.mailers.digest.stats.critical_high") %></div>
         </div>
         <div class="stat-box">
-          <div class="stat-value"><%= @digest[:stats][:resolution_rate] %>%</div>
+          <div class="stat-value"><%= red_number(@digest[:stats][:resolution_rate]) %>%</div>
           <div class="stat-label"><%= red_t("red.mailers.digest.stats.resolution_rate") %></div>
         </div>
       </div>
@@ -85,7 +85,7 @@
           </div>
           <div class="delta <%= delta_class %>">
             <%== arrow %> <%= red_tp("red.mailers.digest.comparison.delta", count: delta.abs, delta: delta > 0 ? "+#{red_number(delta)}" : red_number(delta)) %>
-            (<%= pct > 0 ? "+#{pct}" : pct %>%)
+            (<%= "+" if pct > 0 %><%= red_number(pct) %>%)
           </div>
         </div>
       </div>

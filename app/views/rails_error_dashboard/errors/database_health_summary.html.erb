@@ -25,7 +25,7 @@
       <div class="card stat-card" style="padding: var(--space-4) var(--space-5); text-align: center;">
         <div class="stat-label" style="margin-bottom: 4px;"><%= red_t("red.health.database.stats.peak_utilization") %></div>
         <% util_color = @max_utilization >= 80 ? 'var(--status-critical)' : (@max_utilization >= 60 ? 'var(--status-caution)' : 'var(--status-success)') %>
-        <div class="stat-value" style="color: <%= util_color %>;"><%= @max_utilization %>%</div>
+        <div class="stat-value" style="color: <%= util_color %>;"><%= red_number(@max_utilization) %>%</div>
       </div>
       <div class="card stat-card" style="padding: var(--space-4) var(--space-5); text-align: center;">
         <div class="stat-label" style="margin-bottom: 4px;"><%= red_t("red.health.database.stats.total_dead") %></div>
@@ -347,7 +347,7 @@
                     <% util_badge = util >= 80 ? "danger" : (util >= 60 ? "warning" : "success") %>
                     <div class="progress" style="height: 20px;">
                       <div class="progress-bar bg-<%= util_badge %>" role="progressbar" style="width: <%= [ util, 100 ].min %>%;" aria-valuenow="<%= util %>" aria-valuemin="0" aria-valuemax="100">
-                        <%= util %>%
+                        <%= red_number(util) %>%
                       </div>
                     </div>
                   </td>

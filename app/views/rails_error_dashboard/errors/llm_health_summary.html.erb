@@ -134,7 +134,7 @@ end</code></pre>
       <div class="col-md-3">
         <div class="card text-center">
           <div class="card-body">
-            <div class="display-6 text-info">$<%= format("%.2f", @totals[:total_cost_usd]) %></div>
+            <div class="display-6 text-info">$<%= red_number(@totals[:total_cost_usd], precision: 2) %></div>
             <small class="text-muted"><%= red_t("red.health.llm.stats.total_cost") %></small>
           </div>
         </div>
@@ -201,14 +201,14 @@ end</code></pre>
                   </td>
                   <td>
                     <% sev_color = entry[:severity] == :danger ? "danger" : (entry[:severity] == :warning ? "warning" : "success") %>
-                    <span class="badge bg-<%= sev_color %>"><%= entry[:error_rate] %>%</span>
+                    <span class="badge bg-<%= sev_color %>"><%= red_number(entry[:error_rate]) %>%</span>
                     <% if entry[:error_count].positive? %>
                       <br><small class="text-muted"><%= red_t("red.health.llm.by_model.failed_count", count: entry[:error_count]) %></small>
                     <% end %>
                   </td>
                   <td>
                     <% if entry[:cost_usd_sum].positive? %>
-                      $<%= format("%.4f", entry[:cost_usd_sum]) %>
+                      $<%= red_number(entry[:cost_usd_sum], precision: 4) %>
                     <% else %>
                       <span class="text-muted">—</span>
                     <% end %>

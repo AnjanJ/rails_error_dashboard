@@ -228,15 +228,21 @@ module RailsErrorDashboard
       fraction ? "#{whole}#{number_mark(locale, :decimal, ".")}#{fraction}" : whole
     end
 
-    # %{count} is written with its separators wherever a string shows it. Only
-    # an Integer, and only :count: %{id} is a number too, and "#1,234" would be
-    # wrong. The plural form was chosen before this, from the number itself.
+    # A number in a string is written as red_number writes it: an Integer as
+    # %{count}, and any number with decimals. Not another Integer: %{id} is one,
+    # and "#1,234" would be wrong. The plural form was chosen before this, from
+    # the number itself.
     def interpolate(locale, subject, values = ::I18n::EMPTY_HASH)
-      count = values[:count]
-      values = values.merge(count: format_number(locale, count)) if count.is_a?(Integer)
+      written = values.select { |name, value| decimal?(value) || (name == :count && value.is_a?(Integer)) }
+      values = values.merge(written.transform_values { |value| format_number(locale, value) }) if written.any?
       super
     end
     protected :interpolate
+
+    def decimal?(value)
+      value.is_a?(Float) || value.is_a?(BigDecimal)
+    end
+    private :decimal?
 
     def plain_number(number, precision)
       return format("%.#{precision}f", number) if precision

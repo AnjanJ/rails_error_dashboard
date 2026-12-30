@@ -206,7 +206,7 @@
               <%# A lone platform has no score: a rating compares platforms %>
               <% if health[:stability_score] %>
                 <div style="margin-bottom: var(--space-2);">
-                  <div style="font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums;"><%= red_t("red.errors.overview_page.stability_score_html", score: content_tag(:span, health[:stability_score])) %></div>
+                  <div style="font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums;"><%= red_t("red.errors.overview_page.stability_score_html", score: content_tag(:span, red_number(health[:stability_score]))) %></div>
                 </div>
                 <div class="progress" style="height: 4px; margin-bottom: var(--space-3);">
                   <div class="progress-bar" style="width: <%= health[:stability_score] %>%; background: var(--status-<%= health[:health_status] == :healthy ? 'success' : health[:health_status] == :warning ? 'warning' : 'critical' %>);"></div>

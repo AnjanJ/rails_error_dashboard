@@ -133,7 +133,7 @@
                   <td>
                     <% if svc[:avg_duration_ms] %>
                       <span class="<%= svc[:avg_duration_ms] > 100 ? 'text-danger' : svc[:avg_duration_ms] > 50 ? 'text-warning' : 'text-success' %>">
-                        <%= svc[:avg_duration_ms] %>ms
+                        <%= red_number(svc[:avg_duration_ms]) %>ms
                       </span>
                     <% else %>
                       <span class="text-muted">—</span>
@@ -142,7 +142,7 @@
                   <td>
                     <% if svc[:slowest_ms] %>
                       <span class="<%= svc[:slowest_ms] > 500 ? 'text-danger' : svc[:slowest_ms] > 100 ? 'text-warning' : 'text-muted' %>">
-                        <%= svc[:slowest_ms].round(1) %>ms
+                        <%= red_number(svc[:slowest_ms].round(1)) %>ms
                       </span>
                     <% else %>
                       <span class="text-muted">—</span>

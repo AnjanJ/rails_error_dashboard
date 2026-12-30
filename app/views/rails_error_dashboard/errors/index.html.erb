@@ -105,7 +105,7 @@
         </strong>
         <span style="color: var(--text-secondary);">
           <strong><%= red_tp("red.errors.index.spike.today", count: @stats[:spike_info][:today_count]) %></strong>
-          <%= red_t("red.errors.index.spike.average", avg: red_average(@stats[:spike_info][:avg_count])) %> &mdash;
+          <%= red_t("red.errors.index.spike.average", avg: red_number(@stats[:spike_info][:avg_count])) %> &mdash;
           <strong><%= red_t("red.errors.index.spike.multiplier", multiplier: @stats[:spike_info][:multiplier]) %></strong>
         </span>
       </div>

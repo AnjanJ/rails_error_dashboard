@@ -6,7 +6,8 @@ require "rails_helper"
 # were passed into a string without one, and those that had one took the host's.
 #
 # Each page is rendered from a small seed whose every count is made 1,234 on
-# its way to the view, so a count a page forgets shows as a bare 1234.
+# its way to the view, and every number with decimals 1,234.5, so one a page
+# forgets shows as a bare 1234, or with a point where the language has a comma.
 RSpec.describe "The dashboard's number format", type: :request do
   written = { "en" => "1,234", "de" => "1.234", "fr" => "1\u202F234" }
 
@@ -49,6 +50,7 @@ RSpec.describe "The dashboard's number format", type: :request do
     when Hash then value.to_h { |key, inner| [ key, enlarge(inner, key.is_a?(Symbol) ? key.to_s : name) ] }
     when Array then value.map { |inner| enlarge(inner, name) }
     when Integer then name.match?(not_counts) ? value : 1_234
+    when Float then 1_234.5
     else value
     end
   end
@@ -71,6 +73,13 @@ RSpec.describe "The dashboard's number format", type: :request do
     text.scan(/^.*(?<![\d.])1234(?!\d).*$/).map(&:strip)
   end
 
+  # Numbers with a decimal point. In German a point before three digits
+  # separates thousands, and versions have points of their own.
+  def with_a_point(text)
+    text.gsub(/\b(Ruby|Rails|v)\s*\d[\d.]*/, "").lines.map(&:strip)
+      .grep(/(?<![\w.])\d+\.(?:\d{1,2}|\d{4,})(?![\d.])/)
+  end
+
   pages.each do |name, page|
     it "is used for every count on #{name} (hardening-1-0-rc2/REQ-142)" do
       seed = DashboardSeed.new.grow_to(2)
@@ -78,22 +87,24 @@ RSpec.describe "The dashboard's number format", type: :request do
       queue = { "adapter" => "sidekiq", "enqueued" => 1_234, "failed" => 1_234, "dead" => 1_234, "retry" => 1_234,
                 "workers" => 1_234 }
       health = {
-        "process_memory" => { "rss_mb" => 100.5, "os_threads" => 1_234 }, "thread_count" => 1_234,
-        "file_descriptors" => { "open" => 1_234, "limit" => 1_234, "utilization_pct" => 10 },
-        "system_memory" => { "available_mb" => 1_234, "total_mb" => 1_234, "used_pct" => 10, "swap_used_mb" => 1_234 },
+        "process_memory" => { "rss_mb" => 1_234.5, "swap_mb" => 1_234.5, "rss_peak_mb" => 1_234.5, "os_threads" => 1_234 }, "thread_count" => 1_234,
+        "file_descriptors" => { "open" => 1_234, "limit" => 1_234, "utilization_pct" => 10.5 },
+        "system_load" => { "load_1m" => 1.5, "load_5m" => 1.5, "load_15m" => 1.5, "load_ratio" => 1.5, "cpu_count" => 4 },
+        "system_memory" => { "available_mb" => 1_234, "total_mb" => 1_234, "used_pct" => 10.5, "swap_used_mb" => 1_234 },
         "tcp_connections" => { "established" => 1_234, "close_wait" => 1_234, "time_wait" => 1_234 },
         "gc" => { "heap_live_slots" => 1_234, "major_gc_count" => 1_234 },
         "puma" => { "running" => 1_234, "max_threads" => 1_234, "pool_capacity" => 1_234, "backlog" => 1_234 },
         "ruby_vm" => { "constant_cache_invalidations" => 1_234, "constant_cache_misses" => 1_234,
                        "shape_cache_size" => 1_234 },
-        "yjit" => { "compiled_iseq_count" => 1_234, "compiled_block_count" => 1_234, "invalidation_count" => 1_234 },
+        "yjit" => { "compiled_iseq_count" => 1_234, "compiled_block_count" => 1_234, "invalidation_count" => 1_234,
+                    "code_region_size" => 1_536, "compile_time_ns" => 1_500_000 },
         "connection_pool" => counts, "job_queue" => queue
       }
       crumbs = JSON.parse(seed.first_error.breadcrumbs)
       crumbs.last["meta"].merge!("input_tokens" => "1234", "output_tokens" => "1234")
       RailsErrorDashboard::ErrorLog.update_all(occurrence_count: 1_234)
       RailsErrorDashboard::ErrorLog.where(id: seed.first_error.id)
-        .update_all(system_health: health.to_json, breadcrumbs: crumbs.to_json)
+        .update_all(system_health: health.to_json, breadcrumbs: crumbs.to_json, user_agent: "curl/8")
       RailsErrorDashboard::CascadePattern.update_all(frequency: 1_234, parent_occurrences: 1_234, cascade_probability: 1.0)
       RailsErrorDashboard::StormEvent.update_all(events_counted_only: 1_234, events_overflow: 1_234, peak_rate_per_minute: 1_234,
         top_fingerprints: [ { "class" => "A", "message" => "b", "count" => 1_234 } ].to_json)
@@ -110,8 +121,14 @@ RSpec.describe "The dashboard's number format", type: :request do
         expect(response).to have_http_status(:ok)
         expect(visible).to include(number), "#{name} shows no #{number} in #{locale}"
         # The dump's own JSON is shown as it was stored.
-        shown = bare(visible).reject { |line| line.match?(/\A"\w+": 1234,?\z/) }
+        shown = bare(visible).reject { |line| line.match?(/\A"\w+": 1234(\.5)?,?\z/) }
         expect(shown).to be_empty, "#{name} in #{locale} shows a bare count:\n#{shown.join("\n")}"
+        next if locale == "en"
+
+        pointed = with_a_point(visible).reject { |line| line.match?(/\A"\w+": [\d.]+,?\z/) }
+        expect(pointed).to be_empty, "#{name} in #{locale} shows a decimal point:\n#{pointed.join("\n")}"
+        # A comma ends a CSS value or an aria-value.
+        expect(response.body).not_to match(/(?:width: |aria-value\w+=")\d[^"%;]*,\d/)
       end
     end
   end

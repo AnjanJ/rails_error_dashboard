@@ -60,9 +60,10 @@ RSpec.describe "RED's number format" do
   end
 
   describe "in a string" do
-    it "is used for a count, and for nothing else (hardening-1-0-rc2/REQ-142)" do
+    it "is used for a count and for decimals, and for nothing else (hardening-1-0-rc2/REQ-142)" do
       expect(store.translate("red.settings.values.days", locale: "de", count: 1_234)).to eq("1.234 Tage")
       expect(store.translate("red.errors.show.page_title", locale: "de", id: 1_234)).to end_with("#1234")
+      expect(store.translate("red.errors.pages.percent", locale: "de", value: 12.5)).to eq("12,5 %")
       expect(store.translate("red.settings.version", locale: "de", version: "1.5")).to eq("v1.5")
       expect(store.translate("red.errors.index.summary.capped_count", locale: "de", count: "1.000")).to eq("1.000+")
     end

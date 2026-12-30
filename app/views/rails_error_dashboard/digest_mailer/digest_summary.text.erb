@@ -15,7 +15,7 @@
 <%= red_mail_t("red.mailers.digest.stats.resolved") %>: <%= red_number(@digest[:stats][:resolved]) %>
 <%= red_mail_t("red.mailers.digest.stats.unresolved") %>: <%= red_number(@digest[:stats][:unresolved]) %>
 <%= red_mail_t("red.mailers.digest.stats.critical_high") %>: <%= red_number(@digest[:stats][:critical_high]) %>
-<%= red_mail_t("red.mailers.digest.stats.resolution_rate") %>: <%= @digest[:stats][:resolution_rate] %>%
+<%= red_mail_t("red.mailers.digest.stats.resolution_rate") %>: <%= red_number(@digest[:stats][:resolution_rate]) %>%
 
 <% if @digest[:comparison][:error_delta_percentage] %>
 ------------------------------------------
@@ -25,7 +25,7 @@
   delta = @digest[:comparison][:error_delta]
   pct = @digest[:comparison][:error_delta_percentage]
   signed_delta = delta > 0 ? "+#{red_number(delta)}" : red_number(delta)
-  signed_pct = pct > 0 ? "+#{pct}" : pct.to_s
+  signed_pct = "#{"+" if pct > 0}#{red_number(pct)}"
 %>
 <%= red_mail_t("red.mailers.digest.comparison.current") %>: <%= red_mail_tp("red.mailers.digest.comparison.delta", count: @digest[:comparison][:current_count], delta: red_number(@digest[:comparison][:current_count])) %>
 <%= red_mail_t("red.mailers.digest.comparison.previous") %>: <%= red_mail_tp("red.mailers.digest.comparison.delta", count: @digest[:comparison][:previous_count], delta: red_number(@digest[:comparison][:previous_count])) %>

@@ -105,7 +105,7 @@
                   <td>
                     <% ratio_pct = (entry[:rescue_ratio] * 100).round(1) %>
                     <span class="badge <%= ratio_pct >= 99 ? 'bg-danger' : ratio_pct >= 95 ? 'bg-warning text-dark' : 'bg-secondary' %>">
-                      <%= ratio_pct %>%
+                      <%= red_number(ratio_pct) %>%
                     </span>
                   </td>
                   <td style="color: var(--text-secondary); font-size: 12px;"><%= local_time_ago(entry[:last_seen]) %></td>

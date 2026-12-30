@@ -67,7 +67,7 @@
       <div class="col-md-3">
         <div class="card text-center">
           <div class="card-body">
-            <div class="display-6 text-warning"><%= red_average(@summary[:avg_errors_per_release]) %></div>
+            <div class="display-6 text-warning"><%= red_number(@summary[:avg_errors_per_release]) %></div>
             <small class="text-muted"><%= red_t("red.analytics.releases.summary.avg_errors") %></small>
           </div>
         </div>
@@ -258,7 +258,7 @@
                         <i class="bi <%= delta_icon %>"></i>
                         <%= "+" if delta > 0 %><%= red_number(delta) %>
                         <% if pct %>
-                          <small>(<%= pct > 0 ? "+#{pct}" : pct %>%)</small>
+                          <small>(<%= "+" if pct > 0 %><%= red_number(pct) %>%)</small>
                         <% end %>
                       </span>
                     <% else %>

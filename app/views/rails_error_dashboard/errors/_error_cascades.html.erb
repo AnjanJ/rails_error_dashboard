@@ -50,7 +50,7 @@
                           <td>
                             <% probability_pct = ((cascade[:probability] || 0) * 100).round(1) %>
                             <span class="badge <%= probability_pct >= strong_cascade_probability ? 'bg-danger' : 'bg-warning' %>">
-                              <%= probability_pct %>%
+                              <%= red_number(probability_pct) %>%
                             </span>
                           </td>
                           <td>
@@ -58,7 +58,7 @@
                           </td>
                           <td>
                             <small class="text-muted">
-                              <%= (cascade[:avg_delay_seconds] || 0).round(1) %>s
+                              <%= red_number((cascade[:avg_delay_seconds] || 0).round(1)) %>s
                             </small>
                           </td>
                           <td>
@@ -108,7 +108,7 @@
                           <td>
                             <% probability_pct = ((cascade[:probability] || 0) * 100).round(1) %>
                             <span class="badge <%= probability_pct >= strong_cascade_probability ? 'bg-danger' : 'bg-warning' %>">
-                              <%= probability_pct %>%
+                              <%= red_number(probability_pct) %>%
                             </span>
                           </td>
                           <td>
@@ -116,7 +116,7 @@
                           </td>
                           <td>
                             <small class="text-muted">
-                              +<%= (cascade[:avg_delay_seconds] || 0).round(1) %>s
+                              +<%= red_number((cascade[:avg_delay_seconds] || 0).round(1)) %>s
                             </small>
                           </td>
                           <td>
