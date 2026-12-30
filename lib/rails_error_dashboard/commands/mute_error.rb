@@ -19,18 +19,26 @@ module RailsErrorDashboard
       def call
         error = ErrorLog.find(@error_id)
 
-        if @reason.present?
-          error.comments.create!(
-            author_name: @muted_by || "System",
-            body: "Muted notifications: #{@reason}"
-          )
-        end
-
         attributes = { muted: true, muted_at: Time.current, muted_by: @muted_by, muted_reason: @reason }
         # true only when the name came from config.dashboard_actor. Skipped on an
         # app that updated the gem but hasn't migrated.
         attributes[:muted_by_verified] = @muted_by_verified if ErrorLog.column_names.include?("muted_by_verified")
-        error.update!(attributes)
+
+        # Both or neither (hardening-1-0-rc2/REQ-128). The error first, then the
+        # comment, as in SnoozeError: on MySQL the comment's foreign key locks
+        # its error in share mode, and two writers that each held that lock
+        # deadlocked over the update. requires_new, so that a refused comment
+        # undoes the update inside a caller's transaction too.
+        error.transaction(requires_new: true) do
+          error.update!(attributes)
+
+          if @reason.present?
+            error.comments.create!(
+              author_name: @muted_by || "System",
+              body: "Muted notifications: #{@reason}"
+            )
+          end
+        end
 
         Services::AnalyticsCacheManager.clear
         PluginRegistry.dispatch(:on_error_muted, error)
