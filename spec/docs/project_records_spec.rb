@@ -32,6 +32,19 @@ RSpec.describe "The repository's own records" do
     expect(root.join("app/assets")).not_to exist
   end
 
+  # The skill went on naming two cascade commands after they were deleted.
+  it "has the CQRS skill list only commands and queries that exist (hardening-1-0-rc2/REQ-88)" do
+    skill = root.join(".claude/skills/cqrs-patterns/SKILL.md").read
+
+    { "Commands" => RailsErrorDashboard::Commands, "Queries" => RailsErrorDashboard::Queries }.each do |kind, namespace|
+      listed = skill[/^### Existing #{kind}\n(.*?)(?=^\#{2,} |\z)/m, 1].to_s
+        .lines.flat_map { |line| line[/\A- (.*?) — /, 1].to_s.scan(/`(\w+)`/).flatten }
+
+      expect(listed.size).to be > 10
+      expect(listed.reject { |name| namespace.const_defined?(name, false) }).to be_empty
+    end
+  end
+
   it "has every spec under _shipped say it shipped (hardening-1-0-rc2/REQ-88)" do
     specs = Dir[root.join(".shipkit/specs/_shipped/*/spec.md")]
 

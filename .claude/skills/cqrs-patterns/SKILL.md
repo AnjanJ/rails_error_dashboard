@@ -57,7 +57,7 @@ end
 - `UpdateErrorPriority` — priority changes
 - `AddErrorComment` — discussion thread
 - `BatchResolveErrors`, `BatchDeleteErrors` — bulk operations
-- `IncrementCascadeDetection`, `CalculateCascadeProbability` — cascade tracking
+- `UpsertCascadePattern`, `DeleteCascadePatterns` — cascade patterns: storing what detection counted, deleting the ones the error page never shows
 
 ## Queries — Read Operations
 
@@ -102,7 +102,7 @@ end
 - `FilterOptions` — available filter values for dropdowns
 - `CriticalAlerts` — threshold-based alerts
 - `DeprecationWarnings` — Rails deprecation aggregates
-- `NPlusOneSummary` — N+1 query pattern aggregates
+- `NplusOneSummary` — N+1 query pattern aggregates
 - `CacheHealthSummary` — cache miss/hit aggregates
 
 ## Services — Pure Algorithms
