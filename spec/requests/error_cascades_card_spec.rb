@@ -54,7 +54,7 @@ RSpec.describe "The error page's cascade card", type: :request do
   after do
     RailsErrorDashboard.configuration.authenticate_with = nil
     RailsErrorDashboard.configuration.enable_error_cascades = false
-    RailsErrorDashboard.configuration.dashboard_locale = nil
+    RailsErrorDashboard.configuration.dashboard_locale = "en"
   end
 
   def card(locale = "en")

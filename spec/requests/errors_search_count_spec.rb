@@ -167,7 +167,7 @@ RSpec.describe "Error list search count", :search_matches, type: :request do
       expect(total).to eq("1,000+"), "#{locale} shows #{total.inspect}"
     end
   ensure
-    RailsErrorDashboard.configuration.dashboard_locale = nil
+    RailsErrorDashboard.configuration.dashboard_locale = "en"
   end
 
   # The same separator as the capped count, in the summary line and the pager.
@@ -182,6 +182,6 @@ RSpec.describe "Error list search count", :search_matches, type: :request do
       expect(pager).to match(/(?<!\d)1,000(?!\d)/), "#{locale} shows #{pager.inspect}"
     end
   ensure
-    RailsErrorDashboard.configuration.dashboard_locale = nil
+    RailsErrorDashboard.configuration.dashboard_locale = "en"
   end
 end
