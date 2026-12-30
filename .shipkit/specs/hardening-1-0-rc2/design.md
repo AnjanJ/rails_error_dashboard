@@ -1775,6 +1775,63 @@ maintainer with options before more code (as agreed).
 (the test writes rows through the real capture path, sync and async, to prove it can't).
 **Fired-if.** manual
 
+## Decision: Cascade probability is a running share of the parent's occurrences   (→ REQ-124, REQ-114)
+
+**Chosen by the maintainer 2026-12-30 ("yes to all", option 1). Two points below wait for their choice.**
+
+**Context.** Probability = (times the child followed the parent) / (all the parent's stored occurrences).
+The top counts pairs, the bottom parents; the top grows by 1 a run for a known pattern while a new one gets
+the full count; the bottom is every stored occurrence, which occurrence retention shrinks. Measured (SQLite):
+
+| Case | True share | Stored |
+|------|-----------|--------|
+| every parent followed, 30 an hour, five hourly runs | 100% | 1.0, 0.517, 0.356, 0.275, 0.227 |
+| 1 of 10 parents followed by 20 children | 10% | 2.0 |
+| 12 of 20 parents followed, one 2 h run | 60% | 0.6 |
+| the same data in two 1 h runs | 60% | 1.0 |
+| 3 of 10, a 24 h lookback run hourly 8 times | 30% | 1.0 |
+
+The page shows probability as a percentage (red from 70%, yellow from 50%, hidden below), frequency as
+"Nx" and the average delay, sorted by probability. The spec that expects 2.0 came with `d167e1ea` (#406)
+and pins the old behaviour.
+
+**Alternatives.** Common to all: a parent occurrence counts once however many children follow it, and the
+delay is to the first child.
+1. A running share. F = the parent's occurrences the child followed, N = the parent's occurrences in the
+   windows scanned, p = F/N. No column for N: N = F/p, with p stored unrounded. Each run stores F+f and
+   (F+f)/(N+n); a known pattern whose parent occurred without the child gets f = 0 and n added.
+2. The latest run only, overwritten each run.
+3. Recount 30 days of stored occurrences each run.
+
+**Case for 1.** The share is right after one run and stays right over many; splitting the same data over
+runs gives the same number; retention can't move it; no migration.
+
+**Case against 1.** N inside p needs a comment, and a column at the next allowed migration. A lookback
+longer than the interval scans occurrences twice: p stays right, F is inflated (the guides already say to
+use a lookback equal to the interval). A pair seen under 3 times in its first window is still not stored.
+Every known pattern of every parent active in the window is written each run (to be measured). History
+never fades. Old rows can't be converted.
+
+**Why not 2 or 3.** 2 is jumpy: one bad hour hides, and T103's delete can then remove, a good cascade. 3
+re-reads 30 days every run, and occurrence retention under 30 days shortens it.
+
+**Decision.** Option 1. Tests: the five cases above give 1.0 hourly, not stored, 0.6, 0.6 and 0.3; one run
+equals the same data split; occurrence retention doesn't move p; MySQL's single-precision FLOAT keeps N
+within 1 at 1,000,000; the 2.0 and "+1 a run" specs are rewritten.
+
+Open, for the maintainer (2026-12-30):
+- (i) How rc.2's rows go. They can't be converted, and neither a column nor a table tells an rc.2 row from
+  a new one, and rc.3 adds no migration. Left alone, N = F/p is wrong for them: a pattern stored at 0.227
+  (F 34, N 150) needs about 4 hourly runs to reach 50% and about 37 to reach 90%, and one stored at 2.0
+  shows over 100% until diluted.
+- (ii) The end of a run's window. A run judges every parent up to now, and the next run starts after them,
+  so a parent in a run's last 60 s never sees its child: an every-time cascade run hourly stores about
+  0.983 (59/60). Judging only parents whose window has passed, and starting the next run there, removes it.
+
+**Falsifiability.** I would reverse this if a stored share differs from a direct count over the same
+windows by more than 0.01, or if detection at 20,000 occurrences an hour gets more than twice as slow.
+**Fired-if.** manual
+
 ### Smaller changes for rc.3 (one obvious way each)
 - **REQ-112 (T112), chosen 2026-12-29.** When the application lookup fails with anything but a connection
   timeout, `LogError` reads the application by name, falls back to `Application.first` only when it is the
@@ -1792,6 +1849,26 @@ maintainer with options before more code (as agreed).
 - **REQ-119.** One `upsert_all` per batch on `index_red_event_counts_on_group_and_bucket`, adding to the
   stored count (`count + excluded.count` on PostgreSQL and SQLite, `count + VALUES(count)` on MySQL and
   MariaDB). The batch's rollback on a failed write stays.
+
+- **REQ-125 (T116), chosen 2026-12-30.** A flush that gives an environment-less group the entry's
+  environment, when an open group holds the identity that makes, does it in a savepoint and on
+  `RecordNotUnique` counts on the group holding it, as T114 does for a reopen (REQ-122).
+- **REQ-112 follow-up (T112), chosen 2026-12-30.** When the lookup fails and no application is stored at
+  all, the capture creates its application once under its real name, through
+  `FindOrCreateApplication`'s race-safe create (T110); it gives up only if that create fails.
+- **REQ-126 (T122), chosen 2026-12-30.** `BatchDeleteErrors` retries once on `Deadlocked`, the way a capture
+  does (T108 (a)), and returns `success: false` only when the retry fails.
+- **REQ-127 (T119).** `delete_with_dependents` locks its groups by id before it deletes their dependents.
+- **REQ-128 (T118).** `MuteError` writes the comment and the group in one transaction (`requires_new: true`).
+- **REQ-121 amendment (T117).** The breadcrumb subscriber leaves out the transaction statements of RED's own
+  writes.
+- **REQ-129, REQ-114 amendment, REQ-130 (T120).** The card's wording follows the guides (eleven locales);
+  `ADVANCED_ERROR_GROUPING.md` says detection reads an hour at a time; the rake task deletes hidden patterns
+  through the job's delete; REQ-130's fix is chosen once it is reproduced.
+- **REQ-117 amendment (T121).** The pager's from, to and total and the unresolved count go through the
+  helper that writes the list's totals (`8dfb0eb0`).
+- **REQ-118, accepted 2026-12-30.** N+1 Queries stays at 1.56 s with 50,000 groups; the memo stays at
+  50,000 entries.
 
 ## Data / interface changes
 - **Config, new and frozen at 1.0:**

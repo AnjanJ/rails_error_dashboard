@@ -652,6 +652,10 @@ same day). rc.3 still adds no migration.
   `StormFlushJob` retries, but `Gate.drain!` at process exit loses those counts. The same race on the sync
   capture lands in `LogError#find_or_create_application`'s fallback, `Application.first`, which in a shared
   database with several applications files the error under the wrong one.
+
+  Amended 2026-12-30 (maintainer, "yes to all"): when no application is stored at all, a capture whose
+  lookup failed shall create its application once, under its real name, and give the capture up only if
+  that fails. Since `5cc69ab5` it gives up; before, it created "Default Application".
 - **REQ-113.** The window counts' remainder for untracked groups shall be filtered in the database: the rows
   returned to Ruby shall be only the groups whose count exceeds their tracked events, whatever the number
   of groups in the window.
@@ -665,6 +669,10 @@ same day). rc.3 still adds no migration.
   Every pair seen 3 or more times is stored: 64,535 patterns from one heavy hour, kept for ever. Rejected:
   filtering at 0.7 when detected (hides the 0.5 to 0.7 cascades `Queries::ErrorCascades` shows; probability
   is only known once a pattern is stored), and a cap per error (drops real ones).
+
+  Amended 2026-12-30: the `rails_error_dashboard:retention_cleanup` rake task deletes these patterns as
+  the job does, and its preview counts them. The delete lands only after REQ-124, since today's
+  probability would let it remove real cascades.
 - **REQ-115.** Cascade detection's memory shall not grow with the number of occurrences in its window or with
   how many times a pair repeats: it shall hold one time slice of occurrences, and per pair only its count and
   total delay.
@@ -684,11 +692,17 @@ same day). rc.3 still adds no migration.
   On PostgreSQL the pagination COUNT for a word in every row rescans `to_tsvector` per row: 1.1 to 2.4 s at
   50,000 groups, where a selective word takes 0.13 ms on `index_error_logs_on_searchable_text`. Rejected: a
   stored tsvector column (a migration on the host's largest table, PostgreSQL only, a week before 1.0).
+
+  Amended 2026-12-30: every number on the list's pager (from, to, total) and the unresolved count is
+  written with the locale's thousands separator.
 - **REQ-118.** The breadcrumb and system-health pages shall read only the rows that can hold what they show
   (by breadcrumb category, or by system-health key), keep their 500-row paging, and show what they show today.
 
   Each of the eight pages parsed every row's JSON in Ruby: n_plus_one 1.75 s at 50,000 groups over 30 days,
   2.7 s over 365; the rest 0.5 to 0.9 s.
+
+  Accepted 2026-12-30 by the maintainer: N+1 Queries at 1.56 s with 50,000 groups; the per-page-load memo
+  of normalized statements stays at 50,000 entries (about 10 MB).
 - **REQ-119.** Occurrence retention shall write a batch's event buckets in one statement that adds to the
   counts already stored, so its statements per batch don't grow with the buckets the batch falls in, and the
   window totals stay what they were.
@@ -713,6 +727,9 @@ same day). rc.3 still adds no migration.
   `Rails.cache` before the trail is harvested, and the subscriber records it, so every such error carries a
   `cache read: error_dashboard/application_id/...` crumb, and Cache Health can't narrow to errors with the
   host's cache use.
+
+  Amended 2026-12-30: nor shall RED's own transaction statements (BEGIN, SAVEPOINT, RELEASE, COMMIT,
+  ROLLBACK). The SQL filter checks table names, which those don't have; to be reproduced first.
 - **REQ-122.** When a storm flush reopens a resolved group and an open group already holds that identity, its
   counts shall be stored on one of them; no chunk shall be rolled back for it.
 
@@ -723,6 +740,57 @@ same day). rc.3 still adds no migration.
 
   `Gemfile.lock` is git-ignored, so every run resolves the newest gems; Cuprite 0.21 turned main red with no
   commit (45803437179), and only the next push showed it.
+
+Requirements REQ-124 to REQ-130, and the amendments to REQ-112, REQ-114, REQ-117, REQ-118 and REQ-121
+below, were added 2026-12-30 with the maintainer's yes ("yes to all", 2026-12-30), all due before
+1.0.0-rc.3. Each defect is reproduced before it is fixed.
+
+- **REQ-124.** A cascade pattern's probability shall be the share of its parent's occurrences, in the
+  windows detection has scanned, that its child followed within the detection window, and its frequency
+  the number of those parent occurrences. A parent occurrence shall count once however many times the
+  child follows it. The probability shall be between 0 and 1, the same whether the occurrences were
+  scanned in one run or split over several, and unchanged by occurrence retention.
+
+  Found 2026-12-29 by T103: today probability is (times the child followed the parent) / (all the parent's
+  stored occurrences). The top counts pairs and the bottom counts parents; a known pattern's top grows by 1
+  a run while a new one gets the full count; the bottom is every stored occurrence, which retention
+  shrinks. Measured on SQLite: a cascade that happens every time, 30 an hour, stored 1.0, 0.517, 0.356,
+  0.275, 0.227 over five hourly runs; one parent of 10 followed by 20 children stored 2.0 (true share
+  10%); 12 of 20 parents followed stored 0.6 in one 2 h run and 1.0 in two 1 h runs. All from `a69e77ba`
+  (2025-12-25), whose migration says "0.0-1.0, percentage of time parent leads to child".
+- **REQ-125.** When a storm flush gives a group with no environment the entry's environment, and another
+  open group already holds the identity that makes, its counts shall be stored on that group; no chunk
+  shall be rolled back for it.
+
+  Found 2026-12-29 by T114's agent, reproduced on PostgreSQL and MySQL: `RecordNotUnique`, which is
+  retryable, so the chunk (up to 100 groups) rolls back on every attempt. REQ-80's case, on the flush path.
+- **REQ-126.** When a batch delete of groups loses a deadlock to a capture, it shall try once more, and
+  report a failure only when that attempt fails too.
+
+  Found 2026-12-29 by T108: `BatchDeleteErrors` returns `success: false` on `Deadlocked`, and the
+  dashboard user has to delete again.
+- **REQ-127.** A batch delete shall not fail on a foreign key when a capture adds an occurrence or a comment
+  to one of its groups while it runs.
+
+  Found 2026-12-29 by reading, not reproduced yet: `delete_with_dependents` deletes occurrences and
+  comments before it locks the groups, so a row added in between still points at a group being deleted.
+- **REQ-128.** Muting a group with a comment shall store both or neither.
+
+  Found 2026-12-29 by reading: `MuteError` inserts the comment, then updates the group, outside a
+  transaction, so a failed update leaves a comment for a mute that didn't happen.
+- **REQ-129.** The cascade card and the guides shall say what a cascade is: the child followed the parent
+  within the detection window in a share of the parent's occurrences, a sequence in time, not a cause. The
+  guides shall describe detection as it is.
+
+  Found 2026-12-29 by T103: the card says "Causal relationships" and "caused by" in all eleven locales,
+  while the guides say temporal association; `ADVANCED_ERROR_GROUPING.md` says detection loads the whole
+  lookback, stale since `fb34bb8c`.
+- **REQ-130.** On SQLite, a cascade detection chunk and a capture writing at the same time shall both
+  complete, on every Rails version RED supports.
+
+  Reasoned 2026-12-29, not reproduced: before Rails 8.0 SQLite transactions are deferred, so a chunk that
+  reads, then writes, can get `SQLITE_BUSY` when a capture took the write lock in between. To be reproduced
+  first; if it can't happen, the reason is written in T120.
 
 ## Spikes (they decide requirements; no product code)
 - **S1, host conditions.** Which mechanism stores a capture through a host rollback, through prevented
