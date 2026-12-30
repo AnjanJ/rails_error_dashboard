@@ -243,7 +243,7 @@ module RailsErrorDashboard
 
     # Process crash capture via at_exit hook
     attr_accessor :enable_crash_capture                 # Master switch (default: false)
-    attr_accessor :crash_capture_path                   # Directory for crash files (default: Dir.tmpdir)
+    attr_accessor :crash_capture_path                   # Directory for crash files (default: Dir.tmpdir; the file names tell apps apart)
 
     # On-demand diagnostic dump (rake task + dashboard endpoint)
     attr_accessor :enable_diagnostic_dump               # Master switch (default: false)

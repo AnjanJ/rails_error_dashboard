@@ -169,6 +169,11 @@ Nothing in [docs/PUBLIC_API.md](PUBLIC_API.md) is removed.
   one follows 6 of those 10, only the 24-hour lookback stores the pair. Until `db:migrate` has run,
   detection logs one line and does nothing. In `error_cascades`, each cascade gains `parent_occurrences`. See
   [Error Cascades](features/ADVANCED_ERROR_GROUPING.md#error-cascades).
+- **An app imports only its own crash files** (from 1.0.0-rc.3), when `enable_crash_capture` is on. Before, the
+  first app on a machine to boot imported every app's crashes from the temp directory. A crash file from before
+  1.0.0-rc.2 that is still in the temp directory doesn't say whose it is, so it is left there: boot the app
+  once on its old version first if it has just crashed. See
+  [Process Crash Capture](FEATURES.md#process-crash-capture-v040).
 
 ### The steps
 

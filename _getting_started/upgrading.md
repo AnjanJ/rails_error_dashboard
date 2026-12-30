@@ -169,6 +169,11 @@ Nothing in [docs/PUBLIC_API.md](https://github.com/AnjanJ/rails_error_dashboard/
   one follows 6 of those 10, only the 24-hour lookback stores the pair. Until `db:migrate` has run,
   detection logs one line and does nothing. In `error_cascades`, each cascade gains `parent_occurrences`. See
   [Error Cascades](/rails_error_dashboard/docs/features/advanced-error-grouping/#error-cascades).
+- **An app imports only its own crash files** (from 1.0.0-rc.3), when `enable_crash_capture` is on. Before, the
+  first app on a machine to boot imported every app's crashes from the temp directory. A crash file from before
+  1.0.0-rc.2 that is still in the temp directory doesn't say whose it is, so it is left there: boot the app
+  once on its old version first if it has just crashed. See
+  [Process Crash Capture](/rails_error_dashboard/docs/features/#process-crash-capture-v040).
 
 ### The steps
 

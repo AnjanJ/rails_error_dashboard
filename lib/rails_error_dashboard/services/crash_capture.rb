@@ -1,6 +1,9 @@
 # frozen_string_literal: true
 
+require "digest"
+require "fileutils"
 require "json"
+require "securerandom"
 require "tmpdir"
 require "timeout"
 
@@ -26,13 +29,23 @@ module RailsErrorDashboard
     #
     # Safety contract:
     # - Default OFF (opt-in via config.enable_crash_capture)
-    # - Writes to tmpfile, NOT the database (connection pool may be closed)
+    # - Writes to a file, NOT the database (connection pool may be closed), under
+    #   a name of its own and whole before it has that name
     # - Timeout: 1 second max for file write, then give up
     # - Skips clean exits (SystemExit.success?, SignalException)
     # - Every operation wrapped in rescue (crash capture must never itself crash)
     # - Zero runtime overhead — hook only fires during process shutdown
     class CrashCapture
       FILE_PREFIX = "red_crash_"
+
+      # A crash file's name from before 1.0.0-rc.3, red_crash_<pid>.json: one
+      # part after the prefix, which says nothing about the app. Today's names
+      # have three (crash_file_path).
+      OLD_FILE_NAME = /\A#{FILE_PREFIX}[^_]*\.json\z/
+
+      # A release directory, which each deploy replaces: Rails.root is
+      # /srv/shop/releases/20261230 under Capistrano and its like.
+      RELEASE_DIR = %r{/releases/[^/]+\z}
 
       BOOT_PHASE = "boot"
       RUNTIME_PHASE = "runtime"
@@ -83,10 +96,7 @@ module RailsErrorDashboard
           crash_data = build_crash_data(exception)
           path = crash_file_path
 
-          Timeout.timeout(1) do
-            FileUtils.mkdir_p(File.dirname(path))
-            File.write(path, JSON.generate(crash_data))
-          end
+          Timeout.timeout(1) { write_whole(path, JSON.generate(crash_data)) }
         rescue => e
           # Crash capture must NEVER itself crash the exit.
           # Best-effort stderr warning (may not be visible).
@@ -105,13 +115,12 @@ module RailsErrorDashboard
           dir = crash_capture_dir
           return unless Dir.exist?(dir)
 
-          pattern = File.join(dir, "#{FILE_PREFIX}*.json")
           # The application is the same for every file, so it is looked up
           # once, by the first file that gets as far as needing it
           # (hardening-1-0-rc2/REQ-98). If the lookup fails and the import goes
           # on, the next file asks again.
           application = nil
-          Dir.glob(pattern).each do |file|
+          crash_files(dir).each do |file|
             import_crash_file(file) { application ||= Commands::FindOrCreateApplication.call }
           rescue ActiveRecord::ConnectionNotEstablished # reported where it was raised
             break
@@ -232,8 +241,73 @@ module RailsErrorDashboard
           causes
         end
 
+        # A name no other crash has. The pid alone is not one: in a container
+        # the process is pid 1 on every start. The time puts an app's files in
+        # the order they were written (hardening-1-0-rc2/REQ-148).
         def crash_file_path
-          File.join(crash_capture_dir, "#{FILE_PREFIX}#{Process.pid}.json")
+          time = Time.now.utc.strftime("%Y%m%dT%H%M%S%L")
+          File.join(crash_capture_dir, "#{app_file_prefix}#{time}_#{Process.pid}-#{SecureRandom.hex(4)}.json")
+        end
+
+        # What the names of this app's crash files begin with. Every app on the
+        # machine shares Dir.tmpdir, so the name says whose the file is: the
+        # name errors are filed under, for a person to read, and a digest of it
+        # and the environment, which tells "Shop" from "shop!"
+        # (hardening-1-0-rc2/REQ-148). Rails.root is not part of it: a deploy
+        # changes that.
+        def app_file_prefix
+          name = RailsErrorDashboard.resolved_application_name.to_s.scrub
+          readable = name.gsub(/[^A-Za-z0-9]+/, "-")[0, 40]
+          "#{FILE_PREFIX}#{readable}-#{Digest::SHA256.hexdigest("#{name}\0#{Rails.env}")[0, 12]}_"
+        end
+
+        # Written under another name, which no import lists, then renamed: the
+        # file is whole from the moment a reader can find it, and a write cut
+        # short leaves none (hardening-1-0-rc2/REQ-148).
+        def write_whole(path, text)
+          FileUtils.mkdir_p(File.dirname(path))
+          unfinished = "#{path}.tmp"
+          File.write(unfinished, text, mode: File::WRONLY | File::CREAT | File::EXCL)
+          File.rename(unfinished, path)
+        ensure
+          File.delete(unfinished) if unfinished && File.exist?(unfinished)
+        end
+
+        # This app's crash files, and those an earlier version left. Their
+        # names don't say whose they are: in crash_capture_path they are this
+        # app's, as they were then; in Dir.tmpdir only one that names this
+        # app's directory is.
+        def crash_files(dir)
+          own = app_file_prefix
+          Dir.glob(File.join(dir, "#{FILE_PREFIX}*.json")).select do |file|
+            name = File.basename(file)
+            next true if name.start_with?(own)
+
+            name.match?(OLD_FILE_NAME) &&
+              (RailsErrorDashboard.configuration.crash_capture_path || names_this_directory?(file))
+          end
+        end
+
+        # Read before anything is done to the file: it may be another app's.
+        def names_this_directory?(file)
+          data = JSON.parse(File.read(file))
+          data["root"].is_a?(String) && app_dir(data["root"]) == app_dir(rails_root_prefix)
+        rescue
+          false
+        end
+
+        # Whether another app of the same name and environment wrote it: "Api"
+        # and "Web" are module names more than one app has. Its directory is
+        # then another one that is still there. A directory that is gone was
+        # this app's, before a deploy (hardening-1-0-rc2/REQ-148).
+        def another_apps?(data)
+          root = data["root"]
+          root.is_a?(String) && app_dir(root) != app_dir(rails_root_prefix) && Dir.exist?(root)
+        end
+
+        # The directory an app stays in from one deploy to the next.
+        def app_dir(root)
+          root.to_s.chomp("/").sub(RELEASE_DIR, "")
         end
 
         def crash_capture_dir
@@ -247,7 +321,10 @@ module RailsErrorDashboard
             next unless claimed?(io, file)
 
             begin
-              store_crash(JSON.parse(io.read), &application)
+              data = JSON.parse(io.read)
+              next if another_apps?(data)
+
+              store_crash(data, &application)
               File.delete(file)
             rescue => e
               keep_or_set_aside(file, e)
@@ -287,9 +364,20 @@ module RailsErrorDashboard
           CaptureFailureLog.report("Services::CrashCapture.import! (crash file #{outcome})", error) do
             "Crash file #{file} #{outcome}: #{error.class} - #{error.message}"
           end
-          File.rename(file, "#{file}.failed") unless keep
+          File.rename(file, set_aside_path(file)) unless keep
         rescue SystemCallError
           nil
+        end
+
+        # The file's name with .failed added. An old file's name may have been
+        # set aside before (red_crash_1.json, at each start of a container), so
+        # the later one gets a name of its own, which is still a crash file's
+        # once .failed is taken off (hardening-1-0-rc2/REQ-148).
+        def set_aside_path(file)
+          path = "#{file}.failed"
+          return path unless File.exist?(path)
+
+          "#{file.delete_suffix(".json")}-#{SecureRandom.hex(4)}.json.failed"
         end
 
         # Stores what a crash file holds. The block gives the application.

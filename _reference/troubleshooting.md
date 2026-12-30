@@ -893,13 +893,13 @@ Set it on that command only, never in the runtime environment: while it is set, 
 
 **Solutions**:
 
-1. **Check crash file path** — look for JSON files in `Dir.tmpdir` (or your custom `crash_capture_path`).
+1. **Check crash file path** — look for `red_crash_*.json` files in `Dir.tmpdir` (or your custom `crash_capture_path`). From 1.0.0-rc.3 the name starts with the app's name and an app imports only its own files: one written under another `application_name` or Rails environment, or by an app of the same name in another directory that still exists, stays where it is. So does a `red_crash_<pid>.json` in `Dir.tmpdir` that an earlier version wrote without this app's directory in it. To import such a file, move it to this app's `crash_capture_path` as `red_crash_1.json` and restart; if it names a directory of another app that still exists, remove its `root` entry first.
 
 2. **Verify the crash was an unhandled exception** — `at_exit` only captures when `$!` is set (an exception terminated the process). Clean exits via `exit(0)` or `SIGTERM` don't trigger it.
 
 3. **Check file permissions** — the process needs write permission to the crash capture path.
 
-4. **Look at what is left in the directory** (from 1.0.0-rc.3) — a `red_crash_*.json` file that is still there after a boot is one the database couldn't take: it is tried again on each boot until it is 7 days old. A `.json.failed` file is one RED gave up on, at the first refusal if the file was already over 7 days old. Its contents are as they were written. To import it again, remove `.failed` from its name and restart. The log says which failure it was, in a `Capture failure in Services::CrashCapture.import!` line.
+4. **Look at what is left in the directory** (from 1.0.0-rc.3) — a `red_crash_*.json` file that is still there after a boot is one the database couldn't take: it is tried again on each boot until it is 7 days old, unless it is another app's, as in step 1. A `.json.failed` file is one RED gave up on, at the first refusal if the file was already over 7 days old. Its contents are as they were written. To import it again, remove `.failed` from its name and restart. The log says which failure it was, in a `Capture failure in Services::CrashCapture.import!` line.
 
 ---
 
