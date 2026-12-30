@@ -867,10 +867,7 @@ module RailsErrorDashboard
             occurrence_attrs[:git_sha] = attributes[:git_sha] if occurrence_columns.include?("git_sha")
             occurrence_attrs[:capture_source] = capture_source if occurrence_columns.include?("capture_source")
             occurrence_attrs = Services::EncodingSanitizer.scrub_deep(occurrence_attrs)
-            occurrence = ErrorOccurrence.create(ErrorOccurrence.clamp_string_attributes(occurrence_attrs))
-            # This occurrence's own copy of the context the row just got. Never
-            # raises, so a failure here is never logged as the occurrence's.
-            RecordOccurrenceContext.call(occurrence, attributes) if occurrence.persisted?
+            store_occurrence(ErrorOccurrence.clamp_string_attributes(occurrence_attrs), attributes)
           rescue => e
             Services::CaptureFailureLog.report("Commands::LogError#capture (occurrence)", e, @exception) do
               "Failed to create error occurrence: #{e.message}"
@@ -927,6 +924,25 @@ module RailsErrorDashboard
       private :capture
 
       private
+
+      # The occurrence and its own copy of the context the error row just got, in
+      # one transaction (hardening-1-0-rc2/REQ-136; see RecordOccurrenceContext).
+      # A deadlock over the context ends both on MySQL, so the occurrence is then
+      # written again, once and alone: its context is never worth it.
+      def store_occurrence(occurrence_attrs, attributes)
+        retried = false
+        begin
+          ErrorOccurrence.transaction do
+            occurrence = ErrorOccurrence.create(occurrence_attrs)
+            RecordOccurrenceContext.call(occurrence, attributes) if occurrence.persisted? && !retried
+          end
+        rescue ActiveRecord::Deadlocked
+          raise if retried || ErrorOccurrence.current_transaction.open?
+
+          retried = true
+          retry
+        end
+      end
 
       # Dispatch notification if error is not muted and the throttle check passes.
       # Muted errors skip notifications but still fire plugin events/callbacks.

@@ -77,6 +77,11 @@ module RailsErrorDashboard
           # (hardening-1-0-rc2/REQ-127). None can be stored now: each needs a
           # lock on its group that this one refuses.
           delete_dependents_of(held)
+          # And the buckets by a locking read, which sees what is committed now.
+          # MySQL shows a transaction's other reads the rows as they were at its
+          # first one, without the bucket of an occurrence that occurrence
+          # retention had while this waited for it (hardening-1-0-rc2/REQ-135).
+          delete_event_counts(EventCount.where(error_log_id: held)) if EventCount.table_exists?
           deleted += ErrorLog.where(id: held).delete_all
         end
       end
@@ -109,29 +114,64 @@ module RailsErrorDashboard
     #
     # @param error_ids [Array<Integer>]
     def self.delete_dependents_of(error_ids)
+      # Locked by id, and the occurrences before their contexts: occurrence
+      # retention can want the same ones, and takes them in that order. A DELETE
+      # takes its rows as it scans them (hardening-1-0-rc2/REQ-135).
+      each_thousand_ids(ErrorOccurrence.where(error_log_id: error_ids)) do |ids|
+        ErrorOccurrence.transaction do
+          ErrorOccurrence.where(id: lock_occurrences(ids).pluck(:id)).delete_all
+        end
+      end
       # Each occurrence's stored context. Named here for the same reason as the
       # event counts below: delete_all fires no :dependent callback.
       if ErrorOccurrenceContext.table_exists?
-        ErrorOccurrenceContext.where(error_log_id: error_ids).in_batches(of: 1000).delete_all
+        each_thousand_ids(ErrorOccurrenceContext.where(error_log_id: error_ids)) do |ids|
+          ErrorOccurrenceContext.where(id: ids).delete_all
+        end
       end
-      ErrorOccurrence.where(error_log_id: error_ids).in_batches(of: 1000).delete_all
       # Hour buckets for storm-shed events. Listed explicitly because delete_all
       # does not fire the has_many :dependent callback on ErrorLog -- without
       # this line the buckets outlive the group they describe, forever.
-      # Locked in the order a storm flush and accumulate_all add to them: a
-      # DELETE takes its rows as it scans them, and deadlocked with either
-      # (hardening-1-0-rc2/REQ-110).
       if EventCount.table_exists?
-        EventCount.where(error_log_id: error_ids).in_batches(of: 1000) do |batch|
-          EventCount.transaction do
-            EventCount.where(id: batch.reorder(:error_log_id, :bucket_at).lock.pluck(:id)).delete_all
-          end
-        end
+        EventCount.where(error_log_id: error_ids).in_batches(of: 1000) { |batch| delete_event_counts(batch) }
       end
       ErrorComment.where(error_log_id: error_ids).in_batches(of: 1000).delete_all
       delete_cascade_patterns_of(error_ids)
     end
     private_class_method :delete_dependents_of
+
+    # The scope's ids, 1,000 at a time. As in_batches reads them, but it yields a
+    # relation that keeps the scope's conditions, and a lock or a DELETE has to
+    # name ids alone. With a condition on another column MySQL can go through
+    # that column's index, and locks the index entry before the row; a DELETE
+    # that holds the row wants the entry, and the two deadlock
+    # (hardening-1-0-rc2/REQ-135).
+    def self.each_thousand_ids(scope)
+      last = 0
+      loop do
+        ids = scope.where(scope.arel_table[:id].gt(last)).reorder(:id).limit(1000).pluck(:id)
+        yield ids if ids.any?
+        break if ids.size < 1000
+
+        last = ids.last
+      end
+    end
+    private_class_method :each_thousand_ids
+
+    # The occurrences that are still there, locked until the transaction ends.
+    def self.lock_occurrences(ids) = ErrorOccurrence.where(id: ids).order(:id).lock
+    private_class_method :lock_occurrences
+
+    # Locked in the order a storm flush and accumulate_all add to them: a
+    # DELETE takes its rows as it scans them, and deadlocked with either
+    # (hardening-1-0-rc2/REQ-110).
+    def self.delete_event_counts(scope)
+      EventCount.transaction do
+        ids = scope.reorder(:error_log_id, :bucket_at).lock.pluck(:id)
+        EventCount.where(id: ids).delete_all if ids.any?
+      end
+    end
+    private_class_method :delete_event_counts
 
     def self.delete_cascade_patterns_of(error_ids)
       Commands::DeleteCascadePatterns.call(
@@ -155,6 +195,13 @@ module RailsErrorDashboard
     # (user, request, release, context) is lost. The group row isn't touched,
     # so its occurrence_count and first and last seen stay as they were.
     #
+    # The occurrences are locked before they are counted, by id. A second run
+    # that wants the same ones waits, and finds them gone: read without the
+    # lock, both counted them. A delete of their group has to delete them first,
+    # so it waits too, and then deletes the buckets they were added to
+    # (hardening-1-0-rc2/REQ-135). No capture touches an occurrence it didn't
+    # just write, so none waits.
+    #
     # A batch whose buckets can't be written is rolled back, buckets and all,
     # and the pass stops there: deleting it would drop its events from every
     # window. A transient store error raises out of here, like any other.
@@ -166,16 +213,18 @@ module RailsErrorDashboard
       buckets_usable = nil
       deleted = 0
 
-      expired_occurrences(cutoff).in_batches(of: 1000) do |batch|
+      each_thousand_ids(expired_occurrences(cutoff)) do |batch|
         # Whether the bucket table is there, asked once for the pass, at its
         # first batch (hardening-1-0-rc2/REQ-98). A transient failure raises
         # from here, as from the write.
         buckets_usable = EventCount.table_exists? if buckets_usable.nil?
-        rows = batch.pluck(:id, :error_log_id, :occurred_at)
 
         # requires_new: inside a caller's transaction a plain one only joins
         # it, and the Rollback below would undo nothing.
         removed = ErrorOccurrence.transaction(requires_new: true) do
+          rows = lock_occurrences(batch).pluck(:id, :error_log_id, :occurred_at)
+          next 0 if rows.empty?
+
           # One statement for the whole batch, however many buckets it falls
           # in (hardening-1-0-rc2/REQ-119).
           written = buckets_usable &&
@@ -183,7 +232,9 @@ module RailsErrorDashboard
           raise ActiveRecord::Rollback unless written
 
           ids = rows.map(&:first)
-          ErrorOccurrenceContext.where(error_occurrence_id: ids).delete_all if with_contexts
+          if with_contexts
+            ErrorOccurrenceContext.where(id: ErrorOccurrenceContext.where(error_occurrence_id: ids).pluck(:id)).delete_all
+          end
           ErrorOccurrence.where(id: ids).delete_all
         end
 
