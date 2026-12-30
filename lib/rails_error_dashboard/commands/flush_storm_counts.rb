@@ -1060,7 +1060,7 @@ module RailsErrorDashboard
         return unless started_at
 
         # Read inside, and locked: every process flushes into this row, and what
-        # is added to must be what the one before stored (hardening-1-0-rc2/REQ-110).
+        # is added to must be what the one before stored (hardening-1-0-rc2/REQ-152).
         # A lock and not `x = x + ?` in SQL, which could add the counts but not
         # merge the top fingerprints. The groups' transactions are over by now, so
         # nothing else is held while this waits.

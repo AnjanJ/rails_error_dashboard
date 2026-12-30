@@ -3,7 +3,8 @@
 require "rails_helper"
 require "support/lock_race"
 
-# hardening-1-0-rc2/REQ-110. Every process flushes its own storm counts into the
+# hardening-1-0-rc2/REQ-152 (and REQ-110: the episode's row is locked by id, in a
+# transaction of its own). Every process flushes its own storm counts into the
 # episode's one row. A flush reads that row, adds to it in Ruby and saves it, so
 # two at once both read N, and the later save took the other's events, overflow
 # and top fingerprints out again: 40 flushes of 5 events on 4 connections left 105
@@ -61,7 +62,7 @@ RSpec.describe "Storm flushes of one episode, at once", :non_transactional do
     [ leader, follower ].compact.each(&:kill).each(&:join)
   end
 
-  it "keeps what both counted (hardening-1-0-rc2/REQ-110)" do
+  it "keeps what both counted (hardening-1-0-rc2/REQ-152)" do
     events.create!(started_at: started_at)
 
     with_a_flush_between_read_and_save(
@@ -78,7 +79,7 @@ RSpec.describe "Storm flushes of one episode, at once", :non_transactional do
 
   # The one after an ended episode starts another, as it does when they follow
   # each other.
-  it "doesn't add to an episode that ended while it waited (hardening-1-0-rc2/REQ-110)" do
+  it "doesn't add to an episode that ended while it waited (hardening-1-0-rc2/REQ-152)" do
     events.create!(started_at: started_at)
 
     second_was_first = with_a_flush_between_read_and_save(
@@ -89,7 +90,7 @@ RSpec.describe "Storm flushes of one episode, at once", :non_transactional do
       .to eq(second_was_first ? [ [ false, 12 ] ] : [ [ false, 5 ], [ true, 7 ] ])
   end
 
-  it "adds to the other active episode when the one it waited for ended (hardening-1-0-rc2/REQ-110)" do
+  it "adds to the other active episode when the one it waited for ended (hardening-1-0-rc2/REQ-152)" do
     other = events.create!(started_at: started_at - 60)
     ending = events.create!(started_at: started_at)
 
@@ -102,7 +103,7 @@ RSpec.describe "Storm flushes of one episode, at once", :non_transactional do
   end
 
   # A new episode's row goes where both looked and found nothing.
-  it "stores what two flushes counted that both found no episode (hardening-1-0-rc2/REQ-110)" do
+  it "stores what two flushes counted that both found no episode (hardening-1-0-rc2/REQ-152)" do
     arrived = Queue.new
     allow(events).to receive(:create!).and_wrap_original do |original, **attributes|
       arrived << true
@@ -118,7 +119,7 @@ RSpec.describe "Storm flushes of one episode, at once", :non_transactional do
   end
 
   { "an episode that is stored" => true, "one that no flush has stored yet" => false }.each do |name, stored|
-    it "loses nothing of 40 flushes on 4 connections, of #{name} (hardening-1-0-rc2/REQ-110)" do
+    it "loses nothing of 40 flushes on 4 connections, of #{name} (hardening-1-0-rc2/REQ-152)" do
       events.create!(started_at: started_at) if stored
 
       names = %w[A B C D]
