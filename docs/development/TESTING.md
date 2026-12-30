@@ -125,6 +125,33 @@ rm -f Gemfile.lock && bundle install   # back to the default Rails 8.1
 echo "✅ All versions passed!"
 ```
 
+### At a chosen time of day
+
+An example that counts "today" from an hour ago fails only in the first hour of the UTC
+day. `bin/time-of-day-test` runs the suite in a process whose clock starts at a chosen
+time, on macOS and SQLite only:
+
+```bash
+brew install libfaketime   # once; the script refuses to run without it
+
+# The whole suite three times: at 00:00:30 and 00:59:59 UTC today, and at
+# 23:59:59 UTC on December 31
+bin/with-ruby bin/time-of-day-test --format progress
+
+# One start, one file; everything after the starts goes to rspec
+bin/with-ruby bin/time-of-day-test --at 00:00:30 spec/queries/dashboard_stats_spec.rb
+bin/with-ruby bin/time-of-day-test --at "2026-02-28 23:59:59" --seed 9501
+```
+
+The clock keeps running from the start, and an example's own `travel_to` still works.
+Before any suite runs, the script starts a process a day behind the real clock, one a day
+ahead and one at each start, and checks that each has the right clock and that
+`Thread#join(0.1)` takes 0.1 s there. libfaketime alone fails that when its clock is
+ahead: the wait lasts until the real clock catches up. The script compiles a small hook
+for it (`cc`, from the Xcode command line tools). It exits 1 when a run failed and 2 when
+nothing was run. PostgreSQL and MySQL are refused, because the server's own clock isn't
+faked.
+
 ---
 
 ## Testing on PostgreSQL and MySQL
