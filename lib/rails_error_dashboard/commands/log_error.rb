@@ -1061,9 +1061,10 @@ module RailsErrorDashboard
       end
 
       # The application this capture is filed under. When it can't be looked up,
-      # see #stored_application; with none to take, the error reaches #call's
-      # rescue, as any failed write does: one failure line and nil, or a raise
-      # in a worker when it is the store's, so the job tries again.
+      # see #application_after_failed_lookup; with none to take, the error
+      # reaches #call's rescue, as any failed write does: one failure line and
+      # nil, or a raise in a worker when it is the store's, so the job tries
+      # again.
       #
       # A connection timeout goes there at once: another read would wait on the
       # same starved pool for checkout_timeout again, on the request's thread
@@ -1077,17 +1078,20 @@ module RailsErrorDashboard
         Services::CaptureFailureLog.report("Commands::LogError#find_or_create_application", e, @exception) do
           "Failed to find/create application: #{e.message}"
         end
-        stored_application(name) || raise
+        application_after_failed_lookup(name) || raise
       end
 
       # The capture's own application, or the only one there is. Never one of
       # several: in a database that applications share, the error would be filed
-      # under another one (hardening-1-0-rc2/REQ-112).
-      def stored_application(name)
+      # under another one. With none stored, a new install's first capture, its
+      # own is created, under its real name (hardening-1-0-rc2/REQ-112).
+      def application_after_failed_lookup(name)
         own = Application.find_by(name: name)
         return own if own
 
         stored = Application.limit(2).to_a
+        return Commands::FindOrCreateApplication.create(name) if stored.empty?
+
         stored.first if stored.one?
       end
 

@@ -184,6 +184,20 @@ RSpec.describe RailsErrorDashboard::Commands::FindOrCreateApplication, "two proc
       .to contain_exactly([ "first", "Raced App" ], [ "second", "Raced App" ])
   end
 
+  # No application is stored and both lookups fail, so each capture creates its
+  # own, the same one.
+  it "files two first captures whose lookups fail under the one stored row (hardening-1-0-rc2/REQ-112)" do
+    postgresql_only
+    allow(applications).to receive(:find_or_create_by_name).and_raise(IOError, "cache down")
+
+    results = at_once(-> { capture("first") }, -> { capture("second") })
+
+    expect(results).to all(be_a(logs))
+    expect(logs.joins(:application).pluck(:message, "rails_error_dashboard_applications.name"))
+      .to contain_exactly([ "first", "Raced App" ], [ "second", "Raced App" ])
+    expect(applications.count).to eq(1)
+  end
+
   # The caller's transaction has read already, so on MySQL (REPEATABLE READ) a
   # plain read inside it can't see the row. On PostgreSQL the refused INSERT
   # would end the caller's transaction, if it weren't in a savepoint.

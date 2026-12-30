@@ -7,8 +7,8 @@ require "rails_helper"
 # starved pool, and waited the whole checkout_timeout a second time on the
 # request's thread. After any other error it reads the application by name, and
 # takes another one only when no other is stored: in a database several
-# applications share, Application.first filed the error under the wrong one
-# (hardening-1-0-rc2/REQ-112).
+# applications share, Application.first filed the error under the wrong one.
+# With none stored it creates its own (hardening-1-0-rc2/REQ-112).
 RSpec.describe RailsErrorDashboard::Commands::LogError, "application lookup" do
   let(:application_model) { RailsErrorDashboard::Application }
   let(:logs) { RailsErrorDashboard::ErrorLog }
@@ -136,11 +136,68 @@ RSpec.describe RailsErrorDashboard::Commands::LogError, "application lookup" do
     end
   end
 
-  it "gives the capture up when no application is stored, and makes none up (hardening-1-0-rc2/REQ-112)" do
-    lookup_fails(ActiveRecord::StatementInvalid)
+  context "when no application is stored" do
+    # A database error, and one that isn't: Rails.cache went away, say.
+    [ ActiveRecord::StatementInvalid, IOError ].each do |error_class|
+      it "creates its own after #{error_class}, once, and stores the capture (hardening-1-0-rc2/REQ-112)" do
+        lookup_fails(error_class)
 
-    expect(capture).to be_nil
-    expect([ application_model.count, logs.count ]).to eq([ 0, 0 ])
+        results = nil
+        lines = failure_lines { results = Array.new(2) { capture } }
+
+        own = application_model.sole
+        expect(own.name).to eq(own_name)
+        expect(results.map { |result| result&.application_id }).to eq([ own.id, own.id ])
+        expect(logs.sole.occurrence_count).to eq(2)
+        expect(lines).to eq([ [ "Commands::LogError#find_or_create_application", error_class ] ] * 2)
+      end
+    end
+
+    # The lookup itself, not a stub of it: the store's cache refuses every read
+    # and write of the application's id.
+    it "creates its own while Rails.cache is down (hardening-1-0-rc2/REQ-112)" do
+      %i[read write].each do |operation|
+        allow(Rails.cache).to receive(operation).and_wrap_original do |original, key, *args, **options|
+          raise IOError, "cache down" if key.to_s.start_with?("error_dashboard/application_id")
+
+          original.call(key, *args, **options)
+        end
+      end
+
+      expect(capture&.application&.name).to eq(own_name)
+      expect(Rails.cache).to have_received(:read).with("error_dashboard/application_id/#{own_name}")
+    end
+
+    it "creates its own in the capture job (hardening-1-0-rc2/REQ-112)" do
+      lookup_fails(ActiveRecord::StatementInvalid)
+
+      expect(capture_in_a_job&.application&.name).to eq(own_name)
+    end
+
+    context "and the create fails too" do
+      before do
+        lookup_fails(IOError)
+        allow(application_model).to receive(:create!).and_raise(ActiveRecord::StatementInvalid, "insert refused")
+      end
+
+      it "gives the capture up with its failure line, and doesn't raise (hardening-1-0-rc2/REQ-112)" do
+        result = :unset
+        lines = failure_lines { expect { result = capture }.not_to raise_error }
+
+        expect(result).to be_nil
+        expect(application_model).to have_received(:create!).once
+        expect([ application_model.count, logs.count ]).to eq([ 0, 0 ])
+        expect(lines).to eq([
+          [ "Commands::LogError#find_or_create_application", IOError ],
+          [ "Commands::LogError#capture", ActiveRecord::StatementInvalid ]
+        ])
+      end
+
+      it "raises the store's error in the capture job, which is tried again (hardening-1-0-rc2/REQ-112)" do
+        expect { capture_in_a_job }.to raise_error(ActiveRecord::StatementInvalid, "insert refused")
+        expect(logs.count).to eq(0)
+      end
+    end
   end
 
   context "when the read by name fails too" do

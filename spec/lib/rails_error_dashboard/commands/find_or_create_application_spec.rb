@@ -138,4 +138,31 @@ RSpec.describe RailsErrorDashboard::Commands::FindOrCreateApplication do
       expect { described_class.call("") }.to raise_error(ActiveRecord::RecordInvalid)
     end
   end
+
+  # What a capture calls when the lookup has failed and none is stored: the
+  # cache may be what failed, so it isn't asked.
+  describe ".create" do
+    before do
+      allow(Rails.cache).to receive(:read).and_raise(IOError, "cache down")
+      allow(Rails.cache).to receive(:write).and_raise(IOError, "cache down")
+    end
+
+    it "creates the application without the cache (hardening-1-0-rc2/REQ-112)" do
+      result = described_class.create("Uncached App")
+
+      expect(result).to be_persisted
+      expect(RailsErrorDashboard::Application.sole).to eq(result)
+      expect(result.name).to eq("Uncached App")
+    end
+
+    it "returns the row another process stored first (hardening-1-0-rc2/REQ-112)" do
+      stored = create(:application, name: "Uncached App")
+
+      expect(described_class.create("Uncached App")).to eq(stored)
+    end
+
+    it "raises when the name itself is invalid (hardening-1-0-rc2/REQ-112)" do
+      expect { described_class.create("") }.to raise_error(ActiveRecord::RecordInvalid)
+    end
+  end
 end
