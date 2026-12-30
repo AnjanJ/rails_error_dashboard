@@ -17,21 +17,16 @@ RSpec.describe "Multi-App Support", type: :feature do
       }.to raise_error(ActiveRecord::RecordInvalid)
     end
 
-    it "caches find_or_create_by_name" do
-      # Clear cache first
-      Rails.cache.clear
+    # hardening-1-0-rc2/REQ-112
+    it "finds the same row by name each time, without the cache" do
+      allow(Rails).to receive(:cache).and_raise("the lookup used Rails.cache")
 
-      app_name = "CachedApp"
+      app1 = RailsErrorDashboard::Application.find_or_create_by_name("NamedApp")
+      app2 = RailsErrorDashboard::Application.find_or_create_by_name("NamedApp")
 
-      # First call should hit DB
-      app1 = RailsErrorDashboard::Application.find_or_create_by_name(app_name)
-
-      # Second call should use cache (verify by checking cache contains the ID)
-      cached_id = Rails.cache.read("error_dashboard/application_id/#{app_name}")
-      expect(cached_id).to eq(app1.id)
-
-      app2 = RailsErrorDashboard::Application.find_or_create_by_name(app_name)
+      expect(app1).to be_persisted
       expect(app2.id).to eq(app1.id)
+      expect(RailsErrorDashboard::Application.where(name: "NamedApp").count).to eq(1)
     end
   end
 

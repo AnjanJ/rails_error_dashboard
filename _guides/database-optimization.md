@@ -447,7 +447,7 @@ These are the statements, and why each stays:
 
 | Statement | Where | Why it stays |
 |-----------|-------|--------------|
-| The application, by its cached id | `Commands::FindOrCreateApplication#find_from_cache` | A capture must not be dropped because the cached row has gone |
+| The application, by its name | `Commands::FindOrCreateApplication#call` | An id kept from an earlier capture could be another application's by now, or no row's |
 | The error's group: a "Won't fix" row, an open one, a resolved one | `Commands::FindOrIncrementError#find_wont_fix`, `#find_unresolved`, `#find_resolved` | Three states that exclude each other, each read under a row lock, in that order |
 | The users an error type has reached, for a capture with a user id | `Services::PriorityScoreCalculator.unique_users_affected` | The error's severity depends on it |
 | The stored contexts past the newest few, with a context feature on | `Commands::RecordOccurrenceContext#trim` | To delete them |

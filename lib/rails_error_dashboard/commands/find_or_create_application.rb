@@ -2,22 +2,22 @@
 
 module RailsErrorDashboard
   module Commands
-    # Command: Find an existing application by name or create a new one
-    # Caches application IDs (not objects) to avoid stale ActiveRecord references.
+    # Command: Find an existing application by name or create a new one.
+    #
+    # The one lookup everything RED files under an application uses: captures,
+    # the storm flush, the crash import and the diagnostic dumps. By name, in the
+    # database, and never through Rails.cache (hardening-1-0-rc2/REQ-112). A
+    # cached id saved no query (the row was read again by it), was wrong when
+    # another database had cached it or the row had been renamed, and made a
+    # capture depend on the host's cache: one that raised lost it, and one that
+    # hung was waited for on the request. The name has a unique index.
+    #
+    # Losing the race to create the name is handled here. Any other failure of
+    # the database reaches the caller at once: asking again would wait for a
+    # starved pool twice (hardening-1-0-rc2/REQ-21).
     class FindOrCreateApplication
-      CACHE_PREFIX = "error_dashboard/application_id"
-      CACHE_EXPIRY = 1.hour
-
-      def self.call(name)
+      def self.call(name = RailsErrorDashboard.resolved_application_name)
         new(name).call
-      end
-
-      # Creates the application, or returns the row another process stored
-      # first. For a caller whose lookup failed and that found none stored: it
-      # leaves the cache alone, which may be what failed
-      # (hardening-1-0-rc2/REQ-112).
-      def self.create(name)
-        new(name).create
       end
 
       def initialize(name)
@@ -25,8 +25,10 @@ module RailsErrorDashboard
       end
 
       def call
-        find_from_cache || find_from_database || remember(create)
+        Application.find_by(name: @name) || create
       end
+
+      private
 
       # Another process can store the application between the lookup and the
       # INSERT. The unique index then refuses ours, or the uniqueness
@@ -47,30 +49,6 @@ module RailsErrorDashboard
         stored_by_another_process || raise
       end
 
-      private
-
-      def cache_key
-        "#{CACHE_PREFIX}/#{@name}"
-      end
-
-      def find_from_cache
-        cached_id = Rails.cache.read(cache_key)
-        return nil unless cached_id
-
-        record = Application.find_by(id: cached_id)
-        if record
-          record
-        else
-          Rails.cache.delete(cache_key)
-          nil
-        end
-      end
-
-      def find_from_database
-        found = Application.find_by(name: @name)
-        found && remember(found)
-      end
-
       # A caller's transaction on MySQL and MariaDB (REPEATABLE READ) keeps the
       # snapshot it read before the row was committed; only a locking read sees
       # past it. This spelling works on every version of both. The other
@@ -83,11 +61,6 @@ module RailsErrorDashboard
 
       def mysql?
         Application.connection.adapter_name.match?(/mysql|trilogy/i)
-      end
-
-      def remember(application)
-        Rails.cache.write(cache_key, application.id, expires_in: CACHE_EXPIRY)
-        application
       end
     end
   end

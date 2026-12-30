@@ -41,7 +41,6 @@ module RailsErrorDashboard
       OWN_CACHE_KEY = %r{
         (?:\A|:)
         (?:
-          error_dashboard/application_id/ |
           red/(?:cache_gen\z|(?:columns|retention_overdue|issue_state|issue_comments)/) |
           (?:dashboard_stats/[^/]*|analytics_stats/\d+/[^/]*|filter_options/[^/]*)/(?:0|\d{13,})(?:/|\z) |
           source_code/#{Regexp.escape(RailsErrorDashboard::VERSION)}/ |

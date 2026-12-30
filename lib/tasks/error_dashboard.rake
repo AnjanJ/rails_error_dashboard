@@ -132,10 +132,7 @@ namespace :rails_error_dashboard do
     # 5. Application registration
     print "  Application registration... "
     begin
-      app_name = config.application_name ||
-                 ENV["APPLICATION_NAME"] ||
-                 (defined?(Rails) && Rails.application.class.module_parent_name) ||
-                 "Unknown"
+      app_name = RailsErrorDashboard.resolved_application_name
 
       current_app = RailsErrorDashboard::Application.find_by(name: app_name)
       if current_app
@@ -571,11 +568,7 @@ namespace :rails_error_dashboard do
 
     dump = RailsErrorDashboard::Services::DiagnosticDumpGenerator.call
 
-    app_name = RailsErrorDashboard.configuration.application_name ||
-               ENV["APPLICATION_NAME"] ||
-               (defined?(Rails) && Rails.application.class.module_parent_name) ||
-               "Unknown"
-    app = RailsErrorDashboard::Commands::FindOrCreateApplication.call(app_name)
+    app = RailsErrorDashboard::Commands::FindOrCreateApplication.call
 
     RailsErrorDashboard::DiagnosticDump.create!(
       application_id: app.id,
@@ -586,7 +579,7 @@ namespace :rails_error_dashboard do
 
     puts "\n" + JSON.pretty_generate(dump)
     puts "\n  Diagnostic dump saved to database."
-    puts "  Application: #{app_name}"
+    puts "  Application: #{app.name}"
     puts "  Note: #{ENV['NOTE'] || '(none)'}"
     puts "\n" + "=" * 70 + "\n"
   end

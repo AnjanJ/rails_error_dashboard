@@ -15,7 +15,7 @@ Multi-app support is designed for high-concurrency scenarios with multiple Rails
 ### Key Design Decisions
 
 1. **Row-Level Locking**: Uses pessimistic locking scoped to `(application_id, error_hash)` - apps never block each other
-2. **Cached Application Lookups**: each app's id is cached by name for 1 hour, so the lookup by name is skipped
+2. **Application Lookups by Name**: each capture finds its application by name, one query on a unique index. `Rails.cache` isn't used, so an error is recorded under the right application whatever state your cache is in
 3. **Composite Indexes**: Optimized indexes on `[application_id, occurred_at]` and `[application_id, resolved]`
 4. **Per-App Deduplication**: Error hashes include application_id to track same errors independently across apps
 5. **One Row per Write**: each write locks a single error row. Two processes creating the same new error at once are stopped by a unique index on the error group (PostgreSQL and SQLite) and a retry on `RecordNotUnique`
@@ -95,8 +95,8 @@ If lower:
 - Applications table should be tiny (usually <100 rows)
 - All reads should hit cache
 
-RED's `Rails.cache` entry (1-hour TTL) saves the lookup by name. A cache hit still loads the
-application row by id, so it doesn't remove the database round trip.
+A capture reads its application's row by name, once. Up to 1.0.0-rc.2 the row's id was kept in
+`Rails.cache`, which saved no query: the row was read again by that id.
 
 ### Lock Monitoring
 
@@ -149,26 +149,28 @@ Our design prevents deadlocks by:
 
 ## Rails Application Monitoring
 
-### Cache Performance
+### Application Lookup Performance
 
-Monitor Rails cache for application lookups:
+Time the lookup every capture makes:
 
 ```ruby
-# In Rails console. Deletes only this entry: Rails.cache.clear would empty your
-# whole app's cache.
-key = "error_dashboard/application_id/TestApp"
-Rails.cache.delete(key)
-app1 = RailsErrorDashboard::Application.find_or_create_by_name("TestApp")
-app2 = RailsErrorDashboard::Application.find_or_create_by_name("TestApp") # Should hit cache
+# In Rails console. The first call creates the application if there is none.
+require 'benchmark'
 
-# Verify cache: the entry holds the application's id
-Rails.cache.read(key)  # => app1.id
+name = RailsErrorDashboard.resolved_application_name
+RailsErrorDashboard::Application.find_or_create_by_name(name)
+
+ActiveRecord::Base.logger.silence do
+  seconds = Benchmark.realtime do
+    1000.times { RailsErrorDashboard::Application.find_or_create_by_name(name) }
+  end
+  puts "#{seconds.round(2)} ms per lookup"
+end
 ```
 
 **Expected**:
-- First call: lookup by name (or create)
-- Second call: cache hit (within 1 hour), then a lookup by id
-- With a null cache store (Rails 7 apps in development, unless you run `bin/rails dev:cache`), nothing is cached
+- One query per call, by name, on the unique index
+- About the round trip to your database: 0.1 ms to a database on the same machine
 
 ### Query Object Performance
 
@@ -253,9 +255,9 @@ end
    - P50, P95, P99 for `LogError.call`
    - Target: P95 < 50ms, P99 < 200ms
 
-2. **Application Cache Hit Rate**
-   - Percentage of `find_or_create_by_name` that hit cache
-   - Target: > 95%
+2. **Application Lookup Time**
+   - Duration of `find_or_create_by_name`, one query by name
+   - Target: about one round trip to your database
 
 3. **Query Performance**
    - Dashboard stats query time
@@ -313,9 +315,9 @@ Set up alerts for:
    - Alert if P95 > 200ms for 5 minutes
    - Action: Check database load, slow queries
 
-2. **Cache Miss Rate**
-   - Alert if cache hit rate < 90% for 10 minutes
-   - Action: Check Rails cache backend, memory
+2. **Slow Application Lookups**
+   - Alert if P95 > 20ms for 10 minutes
+   - Action: Check the network to the database, its load, and the unique index on the applications' `name`
 
 3. **Dashboard Query Slowness**
    - Alert if dashboard stats > 500ms
@@ -343,9 +345,8 @@ Use this checklist to verify multi-app performance:
 
 ### Rails Application Layer
 
-- [ ] Application lookups use `find_or_create_by_name` (cached)
-- [ ] Cache backend configured (Redis, Memcached, or memory)
-- [ ] Cache expiry set to 1 hour
+- [ ] Application lookups use `find_or_create_by_name` (one query, by name)
+- [ ] Cache backend configured (Redis, Memcached, or memory), for the dashboard's statistics; captures don't need it
 - [ ] Query objects use `base_scope` helper
 - [ ] All dashboard queries scoped by application_id
 - [ ] Row-level locking in `FindOrIncrementError` (which `ErrorLog.find_or_increment_by_hash` calls)
@@ -354,7 +355,7 @@ Use this checklist to verify multi-app performance:
 ### Monitoring
 
 - [ ] APM tracking for error writes
-- [ ] Dashboard for cache hit rate
+- [ ] Dashboard for application lookup time
 - [ ] Alerts for slow queries
 - [ ] Alerts for lock contention
 - [ ] Periodic index usage review
@@ -381,7 +382,10 @@ fingerprint already includes the application.
 2. Check database load and connection pool
 3. Enable async logging in config
 
-### Problem: High Cache Miss Rate
+### Problem: Dashboard Statistics Are Never Cached
+
+The dashboard's statistics are kept in `Rails.cache`. Recording errors doesn't use it to find the
+application.
 
 **Diagnosis**:
 ```ruby
@@ -435,12 +439,15 @@ These are reference benchmarks from testing multi-app support:
 
 *Test environment: PostgreSQL 14, 4 CPU, 8GB RAM, local network*
 
-### Cache Performance
+### Application Lookup
 
-| Operation | Without Cache | With Cache | Speedup |
-|-----------|---------------|------------|---------|
-| Application lookup | 2.5ms | 0.05ms | 50x |
-| 1000 lookups | 2500ms | 50ms | 50x |
+| Database | Median time per lookup |
+|----------|------------------------|
+| SQLite | 0.08ms |
+| PostgreSQL | 0.12ms |
+| MySQL | 0.13ms |
+
+*1,000 lookups by name, seven times, with the database on the same machine (Apple silicon, Rails 8.1)*
 
 ### Query Performance
 

@@ -184,11 +184,11 @@ RSpec.describe RailsErrorDashboard::Commands::FindOrCreateApplication, "two proc
       .to contain_exactly([ "first", "Raced App" ], [ "second", "Raced App" ])
   end
 
-  # No application is stored and both lookups fail, so each capture creates its
-  # own, the same one.
-  it "files two first captures whose lookups fail under the one stored row (hardening-1-0-rc2/REQ-112)" do
+  # The cache can't be asked, and no application is stored: each capture creates
+  # its own, the same one.
+  it "files two first captures under the one stored row while Rails.cache raises (hardening-1-0-rc2/REQ-112)" do
     postgresql_only
-    allow(applications).to receive(:find_or_create_by_name).and_raise(IOError, "cache down")
+    %i[read write].each { |operation| allow(Rails.cache).to receive(operation).and_raise(IOError, "cache down") }
 
     results = at_once(-> { capture("first") }, -> { capture("second") })
 
@@ -210,7 +210,6 @@ RSpec.describe RailsErrorDashboard::Commands::FindOrCreateApplication, "two proc
     end
 
     expect(result).to eq(stored)
-    expect(Rails.cache.read("error_dashboard/application_id/Raced App")).to eq(stored.id)
     expect(applications.pluck(:name)).to contain_exactly("Raced App", "Written Afterwards")
   end
 

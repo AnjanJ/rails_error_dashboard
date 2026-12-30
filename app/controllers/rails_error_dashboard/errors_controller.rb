@@ -763,14 +763,8 @@ module RailsErrorDashboard
 
       dump = Services::DiagnosticDumpGenerator.call
 
-      app_name = RailsErrorDashboard.configuration.application_name ||
-                 ENV["APPLICATION_NAME"] ||
-                 (defined?(Rails) && Rails.application.class.module_parent_name) ||
-                 "Unknown"
-      app = Commands::FindOrCreateApplication.call(app_name)
-
       DiagnosticDump.create!(
-        application_id: app.id,
+        application_id: Commands::FindOrCreateApplication.call.id,
         dump_data: dump.to_json,
         captured_at: Time.current,
         note: params[:note].presence

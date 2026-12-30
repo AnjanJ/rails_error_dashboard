@@ -4,8 +4,9 @@ require "rails_helper"
 require "tmpdir"
 
 # hardening-1-0-rc2/REQ-121. A trail is what the host did before the error. RED
-# reads its application's id from Rails.cache while the trail is still open, so
-# every sync capture used to end with a cache read of RED's own.
+# uses Rails.cache while a trail is open: a capture with live updates on asks it
+# which columns the error list shows, so the next error of the same request used
+# to have RED's own cache reads in its trail.
 RSpec.describe "RED's own cache keys in a capture's breadcrumbs", type: :request do
   let(:config) { RailsErrorDashboard.configuration }
   let(:collector) { RailsErrorDashboard::Services::BreadcrumbCollector }
@@ -55,16 +56,20 @@ RSpec.describe "RED's own cache keys in a capture's breadcrumbs", type: :request
   stores.each do |name, build|
     it "are left out of a sync capture, and the host's kept, in a #{name} store" do
       allow(Rails).to receive(:cache).and_return(build.call(@cache_dir))
+      allow(RailsErrorDashboard::Services::ErrorBroadcaster).to receive(:available?).and_return(true)
+      stub_const("Turbo::StreamsChannel", Class.new) unless defined?(Turbo::StreamsChannel)
+      %i[broadcast_prepend_to broadcast_replace_to].each { |name| allow(Turbo::StreamsChannel).to receive(name) }
 
       own = []
       2.times do |index|
-        collector.init_buffer
         Rails.cache.read("users/#{index}")
         Rails.cache.write("carts/#{index}", 1)
         own.concat(keys_used { RailsErrorDashboard::Commands::LogError.call(StandardError.new("own keys #{%w[a b][index]}")) })
       end
 
-      expect(own.grep(/application_id/).size).to be >= 3 # a read each, and the first one's write
+      # Of each capture: the first one's would be in the second one's trail.
+      expect(own.map { |key| CGI.unescape(key) }.grep(%r{red/columns/}).size).to be >= 2
+      expect(own.grep(/application_id/)).to eq([]) # the application is looked up in the database (REQ-112)
       trails = RailsErrorDashboard::ErrorLog.where("message LIKE 'own keys%'").order(:id).map { |error| JSON.parse(error.breadcrumbs) }
       expect(trails.map { |trail| trail.select { |crumb| crumb["c"] == "cache" }.map { |crumb| crumb["m"][/\A\w+ \w+/] } })
         .to eq([ [ "cache read", "cache write" ] ] * 2)
@@ -110,7 +115,6 @@ RSpec.describe "RED's own cache keys in a capture's breadcrumbs", type: :request
       limiter = RailsErrorDashboard::Middleware::RateLimiter.new(->(_env) { [ 200, {}, [] ] })
       config.enable_rate_limiting = true
       keys_used do
-        RailsErrorDashboard::Commands::FindOrCreateApplication.call("Own Cache Keys")
         RailsErrorDashboard::Services::AnalyticsCacheManager.clear
         RailsErrorDashboard::Services::ErrorBroadcaster.column_visibility(nil)
         RailsErrorDashboard::Services::ErrorBroadcaster.column_visibility(7)
@@ -163,9 +167,8 @@ RSpec.describe "RED's own cache keys in a capture's breadcrumbs", type: :request
           used = (own_keys + page_keys).map { |key| CGI.unescape(key) }
 
           %w[
-            error_dashboard/application_id/ red/cache_gen red/columns/ red/retention_overdue/ red/issue_state/
-            red/issue_comments/ dashboard_stats/ analytics_stats/ filter_options/ rate_limit: source_code/ git_blame/
-            views/rails_error_dashboard/
+            red/cache_gen red/columns/ red/retention_overdue/ red/issue_state/ red/issue_comments/ dashboard_stats/
+            analytics_stats/ filter_options/ rate_limit: source_code/ git_blame/ views/rails_error_dashboard/
           ].each { |own| expect(used).to include(a_string_including(own)) }
           expect(crumbs.map(&:first)).to include("controller") # the pages did have a trail
           expect(crumbs.select { |category, _| category == "cache" }).to eq([])
@@ -184,7 +187,6 @@ RSpec.describe "RED's own cache keys in a capture's breadcrumbs", type: :request
         app/views/rails_error_dashboard/errors/_error_info.html.erb
         app/views/rails_error_dashboard/errors/_request_context.html.erb
         app/views/rails_error_dashboard/errors/_similar_errors.html.erb
-        lib/rails_error_dashboard/commands/find_or_create_application.rb
         lib/rails_error_dashboard/middleware/rate_limiter.rb
         lib/rails_error_dashboard/queries/analytics_stats.rb
         lib/rails_error_dashboard/queries/dashboard_stats.rb

@@ -102,7 +102,7 @@ module RailsErrorDashboard
           # aside like any other failure, and the next file asks again.
           application = nil
           Dir.glob(pattern).each do |file|
-            import_crash_file(file) { application ||= resolve_application }
+            import_crash_file(file) { application ||= Commands::FindOrCreateApplication.call }
           end
         rescue => e
           RailsErrorDashboard::Logger.debug(
@@ -264,9 +264,8 @@ module RailsErrorDashboard
             source: "crash_capture"
           }.compact
 
-          # The import's application: the block hands over the one import!
-          # holds for all its files.
-          application = block_given? ? yield : resolve_application
+          # The application import! holds for all its files.
+          application = yield
 
           occurred_at = parse_timestamp(data["timestamp"])
 
@@ -347,13 +346,6 @@ module RailsErrorDashboard
           )
           # Rename to .failed to prevent infinite reimport while preserving data for debugging
           File.rename(file, "#{file}.failed") rescue nil
-        end
-
-        # Resolve application (same as LogError does)
-        def resolve_application
-          app_name = RailsErrorDashboard.configuration.application_name ||
-                     (defined?(Rails) && Rails.application ? Rails.application.class.module_parent_name : "Unknown")
-          Commands::FindOrCreateApplication.call(app_name)
         end
 
         def parse_timestamp(ts)

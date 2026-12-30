@@ -177,9 +177,9 @@ assert "H6: different apps -> different hashes", hash1 != hash2,
 puts ""
 
 # ---------------------------------------------------------------------------
-# H7: FindOrCreateApplication caching
+# H7: FindOrCreateApplication finds what it created
 # ---------------------------------------------------------------------------
-PreReleaseTestHarness.section("H7: FindOrCreateApplication caching")
+PreReleaseTestHarness.section("H7: FindOrCreateApplication finds what it created")
 
 Rails.cache.clear
 
@@ -189,10 +189,11 @@ assert_no_crash("H7: first call creates app") do
   assert "H7: correct name", result.name == "CachingTestApp"
 end
 
-# Second call should use cache (no DB query)
-assert_no_crash("H7: second call uses cache") do
+# By name, in the database: the lookup does not use Rails.cache.
+assert_no_crash("H7: second call finds it") do
   result = RailsErrorDashboard::Commands::FindOrCreateApplication.call("CachingTestApp")
-  assert "H7: returns same app from cache", result.name == "CachingTestApp"
+  assert "H7: returns the same app", result.name == "CachingTestApp" &&
+    RailsErrorDashboard::Application.where(name: "CachingTestApp").count == 1
 end
 
 puts ""

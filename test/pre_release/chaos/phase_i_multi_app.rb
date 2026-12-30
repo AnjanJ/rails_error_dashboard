@@ -111,9 +111,9 @@ end
 puts ""
 
 # ---------------------------------------------------------------------------
-# I5: FindOrCreateApplication caching works for both apps
+# I5: FindOrCreateApplication works for both apps
 # ---------------------------------------------------------------------------
-PreReleaseTestHarness.section("I5: Application caching")
+PreReleaseTestHarness.section("I5: Application lookup")
 
 Rails.cache.clear
 
@@ -127,11 +127,11 @@ assert_no_crash("I5: FindOrCreate Beta") do
   assert "I5: returns Beta", result.name == beta_app_name
 end
 
-# Verify cache doesn't mix them up
-assert_no_crash("I5: cached Alpha != cached Beta") do
+# Verify a second lookup doesn't mix them up
+assert_no_crash("I5: Alpha != Beta") do
   alpha = RailsErrorDashboard::Commands::FindOrCreateApplication.call("MultiAppAlpha")
   beta = RailsErrorDashboard::Commands::FindOrCreateApplication.call(beta_app_name)
-  assert "I5: different cached records", alpha.id != beta.id
+  assert "I5: different records", alpha.id != beta.id
 end
 puts ""
 

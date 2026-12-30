@@ -39,7 +39,7 @@ RSpec.describe "The guide for a host that runs Prosopite or Bullet" do
 
   it "names, for each statement RED repeats on purpose, a method that exists" do
     expect(named_methods.map { |owner, separator, name| "#{owner}#{separator}#{name}" }).to match_array(%w[
-      Commands::FindOrCreateApplication#find_from_cache
+      Commands::FindOrCreateApplication#call
       Commands::FindOrIncrementError#find_wont_fix
       Commands::FindOrIncrementError#find_unresolved
       Commands::FindOrIncrementError#find_resolved

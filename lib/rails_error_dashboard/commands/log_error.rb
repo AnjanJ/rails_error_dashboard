@@ -162,7 +162,7 @@ module RailsErrorDashboard
         # "password=[FILTERED]" are different fingerprints.
         #
         # application_id is deliberately absent. Resolving it means
-        # Application.find_or_create_by_name -- a DB write -- and this runs on
+        # FindOrCreateApplication -- a DB write -- and this runs on
         # the request thread, where the gem promises no I/O. The worker
         # completes the hash with the application resolved, exactly as
         # FlushStormCounts#canonical_hash does for storm counts -- except for a
@@ -600,8 +600,12 @@ module RailsErrorDashboard
 
         error_context = ValueObjects::ErrorContext.new(@context, @context[:source])
 
-        # Find or create application (cached lookup)
-        application = find_or_create_application
+        # When the application can't be looked up, the capture ends as after
+        # any failed write, in the rescue below: one failure line and nil, or a
+        # raise in a worker, whose job tries again. It isn't filed under another
+        # application (hardening-1-0-rc2/REQ-112), nor asked for twice: on a
+        # starved pool that waits twice, on the request's thread (REQ-21).
+        application = FindOrCreateApplication.call
         span&.set_attribute("rails_error_dashboard.application", application.name.to_s) if application.respond_to?(:name)
 
         # Build error attributes
@@ -1058,41 +1062,6 @@ module RailsErrorDashboard
           ),
           nil
         ]
-      end
-
-      # The application this capture is filed under. When it can't be looked up,
-      # see #application_after_failed_lookup; with none to take, the error
-      # reaches #call's rescue, as any failed write does: one failure line and
-      # nil, or a raise in a worker when it is the store's, so the job tries
-      # again.
-      #
-      # A connection timeout goes there at once: another read would wait on the
-      # same starved pool for checkout_timeout again, on the request's thread
-      # (hardening-1-0-rc2, REQ-21).
-      def find_or_create_application
-        name = RailsErrorDashboard.resolved_application_name
-        Application.find_or_create_by_name(name)
-      rescue ActiveRecord::ConnectionTimeoutError
-        raise
-      rescue => e
-        Services::CaptureFailureLog.report("Commands::LogError#find_or_create_application", e, @exception) do
-          "Failed to find/create application: #{e.message}"
-        end
-        application_after_failed_lookup(name) || raise
-      end
-
-      # The capture's own application, or the only one there is. Never one of
-      # several: in a database that applications share, the error would be filed
-      # under another one. With none stored, a new install's first capture, its
-      # own is created, under its real name (hardening-1-0-rc2/REQ-112).
-      def application_after_failed_lookup(name)
-        own = Application.find_by(name: name)
-        return own if own
-
-        stored = Application.limit(2).to_a
-        return Commands::FindOrCreateApplication.create(name) if stored.empty?
-
-        stored.first if stored.one?
       end
 
       # Trigger notification callbacks for error logging

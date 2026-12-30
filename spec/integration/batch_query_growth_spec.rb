@@ -538,11 +538,11 @@ RSpec.describe "Batch query growth" do
     # next file asks again, so one failure doesn't set every file aside.
     it "sets aside only the file whose application lookup failed" do
       calls = 0
-      allow(find_application).to receive(:call).and_wrap_original do |original, name|
+      allow(find_application).to receive(:call).and_wrap_original do |original, *args|
         calls += 1
         raise ActiveRecord::ConnectionNotEstablished, "store down" if calls == 1
 
-        original.call(name)
+        original.call(*args)
       end
       crash_files(3, "C")
 

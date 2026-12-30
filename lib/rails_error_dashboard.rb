@@ -243,8 +243,9 @@ module RailsErrorDashboard
 
   # The name errors are filed under: config.application_name, then the
   # APPLICATION_NAME variable, then the Rails app's module name. Capture, the
-  # storm and event flushers, and the backfill all use this one chain, or the
-  # same app's rows end up under two Applications, or under none.
+  # storm and event flushers, the crash import, the diagnostic dumps and the
+  # backfill all use this one chain, or the same app's rows end up under two
+  # Applications, or under none.
   #
   # @return [String]
   def self.resolved_application_name

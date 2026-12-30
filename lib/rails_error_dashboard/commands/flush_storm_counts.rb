@@ -69,7 +69,7 @@ module RailsErrorDashboard
       GROUP_STATE = %i[id environment error_hash status resolved].freeze
 
       def call
-        application = resolve_application
+        application = FindOrCreateApplication.call
         @batch_entries = @entries
         chunks = in_chunks(application)
         committed = 0
@@ -245,7 +245,7 @@ module RailsErrorDashboard
           # If this write fails, the chunk rolls back and stays replayable.
           # Counts whose unreliability we cannot record are worth retrying, not
           # committing silently.
-          record_timing_gap!(counted) if @buckets_incomplete && counted.positive?
+          record_timing_gap!(counted, application) if @buckets_incomplete && counted.positive?
 
           finalize_batch!(ledger, counted)
         end
@@ -1013,10 +1013,6 @@ module RailsErrorDashboard
         RailsErrorDashboard.configuration.current_environment
       end
 
-      def resolve_application
-        Application.find_or_create_by_name(RailsErrorDashboard.resolved_application_name)
-      end
-
       # Record the interval whose per-event timing was lost.
       #
       # Keyed by the interval, NOT by a storm episode: the gate can shed events
@@ -1026,7 +1022,7 @@ module RailsErrorDashboard
       #
       # Bounds come from the entries themselves, so the gap describes when the
       # events actually happened rather than when the worker got to them.
-      def record_timing_gap!(counted)
+      def record_timing_gap!(counted, application)
         return unless EventTimingGap.table_exists?
 
         times = @entries.filter_map do |entry|
@@ -1040,7 +1036,7 @@ module RailsErrorDashboard
 
         now = Time.current
         EventTimingGap.create!(
-          application_id: resolve_application&.id,
+          application_id: application.id,
           covered_from: (first_seen + times).min || now,
           covered_until: times.max || now,
           events_affected: counted
