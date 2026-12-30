@@ -62,13 +62,14 @@ Each app runs through these phases:
 
 - Report pass/fail summary and assertion counts
 - If failures occur, show the failing phase and assertion details
-- Phase F failures often indicate stale Puma processes — check with `lsof -ti :<port>`
+- A failed run keeps its folder and prints its path. Each server start has its own log there, `<app>/log/server-1.log`, `server-2.log`, …; "Server failed to start" prints the end of it
+- Runs in different checkouts can overlap: each server takes a free port, and a run stops only the servers it started. A run killed with SIGKILL can leave its server behind on a random port; it doesn't affect later runs
 
 ## Notes
 
-- Apps are created in `/tmp/pre_release_test_$$` (auto-cleaned)
+- Apps are created in `/tmp/pre_release_test_XXXXXX`, a new folder per run (removed when the run passes)
 - ALL apps run in `RAILS_ENV=production`
 - ALL features enabled (analytics, source code, git blame, webhooks, rate limiting)
-- Phase F starts a real Puma server — always kills stale servers first
+- Phases D, F and P run against a real Puma server, started and stopped by `test/pre_release/lib/server.sh` on a port the OS picks
 - Templates: `test/pre_release/templates/full_*_initializer.rb`
 - Test harness: `test/pre_release/lib/test_harness.rb`

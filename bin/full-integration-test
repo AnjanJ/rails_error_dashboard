@@ -22,7 +22,11 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 GEM_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 TEMPLATES_DIR="$GEM_DIR/test/pre_release/templates"
 INTEGRATION_TEST="$GEM_DIR/test/pre_release/chaos/integration_tests.rb"
-TEST_DIR="/tmp/integration_test_$$"
+# start_server, stop_server, and the EXIT trap that stops what is left running
+source "$GEM_DIR/test/pre_release/lib/server.sh"
+# Everything this run writes is in here: apps, results and logs. mktemp, so no
+# other run, now or earlier, has the same one (hardening-1-0-rc2/REQ-140).
+TEST_DIR=$(mktemp -d /tmp/integration_test_XXXXXX) || exit 1
 TARGET="${1:-all}"
 
 # ALL test apps run in production mode
@@ -412,42 +416,18 @@ RUBY
 # ---------------------------------------------------------------------------
 run_integration_tests() {
   local app_dir=$1
-  local port=$2
-  local label=$3
+  local label=$2
 
-  # Kill any stale server on this port
-  lsof -ti :"$port" | xargs kill -9 2>/dev/null || true
-  sleep 1
-
-  log_step "Starting Rails server on port $port..."
-  (cd "$app_dir" && bin/rails server -p "$port" >> "$app_dir/log/server.log" 2>&1) &
-  local server_pid=$!
-
-  # Wait for server to start
-  local max_wait=20
-  local waited=0
-  while [ $waited -lt $max_wait ]; do
-    if curl -s -o /dev/null "http://localhost:$port/up" 2>/dev/null; then
-      break
-    fi
-    sleep 1
-    waited=$((waited + 1))
-  done
-
-  if [ $waited -ge $max_wait ]; then
-    log_error "Server failed to start on port $port"
-    tail -30 "$app_dir/log/server.log" 2>/dev/null || true
+  if ! start_server "$app_dir"; then
     echo "0:1:ERR" >> "$RESULTS_FILE"
-    kill "$server_pid" 2>/dev/null || true
     return 1
   fi
-  log_success "Server running on port $port (pid: $server_pid)"
 
   # Run integration tests
   log_step "Running integration tests..."
   local output
   local exit_code=0
-  output=$(PORT="$port" ruby "$INTEGRATION_TEST" 2>&1) || exit_code=$?
+  output=$(PORT="$SERVER_PORT" ruby "$INTEGRATION_TEST" 2>&1) || exit_code=$?
 
   # Parse results
   local results_line
@@ -473,10 +453,7 @@ run_integration_tests() {
 
   # Stop server
   log_step "Stopping server..."
-  kill "$server_pid" 2>/dev/null || true
-  wait "$server_pid" 2>/dev/null || true
-  lsof -ti :"$port" | xargs kill -9 2>/dev/null || true
-  sleep 1
+  stop_server "$SERVER_PID"
 }
 
 # ---------------------------------------------------------------------------
@@ -493,7 +470,7 @@ test_shared_db() {
   inject_test_fixtures "$app_dir"
   seed_test_data "$app_dir"
 
-  run_integration_tests "$app_dir" 3100 "Shared DB"
+  run_integration_tests "$app_dir" "Shared DB"
 }
 
 # ---------------------------------------------------------------------------
@@ -582,7 +559,7 @@ RUBY
   inject_test_fixtures "$app_dir"
   seed_test_data "$app_dir"
 
-  run_integration_tests "$app_dir" 3101 "Separate DB"
+  run_integration_tests "$app_dir" "Separate DB"
 }
 
 # ---------------------------------------------------------------------------
@@ -596,7 +573,6 @@ echo -e "  Target: ${BOLD}$TARGET${NC}"
 echo -e "  Environment: ${BOLD}${YELLOW}PRODUCTION${NC}"
 echo ""
 
-mkdir -p "$TEST_DIR"
 echo -n "" > "$RESULTS_FILE"
 
 START_TIME=$(date +%s)
@@ -614,6 +590,7 @@ case "$TARGET" in
     ;;
   *)
     echo "Usage: bin/full-integration-test [all|shared_db|separate_db]"
+    rm -rf "$TEST_DIR"
     exit 1
     ;;
 esac

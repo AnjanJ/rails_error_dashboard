@@ -25,7 +25,7 @@ RSpec.describe "The chaos tests' app creation" do
       env = { "PATH" => "#{bin}:#{ENV.fetch('PATH')}", "RED_CHAOS_PINNED_RUBY" => "1" }
       output, status = Open3.capture2e(env, bash, script, target, chdir: dir)
       # A failed run keeps its test directory for debugging; this one's is ours.
-      kept = output[%r{Test directory: \S*(/tmp/pre_release_test_\d+)}, 1]
+      kept = output[%r{Test directory: \S*(/tmp/pre_release_test_\w+)}, 1]
       FileUtils.rm_rf(kept) if kept
       [ output, status ]
     end

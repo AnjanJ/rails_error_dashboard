@@ -57,18 +57,12 @@ if [ -z "${RED_CHAOS_PINNED_RUBY:-}" ]; then
 fi
 TEMPLATES_DIR="$GEM_DIR/test/pre_release/templates"
 
-# Ports this run started a server on. However the run ends, interrupted
-# included, nothing is left listening on them.
-STARTED_PORTS=()
-cleanup_servers() {
-  local port
-  for port in "${STARTED_PORTS[@]:-}"; do
-    [ -n "$port" ] && { lsof -ti :"$port" | xargs kill 2>/dev/null || true; }
-  done
-}
-trap cleanup_servers EXIT
+# start_server, stop_server, and the EXIT trap that stops what is left running
+source "$GEM_DIR/test/pre_release/lib/server.sh"
 CHAOS_DIR="$GEM_DIR/test/pre_release/chaos"
-TEST_DIR="/tmp/pre_release_test_$$"
+# Everything this run writes is in here: apps, results and logs. mktemp, so no
+# other run, now or earlier, has the same one (hardening-1-0-rc2/REQ-140).
+TEST_DIR=$(mktemp -d /tmp/pre_release_test_XXXXXX) || exit 1
 TARGET="${1:-all}"
 
 # ALL test apps run in production mode — this is how users run the gem
@@ -294,8 +288,8 @@ install_gem() {
   cp "$initializer_file" "$app_dir/config/initializers/rails_error_dashboard.rb"
 
   log_step "Running migrations..."
-  if ! (cd "$app_dir" && bin/rails db:migrate > /tmp/red_chaos_migrate.log 2>&1); then
-    tail -20 /tmp/red_chaos_migrate.log
+  if ! (cd "$app_dir" && bin/rails db:migrate > "$TEST_DIR/red_chaos_migrate.log" 2>&1); then
+    tail -20 "$TEST_DIR/red_chaos_migrate.log"
     log_error "db:migrate FAILED — aborting (a silent failure here masks missing tables)"
     exit 1
   fi
@@ -361,68 +355,18 @@ run_chaos_tests() {
 }
 
 # ---------------------------------------------------------------------------
-# Wait for a server this script started until it answers /up.
-# Args: port pid [seconds]
-#
-# Returns 0 once it answers, 1 when its process has exited or the deadline
-# has passed. The deadline is SERVER_BOOT_TIMEOUT seconds, 120 unless set.
-#
-# This was a fixed wait: 3 seconds, a look, 5 more, a look, and then "Server
-# failed to start". A production boot on a loaded machine takes longer than 8
-# seconds, and a server that was still booting failed its whole app
-# (hardening-1-0-rc2/REQ-105). A server that dies is still reported at once.
-# ---------------------------------------------------------------------------
-wait_for_server() {
-  local port=$1
-  local pid=$2
-  local deadline=${3:-${SERVER_BOOT_TIMEOUT:-120}}
-  local started=$SECONDS
-
-  while true; do
-    if curl -s -o /dev/null --max-time 5 "http://localhost:$port/up" 2>/dev/null; then
-      return 0
-    fi
-    kill -0 "$pid" 2>/dev/null || return 1
-    # SECONDS counts whole seconds, so it can tick within moments of
-    # `started`: -ge gave up as much as a second before the deadline. -gt
-    # waits at least the deadline, and at most about a second more.
-    [ $((SECONDS - started)) -gt "$deadline" ] && return 1
-    sleep 0.5
-  done
-}
-
-# ---------------------------------------------------------------------------
 # Run HTTP tests against a running server
-# Args: app_dir port
+# Args: app_dir [phase_files...], to run before Phase D against the same server
 # ---------------------------------------------------------------------------
 run_http_tests() {
   local app_dir=$1
-  local port=${2:-3000}
-  shift $(( $# < 2 ? $# : 2 ))
-  # Further args: phase files to run before Phase D, against the same server.
+  shift
   local extra_phases=("$@")
 
-  # Kill any stale server on this port from previous test runs
-  lsof -ti :"$port" | xargs kill -9 2>/dev/null || true
-  sleep 1
-
-  log_step "Starting Rails server on port $port..."
-  # exec: the subshell becomes the server, so $! is Puma's pid. Without it,
-  # killing $! killed only the subshell and Puma kept the port.
-  (cd "$app_dir" && exec bin/rails server -p "$port" >> "$app_dir/log/server.log" 2>&1) &
-  local server_pid=$!
-  STARTED_PORTS+=("$port")
-
-  # Check if server started
-  if ! wait_for_server "$port" "$server_pid"; then
-    log_error "Server failed to start on port $port"
-    log_error "Server log:"
-    tail -20 "$app_dir/log/server.log" 2>/dev/null || true
+  if ! start_server "$app_dir"; then
     echo "0:1:ERR" >> "$RESULTS_FILE"
-    kill "$server_pid" 2>/dev/null || true
     return 1
   fi
-  log_success "Server running on port $port (pid: $server_pid)"
 
   # Seed some test data first
   log_step "Seeding test data..."
@@ -438,17 +382,12 @@ run_http_tests() {
 RUBY
   )
 
-  # Run Phase D with the correct port
   # ${a[@]+"${a[@]}"}: an empty array under `set -u` is an error in bash 3.2.
-  PORT="$port" run_chaos_tests "$app_dir" ${extra_phases[@]+"${extra_phases[@]}"} "$CHAOS_DIR/phase_d_http_endpoints.rb"
+  PORT="$SERVER_PORT" run_chaos_tests "$app_dir" ${extra_phases[@]+"${extra_phases[@]}"} "$CHAOS_DIR/phase_d_http_endpoints.rb"
 
   # Stop server
   log_step "Stopping server..."
-  kill "$server_pid" 2>/dev/null || true
-  wait "$server_pid" 2>/dev/null || true
-  # Anything still holding the port (a child Puma spawned) goes too
-  lsof -ti :"$port" | xargs kill 2>/dev/null || true
-  sleep 1
+  stop_server "$SERVER_PID"
 }
 
 # ---------------------------------------------------------------------------
@@ -700,46 +639,22 @@ ROUTES
 
 # ---------------------------------------------------------------------------
 # Run Phase F HTTP error capture tests against a running server
-# Args: app_dir port
+# Args: app_dir
 # ---------------------------------------------------------------------------
 run_http_error_tests() {
   local app_dir=$1
-  local port=${2:-3098}
 
-  # Kill any stale server on this port from previous test runs
-  lsof -ti :"$port" | xargs kill -9 2>/dev/null || true
-  sleep 1
-
-  log_step "Starting Rails server on port $port for Phase F..."
-  # Do NOT daemonize (-d) — daemonizing can cause issues with DB connections
-  # and file descriptor inheritance. Run in background instead.
-  # exec: the subshell becomes the server, so $! is Puma's pid. Without it,
-  # killing $! killed only the subshell and Puma kept the port.
-  (cd "$app_dir" && exec bin/rails server -p "$port" >> "$app_dir/log/server.log" 2>&1) &
-  local server_pid=$!
-  STARTED_PORTS+=("$port")
-
-  # Check if server started
-  if ! wait_for_server "$port" "$server_pid"; then
-    log_error "Server failed to start on port $port"
-    log_error "Server log:"
-    tail -20 "$app_dir/log/server.log" 2>/dev/null || true
+  if ! start_server "$app_dir"; then
     echo "0:1:ERR" >> "$RESULTS_FILE"
-    kill "$server_pid" 2>/dev/null || true
     return 1
   fi
-  log_success "Server running on port $port (pid: $server_pid)"
 
   # Run Phase F
-  PORT="$port" run_chaos_tests "$app_dir" "$CHAOS_DIR/phase_f_http_error_capture.rb"
+  PORT="$SERVER_PORT" run_chaos_tests "$app_dir" "$CHAOS_DIR/phase_f_http_error_capture.rb"
 
   # Stop server
   log_step "Stopping server..."
-  kill "$server_pid" 2>/dev/null || true
-  wait "$server_pid" 2>/dev/null || true
-  # Anything still holding the port (a child Puma spawned) goes too
-  lsof -ti :"$port" | xargs kill 2>/dev/null || true
-  sleep 1
+  stop_server "$SERVER_PID"
 }
 
 # ---------------------------------------------------------------------------
@@ -792,7 +707,7 @@ RUBY
   inject_test_fixtures "$app_dir"
   log_step "Running test fixture migration..."
   (cd "$app_dir" && bin/rails db:migrate 2>&1 | tail -3)
-  run_http_error_tests "$app_dir" 3096
+  run_http_error_tests "$app_dir"
 }
 
 test_full_http() {
@@ -812,10 +727,10 @@ test_full_http() {
   (cd "$app_dir" && bin/rails db:migrate 2>&1 | tail -3)
 
   # Run Phase F (HTTP error capture) — requires running server
-  run_http_error_tests "$app_dir" 3098
+  run_http_error_tests "$app_dir"
 
   # Run Phase D (dashboard endpoints) — also requires running server
-  run_http_tests "$app_dir" 3098
+  run_http_tests "$app_dir"
 }
 
 test_full_separate_db() {
@@ -919,7 +834,7 @@ test_full_api() {
 
   # Phase P (the host's API stays sessionless; the dashboard's session works),
   # then Phase D (every dashboard page), against one running server.
-  run_http_tests "$app_dir" 3097 "$CHAOS_DIR/phase_p_api_host.rb"
+  run_http_tests "$app_dir" "$CHAOS_DIR/phase_p_api_host.rb"
 }
 
 # ---------------------------------------------------------------------------
@@ -1092,8 +1007,8 @@ RUBY
       app = RailsErrorDashboard::Application.find_by!(name: "MultiAppAlpha")
       rows = RailsErrorDashboard::ErrorLog.where(application_id: app.id).pluck(:id, :environment)
       File.write(ENV.fetch("ALPHA_SNAPSHOT"), JSON.generate(rows.to_h))
-    ' > /tmp/red_chaos_snapshot.log 2>&1); then
-    tail -20 /tmp/red_chaos_snapshot.log
+    ' > "$TEST_DIR/red_chaos_snapshot.log" 2>&1); then
+    tail -20 "$TEST_DIR/red_chaos_snapshot.log"
     log_error "Could not snapshot Alpha's errors"
     echo "0:1:ERR" >> "$RESULTS_FILE"
     return
@@ -1202,8 +1117,8 @@ RUBY
 multi_app_migrate() {
   local app_dir=$1
   local task=$2
-  if ! (cd "$app_dir" && bin/rails "$task" > /tmp/red_chaos_migrate.log 2>&1); then
-    tail -20 /tmp/red_chaos_migrate.log
+  if ! (cd "$app_dir" && bin/rails "$task" > "$TEST_DIR/red_chaos_migrate.log" 2>&1); then
+    tail -20 "$TEST_DIR/red_chaos_migrate.log"
     log_error "$(basename "$app_dir"): $task FAILED"
     echo "0:1:ERR" >> "$RESULTS_FILE"
     return 1
@@ -1249,8 +1164,8 @@ YAML
   # The app boots RED with no initializer yet, and production refuses RED's
   # built-in dashboard credentials, so it gets the test's, as the generator does.
   if ! (cd "$app_dir" && ERROR_DASHBOARD_USER=chaos_test_admin ERROR_DASHBOARD_PASSWORD=chaos_test_secret_42 \
-        DISABLE_DATABASE_ENVIRONMENT_CHECK=1 bin/rails db:drop db:create > /tmp/red_chaos_db_create.log 2>&1); then
-    tail -20 /tmp/red_chaos_db_create.log
+        DISABLE_DATABASE_ENVIRONMENT_CHECK=1 bin/rails db:drop db:create > "$TEST_DIR/red_chaos_db_create.log" 2>&1); then
+    tail -20 "$TEST_DIR/red_chaos_db_create.log"
     log_error "Could not create the database at $url_variable"
     return 1
   fi
@@ -1341,9 +1256,9 @@ test_full_upgrade() {
   # transactional DDL the tables can exist while the migration that made them
   # is unrecorded, and the phases would then run against a broken schema.
   log_step "Running v${from_version} migrations..."
-  if ! (cd "$app_dir" && bin/rails db:migrate > /tmp/red_chaos_upgrade_migrate.log 2>&1); then
+  if ! (cd "$app_dir" && bin/rails db:migrate > "$TEST_DIR/red_chaos_upgrade_migrate.log" 2>&1); then
     # The error, not the log's end: Rails prints it before the trace
-    grep -E -m 8 "aborted|Error:|ERROR:|Exception:|StandardError|Mismatched|Duplicate" /tmp/red_chaos_upgrade_migrate.log || tail -20 /tmp/red_chaos_upgrade_migrate.log
+    grep -E -m 8 "aborted|Error:|ERROR:|Exception:|StandardError|Mismatched|Duplicate" "$TEST_DIR/red_chaos_upgrade_migrate.log" || tail -20 "$TEST_DIR/red_chaos_upgrade_migrate.log"
     # Not an upgrade failure: the release itself can't be installed fresh on
     # this database (0.1.x-0.6.2 on MySQL, issue #84; 0.6.4 anywhere, a
     # duplicate column), so there is no old app to upgrade. Users on it got
@@ -1376,9 +1291,9 @@ test_full_upgrade() {
 
   # Run new migrations
   log_step "Running working-copy migrations..."
-  if ! (cd "$app_dir" && bin/rails db:migrate > /tmp/red_chaos_upgrade_migrate.log 2>&1); then
+  if ! (cd "$app_dir" && bin/rails db:migrate > "$TEST_DIR/red_chaos_upgrade_migrate.log" 2>&1); then
     # The error, not the log's end: Rails prints it before the trace
-    grep -E -m 8 "aborted|Error:|ERROR:|Exception:|StandardError|Mismatched|Duplicate" /tmp/red_chaos_upgrade_migrate.log || tail -20 /tmp/red_chaos_upgrade_migrate.log
+    grep -E -m 8 "aborted|Error:|ERROR:|Exception:|StandardError|Mismatched|Duplicate" "$TEST_DIR/red_chaos_upgrade_migrate.log" || tail -20 "$TEST_DIR/red_chaos_upgrade_migrate.log"
     log_error "The upgrade's migrations FAILED on ${database}, from v${from_version}"
     echo "0:1:ERR" >> "$RESULTS_FILE"
     return 1
@@ -1480,8 +1395,6 @@ echo -e "  Target: ${BOLD}$TARGET${NC}"
 echo -e "  Environment: ${BOLD}${YELLOW}PRODUCTION${NC}"
 echo ""
 
-# Create test directory
-mkdir -p "$TEST_DIR"
 echo -n "" > "$RESULTS_FILE"
 
 # Track start time
@@ -1544,6 +1457,7 @@ case "$TARGET" in
     ;;
   *)
     echo "Usage: bin/pre-release-test [all|release_audit|full_sync|full_async|full_http|full_separate_db|full_api|full_kitchen_sink|full_multi_app|full_solid_queue|full_upgrade|full_host_conditions|cdn_integrity]"
+    rm -rf "$TEST_DIR"
     exit 1
     ;;
 esac
