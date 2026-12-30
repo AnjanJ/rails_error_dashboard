@@ -164,8 +164,10 @@ Nothing in [docs/PUBLIC_API.md](PUBLIC_API.md) is removed.
   figures can't be converted: cascades detected before the upgrade are hidden, each comes back once
   detection finds its pair again, and the rest are deleted after 30 days. A pair is stored only when it is seen more often than chance would give.
   Schedule `RailsErrorDashboard::CascadeDetectionJob` hourly with `lookback_hours: 24`; its default is now
-  24, and overlapping windows no longer count twice. Until `db:migrate` has run, detection logs one line
-  and does nothing. In `error_cascades`, each cascade gains `parent_occurrences`. See
+  24, and overlapping windows no longer count twice. A 1-hour lookback keeps out weaker cascades onto
+  frequent errors that a 24-hour lookback stores: when both errors happen 10 times an hour and the later
+  one follows 6 of those 10, only the 24-hour lookback stores the pair. Until `db:migrate` has run,
+  detection logs one line and does nothing. In `error_cascades`, each cascade gains `parent_occurrences`. See
   [Error Cascades](features/ADVANCED_ERROR_GROUPING.md#error-cascades).
 
 ### The steps

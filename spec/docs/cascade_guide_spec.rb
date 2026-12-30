@@ -45,6 +45,35 @@ RSpec.describe "What the docs say about cascades" do
     end
   end
 
+  it "says in the upgrade notes what a 1-hour lookback keeps out that a 24-hour one stores (hardening-1-0-rc2/REQ-131)" do
+    note = root.join("docs/UPGRADING.md").read[/^- \*\*A cascade's probability is a share\*\*.*?(?=^- |^#|\z)/m].to_s.squish
+    expect(note).to include("A 1-hour lookback keeps out weaker cascades onto frequent errors that a 24-hour lookback stores")
+
+    example = note.match(/both errors happen (\d+) times an hour and the later one follows (\d+) of/)
+    expect(example).to be_present
+    hourly, followed = example.captures.map(&:to_i)
+
+    # A day of the note's example. The later error happens as often as the
+    # earlier one: within the window after it, or well outside it.
+    travel_to(Time.utc(2026, 12, 20, 12)) do
+      earlier, later = create(:error_log), create(:error_log)
+      first = Time.current - detector::SETTLE_TIME - 24.hours + 10.seconds
+      rows = (24 * hourly).times.flat_map do |i|
+        time = first + (i * 1.hour.to_i / hourly).seconds
+        delay = i % hourly < followed ? detector::DETECTION_WINDOW / 2 : detector::DETECTION_WINDOW * 3
+        [ { error_log_id: earlier.id, occurred_at: time }, { error_log_id: later.id, occurred_at: time + delay } ]
+      end
+      RailsErrorDashboard::ErrorOccurrence.insert_all!(rows.map { |row| row.merge(created_at: Time.current, updated_at: Time.current) })
+      pattern = -> { RailsErrorDashboard::CascadePattern.find_by(parent_error_id: earlier.id, child_error_id: later.id) }
+
+      detector.call(lookback_hours: 1)
+      expect(pattern.call).to be_nil
+
+      detector.call(lookback_hours: 24)
+      expect(pattern.call).to have_attributes(frequency: 24 * followed, parent_occurrences: 24 * hourly)
+    end
+  end
+
   # hardening-1-0-rc2/REQ-124. The pages said to match the lookback to the
   # interval, which was the way not to count a window twice.
   it "schedules detection hourly with the job's own 24-hour lookback, on every page that schedules it (hardening-1-0-rc2/REQ-124)" do
