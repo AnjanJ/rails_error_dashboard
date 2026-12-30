@@ -81,7 +81,7 @@ RSpec.describe "RED's number format" do
   # Pagy's info_tag has no separator at all.
   describe "in the code" do
     root = RailsErrorDashboard::Engine.root
-    others = /number_with_delimiter|number_to_\w+|time_ago_in_words|NumberTo\w+|to_(fs|formatted_s)\(:delimited|\.info_tag\b(?!\.)/
+    others = /number_(?:to|with)_\w+|time_ago_in_words|distance_of_time_in_words|Duration.build|NumberTo\w+|to_(fs|formatted_s)\(:delimited|\.info_tag\b(?!\.)/
     # Only code: a comment may name the helper it says not to use.
     uses = lambda do |file|
       File.readlines(file).each_with_index.filter_map do |text, index|

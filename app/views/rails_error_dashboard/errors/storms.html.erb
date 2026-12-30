@@ -58,13 +58,7 @@
                 </td>
                 <td>
                   <% if event.duration_seconds %>
-                    <%# Duration#inspect emits English ("1 hour and 3 minutes").
-                        Rails' distance_of_time_in_words would translate, but
-                        through the HOST's I18n, which RED must not read — the
-                        same limitation local_time_ago documents in
-                        application_helper. Left English until RED owns a
-                        duration formatter of its own. %>
-                    <%= ActiveSupport::Duration.build(event.duration_seconds).inspect %>
+                    <%= red_duration(event.duration_seconds) %>
                   <% else %>
                     &mdash;
                   <% end %>

@@ -1573,6 +1573,7 @@ pt-BR:
         dashboard: 'Painel: %{url}'
     time:
       ago: há %{duration}
+      duration_separator: ", "
       formats:
         full: "%d de %B de %Y %H:%M:%S"
         short: "%d/%m %H:%M"
@@ -2193,27 +2194,27 @@ pt-BR:
       intl_locale: pt-BR
       duration:
         seconds:
-          one: 1 segundo
+          one: "%{count} segundo"
           other: "%{count} segundos"
           many: "%{count} segundos"
         minutes:
-          one: 1 minuto
+          one: "%{count} minuto"
           other: "%{count} minutos"
           many: "%{count} minutos"
         hours:
-          one: 1 hora
+          one: "%{count} hora"
           other: "%{count} horas"
           many: "%{count} horas"
         days:
-          one: 1 dia
+          one: "%{count} dia"
           other: "%{count} dias"
           many: "%{count} dias"
         months:
-          one: 1 mês
+          one: "%{count} mês"
           other: "%{count} meses"
           many: "%{count} meses"
         years:
-          one: 1 ano
+          one: "%{count} ano"
           other: "%{count} anos"
           many: "%{count} anos"
       selected:

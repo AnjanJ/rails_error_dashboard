@@ -1373,6 +1373,7 @@ ja:
         dashboard: 'ダッシュボード: %{url}'
     time:
       ago: "%{duration}前"
+      duration_separator: ""
       formats:
         full: "%Y年%m月%d日 %H:%M:%S"
         short: "%m/%d %H:%M"

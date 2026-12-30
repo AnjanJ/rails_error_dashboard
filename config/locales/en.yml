@@ -2107,6 +2107,10 @@ en:
       # several put the equivalent of "ago" first.
       ago: "%{duration} ago"
 
+      # Between the parts of a duration: "1 hour, 3 minutes, 20 seconds". The parts
+      # are red.js.duration's. Empty in Japanese.
+      duration_separator: ", "
+
       # strftime patterns, one per preset in ApplicationHelper#local_time.
       # These are per-locale on purpose: "%B %d, %Y" is a US ordering, not
       # merely English words. A German locale wants "%d. %B %Y".

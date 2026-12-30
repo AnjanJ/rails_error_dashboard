@@ -108,6 +108,23 @@ module RailsErrorDashboard
       ""
     end
 
+    # "1 hour, 3 minutes, 20 seconds": every part that isn't zero.
+    #
+    # @param seconds [Numeric]
+    # @return [String] HTML-escaped; never raises
+    def red_duration(seconds)
+      left = [ seconds.to_i, 0 ].max
+      parts = { "days" => 86_400, "hours" => 3_600, "minutes" => 60, "seconds" => 1 }.filter_map do |unit, length|
+        count, left = left.divmod(length)
+        red_duration_part(unit, count) if count.positive?
+      end
+      parts = [ red_duration_part("seconds", 0) ] if parts.empty?
+
+      ERB::Util.html_escape(parts.join(I18nStore.translate("red.time.duration_separator", locale: red_locale)))
+    rescue StandardError
+      ""
+    end
+
     # "3 hours". The browser's own strings, which already have the plural forms
     # of every language.
     def red_duration_part(unit, count)

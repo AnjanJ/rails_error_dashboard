@@ -1614,6 +1614,7 @@ pl:
         dashboard: 'Panel: %{url}'
     time:
       ago: "%{duration} temu"
+      duration_separator: " "
       formats:
         full: "%d %B %Y %H:%M:%S"
         short: "%d.%m %H:%M"

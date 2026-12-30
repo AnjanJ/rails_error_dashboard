@@ -1528,6 +1528,7 @@ de:
         dashboard: 'Dashboard: %{url}'
     time:
       ago: vor %{duration}
+      duration_separator: ", "
       formats:
         full: "%d. %B %Y %H:%M:%S"
         short: "%d.%m. %H:%M"

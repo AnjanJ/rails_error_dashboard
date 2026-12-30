@@ -174,6 +174,15 @@ RSpec.describe "The dashboard's number format", type: :request do
     end
   end
 
+  it "writes how long a storm lasted in the dashboard's language (hardening-1-0-rc2/REQ-142)" do
+    RailsErrorDashboard::StormEvent.create!(started_at: 3_800.seconds.ago, ended_at: Time.current, peak_rate_per_minute: 1)
+    config.dashboard_locale = "de"
+
+    get "/error_dashboard/errors/storms"
+
+    expect(visible).to include("1 Stunde, 3 Minuten, 20 Sekunden")
+  end
+
   it "leaves an id as it is (hardening-1-0-rc2/REQ-142)" do
     error = create(:error_log, id: 123_456)
 

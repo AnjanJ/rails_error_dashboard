@@ -56,4 +56,25 @@ RSpec.describe RailsErrorDashboard::I18nHelper, type: :helper do
         .to eq([ "vor 3 Stunden", "il y a 3 heures", "3 часа назад" ])
     end
   end
+
+  # The storms page said "1 hour, 3 minutes, and 20 seconds" in every language.
+  describe "#red_duration" do
+    { "en" => [ "1 hour, 3 minutes, 20 seconds", "2 days, 1 minute", "0 seconds" ],
+      "de" => [ "1 Stunde, 3 Minuten, 20 Sekunden", "2 Tage, 1 Minute", "0 Sekunden" ],
+      "fr" => [ "1 heure, 3 minutes, 20 secondes", "2 jours, 1 minute", "0 seconde" ],
+      "es" => [ "1 hora, 3 minutos, 20 segundos", "2 días, 1 minuto", "0 segundos" ],
+      "it" => [ "1 ora, 3 minuti, 20 secondi", "2 giorni, 1 minuto", "0 secondi" ],
+      "pt-BR" => [ "1 hora, 3 minutos, 20 segundos", "2 dias, 1 minuto", "0 segundo" ],
+      "pl" => [ "1 godzina 3 minuty 20 sekund", "2 dni 1 minuta", "0 sekund" ],
+      "ru" => [ "1 час 3 минуты 20 секунд", "2 дня 1 минута", "0 секунд" ],
+      "uk" => [ "1 година 3 хвилини 20 секунд", "2 дні 1 хвилина", "0 секунд" ],
+      "ja" => [ "1時間3分20秒", "2日1分", "0秒" ],
+      "zh-CN" => [ "1 小时 3 分钟 20 秒", "2 天 1 分钟", "0 秒" ] }.each do |locale, words|
+      it "is written in #{locale} (hardening-1-0-rc2/REQ-142)" do
+        written = in_locale(locale) { [ 3_800, 2 * 86_400 + 60, 0 ].map { |seconds| helper.red_duration(seconds) } }
+
+        expect(written).to eq(words)
+      end
+    end
+  end
 end

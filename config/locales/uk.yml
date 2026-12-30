@@ -1610,6 +1610,7 @@ uk:
         dashboard: 'Панель: %{url}'
     time:
       ago: "%{duration} тому"
+      duration_separator: " "
       formats:
         full: "%d %B %Y %H:%M:%S"
         short: "%d.%m %H:%M"

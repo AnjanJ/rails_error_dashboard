@@ -1613,6 +1613,7 @@ ru:
         dashboard: 'Панель: %{url}'
     time:
       ago: "%{duration} назад"
+      duration_separator: " "
       formats:
         full: "%d %B %Y, %H:%M:%S"
         short: "%d.%m %H:%M"

@@ -1585,6 +1585,7 @@ es:
         dashboard: 'Panel: %{url}'
     time:
       ago: hace %{duration}
+      duration_separator: ", "
       formats:
         full: "%d de %B de %Y %H:%M:%S"
         short: "%d/%m %H:%M"

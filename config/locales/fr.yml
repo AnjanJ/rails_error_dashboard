@@ -1584,6 +1584,7 @@ fr:
         dashboard: 'Tableau de bord : %{url}'
     time:
       ago: il y a %{duration}
+      duration_separator: ", "
       formats:
         full: "%d %B %Y %H:%M:%S"
         short: "%d/%m %H:%M"
@@ -2213,27 +2214,27 @@ fr:
       intl_locale: fr-FR
       duration:
         seconds:
-          one: 1 seconde
+          one: "%{count} seconde"
           other: "%{count} secondes"
           many: "%{count} secondes"
         minutes:
-          one: 1 minute
+          one: "%{count} minute"
           other: "%{count} minutes"
           many: "%{count} minutes"
         hours:
-          one: 1 heure
+          one: "%{count} heure"
           other: "%{count} heures"
           many: "%{count} heures"
         days:
-          one: 1 jour
+          one: "%{count} jour"
           other: "%{count} jours"
           many: "%{count} jours"
         months:
-          one: 1 mois
+          one: "%{count} mois"
           other: "%{count} mois"
           many: "%{count} mois"
         years:
-          one: 1 an
+          one: "%{count} an"
           other: "%{count} ans"
           many: "%{count} ans"
       selected:

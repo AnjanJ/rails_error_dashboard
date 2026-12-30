@@ -1574,6 +1574,7 @@ it:
         dashboard: 'Pannello: %{url}'
     time:
       ago: "%{duration} fa"
+      duration_separator: ", "
       formats:
         full: "%d %B %Y %H:%M:%S"
         short: "%d/%m %H:%M"
