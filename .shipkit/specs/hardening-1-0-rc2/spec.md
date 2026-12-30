@@ -866,6 +866,16 @@ which we know isnt working as expected"). rc.3 now adds one migration (REQ-124).
 
   Research (`.shipkit/research/rc3-round2/misc.md`): 147 raw counts in 32 files and 72 interpolated ones; `number_with_delimiter` follows
   the host's locale and calls the host's I18n backend.
+- **REQ-143.** The same error shall be one group whether it arrives live or with its backtrace as text, when its
+  code is reached through a symlink: a text frame is hashed by its real path, and the directory the app was started
+  from counts as `Rails.root` when its real path is `Rails.root`. A live capture's hash shall not change.
+
+  Found 2026-12-30 by T127's chaos runs (G5, 7 of 685 failed from a checkout under /tmp, a symlink on macOS),
+  root-caused the same day: a live frame is hashed by `absolute_path` (`/private/tmp/…`, `b4e0c05bd53bea88`) and a
+  text frame by the path as loaded (`/tmp/…`, `401d7938a1442dd4`); only paths under `Rails.root` are made relative.
+  Measured on a Capistrano-style app: `app/`, `lib/` and `config/` are unaffected (Rails resolves `Rails.root`);
+  a symlinked folder inside the app and a script loaded through `current/` split. rc.1's v1 splits the same way.
+  Chosen by the maintainer 2026-12-30 (option A+E, `.shipkit/research/rc3-round2/g5-symlinks.md`).
 - **REQ-129 amended.** RED shall describe a cascade as one error often following another everywhere it says so:
   the generator's initializer template, the guides, locale strings and code comments; only Ruby's exception cause
   is called a cause.

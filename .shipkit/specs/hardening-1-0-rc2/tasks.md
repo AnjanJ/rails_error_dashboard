@@ -1773,6 +1773,14 @@ and chaos on the combined branch before a push.
   - After: T115b
   - Done when: the docs and i18n specs → 0 failures
 
+- [ ] **T141** One group whether an error arrives live or as text through a symlink → REQ-143
+  - Files: lib/rails_error_dashboard/services/error_hash_generator.rb, its spec, spec/integration (a symlinked root), design.md's recipe note
+  - Test: from a checkout under a symlink, live and text captures of one error share a hash (fails today: G5); a live
+    capture's hash is unchanged for app/, a symlinked folder and a script through current/; a client-reported path
+    never reaches the filesystem; the realpath cache is bounded and a raising realpath falls back; then
+    `bin/pre-release-test full_sync` from a /tmp checkout passes, which is the only way its red record clears
+  - After: none
+  - Done when: the hash and capture specs on SQLite and PostgreSQL, and full_sync from /tmp → 0 failures
 - [ ] **T135** The time-of-day harness is a script in the repo → REQ-106
   - Files: bin/time-of-day-test (from T95's wrapper and pthread_cond_timedwait hook), a spec for it, the testing guide
   - Test: the script refuses to run when libfaketime is missing; its probe proves `Thread#join(0.1)` takes 0.1 s at a

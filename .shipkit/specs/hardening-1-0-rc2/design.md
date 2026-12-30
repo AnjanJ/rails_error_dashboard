@@ -1880,6 +1880,14 @@ summary below gives the choice, the main case against and when to reverse it.**
 - **Separators (`misc.md`).** `red.number.delimiter` in the 11 locales, `red_number`, and RED's backend formatting
   an Integer `%{count}`; always grouped from 1,000. Reverse if RED takes on rails-i18n.
 - **Wording (`misc.md`).** "Often follows" for cascades; a docs spec rejects the old phrases.
+- **Grouping through symlinks (REQ-143), chosen 2026-12-30: amends "The v2 fingerprint recipe".** A text
+  frame's path is resolved with `File.realpath` (cached in a bounded cache, raw path on any error, never for a
+  client-reported `SyntheticException`), and the boot-time `ENV["PWD"]` is an alias for `Rails.root` when its real
+  path is `Rails.root`. Live hashes don't change. Rejected: live frames by `path` (orphans live groups), PWD alone
+  (symlinked folders stay split), a third lookup slot for the old text hash (option F: no regroup, one more lookup
+  on every capture path), `pwd -P` in the chaos script (hides the defect). Against: a group stored only from text
+  backtraces in a symlinked location starts a new group once after the upgrade. Reverse if a host's live hash
+  changes on upgrade, or the realpath cache shows in a capture's profile.
 
 Superseded by these: the running share's N = F/p and its two open points (the record above), the "only
 application" rule and the create-after-failure (REQ-112 below), and the held REQ-130 fix `fc98ae5d`.
