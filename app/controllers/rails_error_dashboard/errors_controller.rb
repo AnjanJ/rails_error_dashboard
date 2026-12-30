@@ -7,6 +7,7 @@ module RailsErrorDashboard
     before_action :set_application_context
     before_action :check_default_credentials
     before_action :load_storm_banner, except: :live_streams
+    before_action :drop_nested_text, only: %i[resolve assign snooze mute update_status link_issue batch_action create_diagnostic_dump]
     before_action :refuse_nul_in_form, only: %i[resolve assign snooze mute update_status link_issue batch_action create_diagnostic_dump]
     before_action :refuse_nul_in_filter, only: :index
     around_action :refuse_text_over_limit, only: %i[resolve snooze mute update_status link_issue batch_action create_diagnostic_dump]
@@ -1040,6 +1041,14 @@ module RailsErrorDashboard
 
       flash[:open_duplicate_id] = open_error.id
       red_t("red.flash.open_duplicate.named", id: open_error.id)
+    end
+
+    # reason[]=... or reason[x]=... is not text: no limit counts it, and its
+    # comment was refused with a 500. The form counts as having sent none.
+    def drop_nested_text
+      TEXT_FIELDS.each_key do |key|
+        params.delete(key) if params[key].is_a?(Array) || params[key].is_a?(ActionController::Parameters)
+      end
     end
 
     # A NUL byte is refused on every database (hardening-1-0-rc2/REQ-141).

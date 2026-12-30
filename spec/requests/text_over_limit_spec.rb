@@ -388,6 +388,21 @@ RSpec.describe "Text over its limit in a dashboard form (hardening-1-0-rc2/REQ-1
     end
   end
 
+  # reason[]=... is not text, so no limit applied to it and its comment was
+  # refused with a 500 (hardening-1-0-rc2/REQ-141).
+  [ [ "a" * 20_000 ], { x: "a" * 20_000 } ].each do |nested|
+    %w[mute batch_action].each do |action|
+      it "#{action} takes a nested #{nested.class} for no reason and no name" do
+        send_form(action, { action_type: "mute", reason: nested, muted_by: nested })
+
+        expect(response).to have_http_status(:found)
+        expect(flash[:alert]).to be_nil
+        expect(error.reload).to have_attributes(muted: true, muted_by: nil, muted_reason: nil)
+        expect(comments).to be_empty
+      end
+    end
+  end
+
   # Text is one cause of a refused write. Another keeps the page it had.
   it "doesn't blame the text for a write refused for another reason" do
     error.update_columns(error_type: "")
