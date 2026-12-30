@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "rails_helper"
+require "tmpdir"
 
 # Regression for issue #148: the dashboard rendered Pagy labels in whatever
 # language the host app last used.
@@ -68,6 +69,29 @@ RSpec.describe "Dashboard locale isolation", type: :request do
 
       expect(response).to have_http_status(:ok)
       expect(response.body).to include("Affichage")
+    end
+
+    # To a glob "[eu]" and "{eu}" are patterns: with the gems under such a
+    # path no locale was found, and the pager was always in English
+    # (hardening-1-0-rc2/REQ-148).
+    [ "gems [eu]", "gems {eu}" ].each do |name|
+      it "renders pagination in the configured locale with Pagy installed in #{name}" do
+        resolved = RailsErrorDashboard::ErrorsController.resolved_pagy_locales
+        Dir.mktmpdir do |parent|
+          locales = Pathname(parent).join(name)
+          FileUtils.cp_r(Pagy::I18n.pathnames.last, locales)
+          allow(Pagy::I18n).to receive(:pathnames).and_return([ locales ])
+          resolved.clear
+          RailsErrorDashboard.configuration.dashboard_locale = "fr"
+
+          get "/error_dashboard/errors/user_impact"
+
+          expect(response.body).to include("Affichage")
+          expect(resolved).to eq("fr" => "fr")
+        end
+      ensure
+        resolved.clear
+      end
     end
 
     # "EN" passes Pagy's LOCALE_PATTERN, finds en.yml, then reads a nil

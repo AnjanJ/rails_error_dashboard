@@ -262,8 +262,10 @@ module RailsErrorDashboard
     # and raises mid-render. Match the shipped filenames case-insensitively and
     # fall back to English for anything Pagy cannot serve.
     def resolve_pagy_locale(wanted)
-      available = Pagy::I18n.pathnames.flat_map { |dir| Dir.glob(dir.join("*.yml")) }
-                              .map { |path| File.basename(path, ".yml") }
+      # base: takes the directory as it is; in the pattern, a [ or { in the
+      # gem's path would be read as one (hardening-1-0-rc2/REQ-148).
+      available = Pagy::I18n.pathnames.flat_map { |dir| Dir.glob("*.yml", base: dir) }
+                              .map { |name| File.basename(name, ".yml") }
       available.find { |locale| locale.casecmp?(wanted) } || "en"
     end
 
