@@ -12,10 +12,13 @@ module RailsErrorDashboard
   #
   # @attr parent_error_id [Integer] The error that happens first (potential cause)
   # @attr child_error_id [Integer] The error that happens after (potential effect)
-  # @attr frequency [Integer] How many times this cascade has been observed
-  # @attr avg_delay_seconds [Float] Average time between parent and child
-  # @attr cascade_probability [Float] Likelihood (0.0-1.0) that parent causes child
-  # @attr last_detected_at [DateTime] When this cascade was last observed
+  # @attr parent_occurrences [Integer] The parent's occurrences detection has judged
+  # @attr frequency [Integer] How many of them the child followed
+  # @attr avg_delay_seconds [Float] Average time between parent and the first child after it
+  # @attr cascade_probability [Float] frequency / parent_occurrences (0.0-1.0)
+  # @attr last_detected_at [DateTime] When a run last found the child following
+  # @attr counted_until [DateTime] How far detection has counted this pattern;
+  #   nil for one that 1.0.0-rc.2 or earlier wrote, whose figures mean something else
   class CascadePattern < ErrorLogsRecord
     self.table_name = "rails_error_dashboard_cascade_patterns"
 
@@ -29,18 +32,15 @@ module RailsErrorDashboard
 
     scope :high_confidence, -> { where("cascade_probability >= ?", Services::CascadeDetector::MIN_CASCADE_PROBABILITY) }
     scope :frequent, ->(min_frequency = 3) { where("frequency >= ?", min_frequency) }
+    scope :counted, -> { where.not(counted_until: nil) }
     scope :recent, -> { order(last_detected_at: :desc) }
     scope :by_parent, ->(error_id) { where(parent_error_id: error_id) }
     scope :by_child, ->(error_id) { where(child_error_id: error_id) }
 
-    # Update cascade pattern stats — delegates to Command
-    def increment_detection!(delay_seconds)
-      Commands::IncrementCascadeDetection.call(self, delay_seconds)
-    end
-
-    # Calculate cascade probability — delegates to Command
-    def calculate_probability!
-      Commands::CalculateCascadeProbability.call(self)
+    # False on a host that has updated the gem and not run its migrations yet.
+    # Detection and the error page leave the patterns alone until it has.
+    def self.counts_parents?
+      (%w[parent_occurrences counted_until] - column_names).empty?
     end
 
     # Check if this is a strong cascade pattern

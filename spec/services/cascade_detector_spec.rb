@@ -122,7 +122,8 @@ RSpec.describe RailsErrorDashboard::Services::CascadeDetector do
       )
       initial_frequency = pattern.frequency
 
-      # Create more cascades
+      # Create more cascades, an hour later
+      travel 1.hour
       3.times do |i|
         parent_time = 30.minutes.ago + (i * 5.minutes)
         child_time = parent_time + 25.seconds
@@ -137,7 +138,7 @@ RSpec.describe RailsErrorDashboard::Services::CascadeDetector do
       expect(result[:updated]).to be > 0
 
       pattern.reload
-      expect(pattern.frequency).to be > initial_frequency
+      expect([ initial_frequency, pattern.frequency, pattern.parent_occurrences ]).to eq([ 5, 8, 8 ])
     end
 
     it "calculates probability for detected patterns" do
@@ -222,7 +223,7 @@ RSpec.describe RailsErrorDashboard::Services::CascadeDetector do
       # parent occurrence to find children in the time window. With N
       # occurrences in the lookback window we issued N+1 queries, scaling
       # linearly with traffic. The window is read an hour at a time, and the
-      # parents' occurrences are counted once.
+      # parents' occurrences are counted in the same pass.
       occurrence_reads = lambda do
         count = 0
         recorder = lambda do |*, payload|
@@ -235,7 +236,7 @@ RSpec.describe RailsErrorDashboard::Services::CascadeDetector do
       before = occurrence_reads.call
       30.times { |index| create(:error_occurrence, error_log: parent_error, occurred_at: 90.minutes.ago + index.seconds) }
 
-      expect(before).to eq(24 + 1)
+      expect(before).to eq(24)
       expect(occurrence_reads.call).to eq(before)
     end
 
@@ -285,28 +286,34 @@ RSpec.describe RailsErrorDashboard::Services::CascadeDetector do
       parent = create(:error_log, error_type: "DatabaseError")
       child = create(:error_log, error_type: "NoMethodError")
       cascade(parent, child, [ 10, 20, 30, 40 ])
-      # The parent also occurred four times with nothing after it, a day earlier.
-      4.times { |index| create(:error_occurrence, error_log: parent, occurred_at: 30.hours.ago + index.hours) }
+      # The parent also occurred four times with nothing after it, and twice before the lookback.
+      4.times { |index| create(:error_occurrence, error_log: parent, occurred_at: 20.hours.ago + index.hours) }
+      2.times { |index| create(:error_occurrence, error_log: parent, occurred_at: 30.hours.ago + index.hours) }
 
       expect(described_class.call(lookback_hours: 24)).to eq(detected: 1, updated: 0)
 
       pattern = patterns.sole
       expect(pattern).to have_attributes(parent_error_id: parent.id, child_error_id: child.id, frequency: 4,
-                                         avg_delay_seconds: 25.0, cascade_probability: 0.5, last_detected_at: Time.current)
+                                         parent_occurrences: 8, avg_delay_seconds: 25.0, cascade_probability: 0.5,
+                                         last_detected_at: Time.current, counted_until: 5.minutes.ago)
     end
 
-    it "adds one to a known pair, folds the run's average delay in, and recalculates its share" do
+    it "adds what it counted to a known pair, its delays to the average, and works out the share of both (hardening-1-0-rc2/REQ-124)" do
       parent = create(:error_log, error_type: "DatabaseError")
       child = create(:error_log, error_type: "NoMethodError")
       cascade(parent, child, [ 10, 20, 30 ])
       stored = create(:cascade_pattern, parent_error: parent, child_error: child, frequency: 5, avg_delay_seconds: 8.0,
-                                        cascade_probability: 0.9, last_detected_at: 3.days.ago)
+                                        parent_occurrences: 9, cascade_probability: 0.556,
+                                        last_detected_at: 3.days.ago, counted_until: 1.day.ago)
+      # The parent alone, twice.
+      2.times { |index| create(:error_occurrence, error_log: parent, occurred_at: 20.hours.ago + index.hours) }
 
       expect(described_class.call(lookback_hours: 24)).to eq(detected: 0, updated: 1)
 
-      # Six sightings, the sixth at this run's average of 20 seconds; three occurrences of the parent.
-      expect(stored.reload).to have_attributes(frequency: 6, avg_delay_seconds: 10.0, cascade_probability: 2.0,
-                                               last_detected_at: Time.current)
+      # Five times 8 seconds, and 10, 20 and 30; nine occurrences of the parent, and five.
+      expect(stored.reload).to have_attributes(frequency: 8, parent_occurrences: 14, avg_delay_seconds: 12.5,
+                                               last_detected_at: Time.current, counted_until: 5.minutes.ago)
+      expect(stored.cascade_probability).to be_within(0.000001).of(8 / 14.0)
       expect(patterns.count).to eq(1)
     end
 
@@ -314,18 +321,22 @@ RSpec.describe RailsErrorDashboard::Services::CascadeDetector do
       errors = Array.new(4) { |index| create(:error_log, error_type: "ChainError#{index}") }
       cascade(errors[0], errors[1], [ 5, 5, 5 ])
       cascade(errors[2], errors[3], [ 30, 40, 50, 20 ], from: 10.hours.ago)
-      create(:cascade_pattern, parent_error: errors[2], child_error: errors[3], frequency: 2, avg_delay_seconds: 12.0)
+      known = create(:cascade_pattern, parent_error: errors[2], child_error: errors[3], frequency: 2, avg_delay_seconds: 12.0,
+                                       parent_occurrences: 5, counted_until: 1.day.ago)
       detections = {
-        [ errors[0].id, errors[1].id ] => { frequency: 3, avg_delay_seconds: 5.0 },
-        [ errors[2].id, errors[3].id ] => { frequency: 4, avg_delay_seconds: 35.0 }
+        [ errors[0].id, errors[1].id ] => { frequency: 3, parent_occurrences: 3, total_delay_seconds: 15.0, counted_from: nil },
+        [ errors[2].id, errors[3].id ] => { frequency: 4, parent_occurrences: 4, total_delay_seconds: 140.0,
+                                            counted_from: known.reload.counted_until }
       }
-      figures = %w[parent_error_id child_error_id frequency avg_delay_seconds cascade_probability]
+      figures = %w[parent_error_id child_error_id frequency parent_occurrences avg_delay_seconds cascade_probability counted_until]
 
       # One pair at a time, as before, and rolled back.
       one_at_a_time = nil
       patterns.transaction do
         detections.each do |(parent_id, child_id), detected|
-          RailsErrorDashboard::Commands::UpsertCascadePattern.call(parent_error_id: parent_id, child_error_id: child_id, **detected)
+          RailsErrorDashboard::Commands::UpsertCascadePattern.call(
+            [ { parent_error_id: parent_id, child_error_id: child_id, **detected } ], counted_until: 5.minutes.ago
+          )
         end
         one_at_a_time = patterns.order(:parent_error_id).map { |pattern| pattern.attributes.slice(*figures) }
         raise ActiveRecord::Rollback
@@ -334,7 +345,7 @@ RSpec.describe RailsErrorDashboard::Services::CascadeDetector do
       described_class.call(lookback_hours: 24)
 
       expect(patterns.order(:parent_error_id).map { |pattern| pattern.attributes.slice(*figures) }).to eq(one_at_a_time)
-      expect(one_at_a_time.size).to eq(2)
+      expect(one_at_a_time.map { |row| row.values_at("frequency", "parent_occurrences") }).to eq([ [ 3, 3 ], [ 6, 9 ] ])
     end
   end
 
@@ -352,7 +363,8 @@ RSpec.describe RailsErrorDashboard::Services::CascadeDetector do
         create(:error_occurrence, error_log: errors.first, occurred_at: at)
         errors.drop(1).each { |child| create(:error_occurrence, error_log: child, occurred_at: at + 5.seconds) }
       end
-      create(:cascade_pattern, parent_error: errors.first, child_error: errors.last, frequency: 8)
+      create(:cascade_pattern, parent_error: errors.first, child_error: errors.last, frequency: 8, parent_occurrences: 13,
+                               counted_until: 2.hours.ago)
     end
 
     # What a run stores, and the groups it locks at a time.
@@ -362,7 +374,7 @@ RSpec.describe RailsErrorDashboard::Services::CascadeDetector do
       result = figures = nil
       patterns.transaction(requires_new: true) do
         result = ActiveSupport::Notifications.subscribed(recorder, "sql.active_record") { described_class.call(lookback_hours: 1) }
-        figures = patterns.order(:child_error_id).pluck(:parent_error_id, :child_error_id, :frequency, :cascade_probability)
+        figures = patterns.order(:child_error_id).pluck(:parent_error_id, :child_error_id, :frequency, :parent_occurrences)
         raise ActiveRecord::Rollback
       end
       [ result, figures, locked.size ]
@@ -370,19 +382,19 @@ RSpec.describe RailsErrorDashboard::Services::CascadeDetector do
 
     it "stores what one chunk stores, and locks one chunk's groups at a time (hardening-1-0-rc2/REQ-110)" do
       whole = run
-      stub_const("RailsErrorDashboard::Commands::UpsertCascadePattern::Batch::CHUNK_SIZE", 2)
+      stub_const("RailsErrorDashboard::Commands::UpsertCascadePattern::CHUNK_SIZE", 2)
       chunked = run
 
       expect(whole).to eq([ { detected: 4, updated: 1 },
-                            errors.drop(1).map { |child| [ errors.first.id, child.id, *(child == errors.last ? [ 9, 3.0 ] : [ 3, 1.0 ]) ] }, 1 ])
+                            errors.drop(1).map { |child| [ errors.first.id, child.id, *(child == errors.last ? [ 11, 16 ] : [ 3, 3 ]) ] }, 1 ])
       expect(chunked).to eq(whole.first(2) + [ 3 ])
     end
 
     it "stores the other pairs when a group has been deleted since they were read (hardening-1-0-rc2/REQ-110)" do
       gone = errors.second
-      allow(RailsErrorDashboard::Commands::UpsertCascadePattern::Batch).to receive(:new).and_wrap_original do |original, *args|
+      allow(RailsErrorDashboard::Commands::UpsertCascadePattern).to receive(:call).and_wrap_original do |original, *args, **options|
         RailsErrorDashboard::RetentionCleanupJob.delete_with_dependents(RailsErrorDashboard::ErrorLog.where(id: gone.id))
-        original.call(*args)
+        original.call(*args, **options)
       end
 
       expect(described_class.call(lookback_hours: 1)).to eq(detected: 3, updated: 1)
@@ -396,8 +408,10 @@ RSpec.describe RailsErrorDashboard::Services::CascadeDetector do
     let(:patterns) { RailsErrorDashboard::CascadePattern }
     let(:occurrences) { RailsErrorDashboard::ErrorOccurrence }
     let(:now) { Time.utc(2026, 11, 5, 17, 30, 0) }
-    # With ten-minute slices and an hour's lookback, a slice starts at each of these.
-    let(:boundaries) { Array.new(5) { |index| now - 50.minutes + (index * 10).minutes } }
+    # With ten-minute slices and an hour's lookback, a slice starts at each of
+    # these: the window ends five minutes ago.
+    let(:window_start) { now - 65.minutes }
+    let(:boundaries) { Array.new(5) { |index| window_start + ((index + 1) * 10).minutes } }
 
     around { |example| travel_to(now) { example.run } }
 
@@ -415,15 +429,26 @@ RSpec.describe RailsErrorDashboard::Services::CascadeDetector do
       patterns.all.to_h { |row| [ [ row.parent_error_id, row.child_error_id ], [ row.frequency, row.avg_delay_seconds.round(4) ] ] }
     end
 
-    # Every pair worked out from the definition, with no slices and no sweep.
-    def pairs_by_definition
-      rows = occurrences.where("occurred_at >= ?", now - 1.hour).pluck(:error_log_id, :occurred_at)
-      delays = Hash.new { |hash, pair| hash[pair] = [] }
-      rows.product(rows) do |(parent, parent_at), (child, child_at)|
-        delay = child_at - parent_at
-        delays[[ parent, child ]] << delay if parent != child && delay.positive? && delay <= 60
+    # Counts for any pair, however often its child happens: only a new pair has
+    # to be more frequent than chance (hardening-1-0-rc2/REQ-131). One sighting
+    # so far, of one occurrence.
+    def known_pair(parent, child, delay: 1.0)
+      create(:cascade_pattern, parent_error: parent, child_error: child, frequency: 1, parent_occurrences: 1,
+                               avg_delay_seconds: delay, cascade_probability: 1.0, counted_until: window_start - 1.hour)
+    end
+
+    # Every pair worked out from the definition, with no slices and no sweep:
+    # [ the parent's occurrences the child followed, all of them, the average
+    # delay to the first child ].
+    def pairs_by_definition(ids)
+      rows = occurrences.pluck(:error_log_id, :occurred_at)
+      ids.permutation(2).to_h do |parent, child|
+        judged = rows.select { |id, at| id == parent && at >= window_start && at < now - 5.minutes }.map(&:last)
+        delays = judged.filter_map do |at|
+          rows.filter_map { |id, other| other - at if id == child && other > at && other - at <= 60 }.min
+        end
+        [ [ parent, child ], [ delays.size, judged.size, delays.sum / delays.size ] ]
       end
-      delays.select { |_pair, seen| seen.size >= 3 }.transform_values { |seen| [ seen.size, (seen.sum / seen.size).round(4) ] }
     end
 
     it "counts a pair once when a slice starts between its parent and its child (hardening-1-0-rc2/REQ-115)" do
@@ -472,54 +497,79 @@ RSpec.describe RailsErrorDashboard::Services::CascadeDetector do
       expect(stored).to eq({})
     end
 
-    it "counts every child of one parent across a slice's start (hardening-1-0-rc2/REQ-115)" do
+    it "counts a parent once, to its first child, when a slice starts among its children (hardening-1-0-rc2/REQ-124)" do
       parent = error("BusyParent")
       child = error("BusyChild")
-      occur(parent, boundaries.first - 30.seconds)
-      # 1 to 60 seconds after the parent, and one a second too late.
-      occur(child, *(1..61).map { |second| boundaries.first - 30.seconds + second })
+      known_pair(parent, child, delay: 10.0)
+      starts = boundaries.first(3).map { |at| at - 30.seconds }
+      occur(parent, *starts)
+      occur(child, *starts.flat_map { |at| (10..61).map { |second| at + second } })
 
       described_class.call(lookback_hours: 1)
 
-      expect(stored).to eq([ parent.id, child.id ] => [ 60, 30.5 ])
+      expect(stored).to eq([ parent.id, child.id ] => [ 4, 10.0 ])
     end
 
-    it "counts an occurrence dated after now, as one read did (hardening-1-0-rc2/REQ-115)" do
+    it "counts a child at the end of the detection window, and none after it (hardening-1-0-rc2/REQ-115)" do
+      parent = error("EdgeParent")
+      inside = error("InsideChild")
+      outside = error("OutsideChild")
+      # The first pair's child is in the slice after its parent's.
+      times = [ boundaries.first - Rational(1, 1_000_000), *boundaries.drop(1).first(2) ]
+      occur(parent, *times)
+      occur(inside, *times.map { |at| at + 60 })
+      occur(outside, *times.map { |at| at + 60 + Rational(1, 1_000_000) })
+
+      described_class.call(lookback_hours: 1)
+
+      # The parent's: the outside child is a microsecond after the inside one too.
+      expect(stored.select { |pair, _| pair.first == parent.id }).to eq([ parent.id, inside.id ] => [ 3, 60.0 ])
+    end
+
+    it "counts an occurrence dated after now once its time has come (hardening-1-0-rc2/REQ-124)" do
       parent = error("AheadParent")
       child = error("AheadChild")
       ahead = [ now + 5.minutes, now + 25.minutes, now + 45.minutes ]
       occur(parent, *ahead)
       occur(child, *ahead.map { |at| at + 10.seconds })
 
-      described_class.call(lookback_hours: 1)
+      expect(described_class.call(lookback_hours: 1)).to eq(detected: 0, updated: 0)
+      expect(stored).to eq({})
 
+      allow(Time).to receive(:now).and_return(now + 1.hour)
+      expect(described_class.call(lookback_hours: 1)).to eq(detected: 1, updated: 0)
       expect(stored).to eq([ parent.id, child.id ] => [ 3, 10.0 ])
     end
 
     it "stores what one read of the window stores, and what the definition gives (hardening-1-0-rc2/REQ-115)" do
       random = Random.new(115)
-      5.times { |index| occur(error("MixedError#{index}"), *Array.new(80) { now - random.rand(3_600.0).round(6) }) }
-      known = patterns.create!(parent_error_id: occurrences.minimum(:error_log_id), child_error_id: occurrences.maximum(:error_log_id),
-                               frequency: 7, avg_delay_seconds: 12.0, last_detected_at: 2.days.ago)
+      errors = Array.new(5) { |index| error("MixedError#{index}") }
+      errors.each { |group| occur(group, *Array.new(80) { now - random.rand(4_200.0).round(6) }) }
+      errors.permutation(2) { |parent, child| known_pair(parent, child, delay: 12.0) }
 
       runs = [ 10.minutes, 7.minutes, 2.hours ].map do |slice|
         stub_const("#{described_class}::READ_SLICE", slice)
         result = nil
         patterns.transaction(requires_new: true) do
-          result = [ described_class.call(lookback_hours: 1), stored ]
+          result = [ described_class.call(lookback_hours: 1),
+                     patterns.all.to_h { |row| [ [ row.parent_error_id, row.child_error_id ], [ row.frequency, row.parent_occurrences, row.avg_delay_seconds ] ] } ]
           raise ActiveRecord::Rollback
         end
         result
       end
 
-      expect(runs.uniq.size).to eq(1)
-      counts, figures = runs.first
-      expected = pairs_by_definition
+      expect(runs.map(&:first)).to eq([ { detected: 0, updated: 20 } ] * 3)
+      expected = pairs_by_definition(errors.map(&:id))
       expect(expected.size).to eq(20)
-      expect(counts).to eq(detected: 19, updated: 1)
-      new_pairs = ->(rows) { rows.except([ known.parent_error_id, known.child_error_id ]) }
-      expect(new_pairs.call(figures).transform_values(&:first)).to eq(new_pairs.call(expected).transform_values(&:first))
-      new_pairs.call(figures).each { |pair, (_, delay)| expect(delay).to be_within(0.001).of(expected[pair].last) }
+      runs.map(&:last).each do |figures|
+        # Each had one sighting of one occurrence, twelve seconds apart.
+        counts = expected.transform_values { |followed, judged, _| [ followed + 1, judged + 1 ] }
+        expect(figures.transform_values { |row| row.first(2) }).to eq(counts)
+        figures.each do |pair, (frequency, _, delay)|
+          followed, _, average = expected[pair]
+          expect(delay).to be_within(0.001).of((followed * average + 12.0) / frequency)
+        end
+      end
     end
 
     it "holds one slice of occurrences at a time, and no list that grows with a pair's repetitions (hardening-1-0-rc2/REQ-115)", :aggregate_failures do
@@ -531,7 +581,7 @@ RSpec.describe RailsErrorDashboard::Services::CascadeDetector do
       child = create(:error_log, id: 9_000_000_002, error_type: "RepeatedChild")
       # Thirty slices. One pair of errors every minute, 7.25 seconds apart: 120 rows.
       stub_const("#{described_class}::READ_SLICE", 2.minutes)
-      starts = Array.new(60) { |index| now - 1.hour + index.minutes }
+      starts = Array.new(60) { |index| window_start + index.minutes }
       occur(parent, *starts)
       occur(child, *starts.map { |at| at + 7.25 })
       ids = [ parent.id, child.id ]
@@ -547,12 +597,12 @@ RSpec.describe RailsErrorDashboard::Services::CascadeDetector do
         # id with one of their objects can raise.
         rows_held << ObjectSpace.each_object(Array).count { |row| row.size == 2 && row[0].is_a?(Integer) && ids.include?(row[0]) && (row[1].is_a?(String) || row[1].acts_like?(:time)) }
       end
-      # Every pair's figures are held when the command's batch is built.
+      # Every pair's figures are held when the first chunk is stored.
       longest_list = nil
-      allow(RailsErrorDashboard::Commands::UpsertCascadePattern::Batch).to receive(:new).and_wrap_original do |original, *args|
+      allow(RailsErrorDashboard::Commands::UpsertCascadePattern).to receive(:call).and_wrap_original do |original, *args, **options|
         delay = ->(item) { item.is_a?(Numeric) && [ 7.25, 7_250_000 ].include?(item) }
         longest_list = ObjectSpace.each_object(Array).select { |list| list.size > 1 && list.all?(&delay) }.map(&:size).max.to_i
-        original.call(*args)
+        original.call(*args, **options)
       end
 
       # As a job runs it: Rails turns the query cache on around every job, and

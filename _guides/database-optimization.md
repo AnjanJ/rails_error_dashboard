@@ -425,8 +425,8 @@ flush, the flushes of missing translations, Rack::Attack events and swallowed ex
 resolve, mute, unmute and delete. The baseline calculation works through 50 error types at a
 time: seven SELECTs more for each 50, whatever the number of platforms and events, which Prosopite
 reports from 100 types on and the paths below allow. Cascade detection reads its lookback an hour at a
-time, one SELECT more for each hour whatever the number of occurrences, and stores the pairs it finds
-25 at a time, two SELECTs more for each 25. Prosopite reports the first from three hours on and the
+time, one SELECT more for each hour whatever the number of occurrences, and stores what it counted of
+each pair 25 at a time, two SELECTs more for each 25. Prosopite reports the first from two hours on and the
 second from 75 pairs on, and the paths below allow both. Retention, the backfills, the
 encoding scrub and the rake tasks that walk rows read 1,000 rows at a time: one SELECT more for each
 1,000, which Prosopite reports past two batches and the paths below allow. Where each entry needs a
@@ -460,7 +460,7 @@ These are the statements, and why each stays:
 | The rows the backfills and the encoding scrub update, 1,000 at a time | `Commands::BackfillResolvedAt#call`, `Commands::BackfillEnvironments#call`, `Commands::ScrubInvalidEncoding#scrub_model` | The same |
 | The stored baselines and the event counts of 50 error types at a time | `Services::BaselineCalculator#stored_baselines`, `#events_by_pair` | The job's memory stays at one slice of the types |
 | The occurrences cascade detection looks through, an hour at a time | `Services::CascadeDetector#each_slice` | The job's memory stays at one hour of occurrences |
-| The errors of the pairs cascade detection stores, and their stored patterns, 25 pairs at a time | `Commands::UpsertCascadePattern::Batch#store` | A capture of an error in a pair waits for one chunk's locks, not for the whole run |
+| The errors of the pairs cascade detection counted, and their stored patterns, 25 pairs at a time | `Commands::UpsertCascadePattern#call` | A capture of an error in a pair waits for one chunk's locks, not for the whole run |
 
 The rake tasks that walk rows (`rails_error_dashboard:backfill_application` and `rails_error_dashboard:digest_session_ids`)
 read 1,000 rows at a time too, from `lib/tasks/error_dashboard.rake`.

@@ -171,19 +171,25 @@ RSpec.describe "Batch query growth" do
       end
     end
 
-    it "asks the same of the database for 3 pairs and for 12, and writes each pair once" do
+    it "asks the same of the database for 3 pairs and for 12, and writes each chunk of them once" do
       stub_const("#{detector}::READ_SLICE", 25.hours) # one slice: the next example is about more
       first = cascading_pairs(3, 0)
       small = QueryGrowth.measure { expect(detector.call(lookback_hours: 24)).to eq(detected: 3, updated: 0) }
       second = cascading_pairs(9, 3)
-      # The first three are seen again by this run, so it works through twelve.
+      # The first three happen again, so this run works through twelve.
+      travel_to(Time.current + 6.hours)
+      first.each_with_index do |(parent_id, child_id), index|
+        at = 1.hour.ago + (index * 2).minutes
+        occurrences.create!(error_log_id: parent_id, occurred_at: at)
+        occurrences.create!(error_log_id: child_id, occurred_at: at + 5.seconds)
+      end
       large = QueryGrowth.measure { expect(detector.call(lookback_hours: 24)).to eq(detected: 9, updated: 3) }
 
       expect(QueryGrowth.lookup_difference(small, large)).to eq([])
       expect(QueryGrowth.n_plus_one_report(large)).to eq([])
-      expect(small.count - small.lookups.size).to eq(3)
-      expect(large.count - large.lookups.size).to eq(12)
-      expect(patterns.where(parent_error_id: first.map(&:first)).pluck(:frequency)).to eq([ 4, 4, 4 ])
+      expect(small.count - small.lookups.size).to eq(1)
+      expect(large.count - large.lookups.size).to eq(1)
+      expect(patterns.where(parent_error_id: first.map(&:first)).pluck(:frequency, :parent_occurrences)).to eq([ [ 4, 4 ] ] * 3)
       expect(patterns.where(parent_error_id: second.map(&:first)).pluck(:frequency, :cascade_probability)).to eq([ [ 3, 1.0 ] ] * 9)
     end
 
@@ -195,7 +201,7 @@ RSpec.describe "Batch query growth" do
       one_slice = QueryGrowth.measure { detector.call(lookback_hours: 1) }
       day = QueryGrowth.measure { expect(detector.call(lookback_hours: 24)).to eq(detected: 3, updated: 0) }
       cascading_pairs(9, 3)
-      more_pairs = QueryGrowth.measure { expect(detector.call(lookback_hours: 24)).to eq(detected: 9, updated: 3) }
+      more_pairs = QueryGrowth.measure { expect(detector.call(lookback_hours: 24)).to eq(detected: 9, updated: 0) }
 
       window_reads = ->(run) { run.lookups.count { |sql| sql.match?(/occurred_at\W+FROM\W+rails_error_dashboard_error_occurrences/) } }
       expect(window_reads.call(one_slice)).to eq(1)

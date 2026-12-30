@@ -127,7 +127,8 @@ RSpec.describe "Writers of several groups, beside a storm flush", :non_transacti
         deleting = -> { RailsErrorDashboard::Commands::BatchDeleteErrors.call(groups.map(&:id)) }
         pairing = lambda do
           RailsErrorDashboard::Commands::UpsertCascadePattern.call(
-            parent_error_id: parent.id, child_error_id: child.id, frequency: 3, avg_delay_seconds: 1.0
+            [ { parent_error_id: parent.id, child_error_id: child.id, frequency: 3, parent_occurrences: 3,
+                total_delay_seconds: 3.0, counted_from: nil } ], counted_until: 5.minutes.ago
           )
         end
 
@@ -135,7 +136,7 @@ RSpec.describe "Writers of several groups, beside a storm flush", :non_transacti
 
         expect(deleted).to include(success: true, count: 3, errors: [])
         # Its groups were gone by the time it had them.
-        expect(paired).to eq(pattern: nil, created: false)
+        expect(paired).to eq(created: 0, updated: 0)
         expect([ logs.count, patterns.count ]).to eq([ 0, 0 ])
       end
     end
@@ -161,16 +162,40 @@ RSpec.describe "Writers of several groups, beside a storm flush", :non_transacti
       first, second, third = groups
       occurring(first, second, third)
       # Their ids run against their pairs, and they lie in the table against their ids.
-      known = [ third, second ].map { |child| create(:cascade_pattern, parent_error: first, child_error: child) }
+      known = [ third, second ].map { |child| create(:cascade_pattern, parent_error: first, child_error: child, counted_until: 2.hours.ago) }
       rewrite(known.first)
       deleting = -> { scanning_the_table { RailsErrorDashboard::Commands::BatchDeleteErrors.call(groups.map(&:id)) } }
 
       detected, deleted = LockRace.between(
         -> { RailsErrorDashboard::Services::CascadeDetector.call(lookback_hours: 1) }, deleting,
-        pausing_after: /\AUPDATE "#{patterns.table_name}"/
+        pausing_after: /\AINSERT INTO "#{patterns.table_name}"/
       )
 
       expect(detected).to eq(detected: 0, updated: 2)
+      expect(deleted).to include(success: true, count: 3, errors: [])
+      expect([ logs.count, patterns.count ]).to eq([ 0, 0 ])
+    end
+
+    # A chunk is one statement, which takes its patterns in the order it lists them.
+    it "takes the patterns of a chunk in the order a delete of their groups does (hardening-1-0-rc2/REQ-110)" do
+      groups = seeded_groups
+      first, second, third = groups
+      3.times do |index|
+        at = (10 + index * 10).minutes.ago
+        groups.each_with_index { |group, place| create(:error_occurrence, error_log: group, occurred_at: at + (place * 5).seconds) }
+      end
+      # Their ids run against their pairs.
+      known = [ [ second, third ], [ first, third ], [ first, second ] ].map do |parent, child|
+        create(:cascade_pattern, parent_error: parent, child_error: child, counted_until: 2.hours.ago)
+      end
+
+      detected, deleted = LockRace.behind(
+        known.second,
+        -> { RailsErrorDashboard::Services::CascadeDetector.call(lookback_hours: 1) },
+        -> { RailsErrorDashboard::Commands::BatchDeleteErrors.call(groups.map(&:id)) }
+      )
+
+      expect(detected).to eq(detected: 0, updated: 3)
       expect(deleted).to include(success: true, count: 3, errors: [])
       expect([ logs.count, patterns.count ]).to eq([ 0, 0 ])
     end
@@ -182,8 +207,9 @@ RSpec.describe "Writers of several groups, beside a storm flush", :non_transacti
 
       runs = LockRace.between(detecting, detecting, pausing_after: /\AINSERT INTO "#{patterns.table_name}"/)
 
-      expect(runs).to eq([ { detected: 1, updated: 0 }, { detected: 0, updated: 1 } ])
-      expect(patterns.pluck(:frequency)).to eq([ 4 ])
+      # The second waited for the first, and leaves what that one counted.
+      expect(runs).to eq([ { detected: 1, updated: 0 }, { detected: 0, updated: 0 } ])
+      expect(patterns.pluck(:frequency, :parent_occurrences)).to eq([ [ 3, 3 ] ])
     end
   end
 

@@ -2,96 +2,110 @@
 
 module RailsErrorDashboard
   module Commands
-    # Command: Create or update a cascade pattern from detection results
+    # Command: Create or update cascade patterns from detection results
     #
-    # This consolidates all cascade pattern writes: a new pattern's frequency
-    # and delay, or a known one's increment, and the probability.
-    # CascadeDetector (the service) handles pure detection logic and
-    # delegates all persistence to this command.
+    # This is the only writer of cascade patterns. CascadeDetector (the service)
+    # counts, and delegates all persistence to this command, which adds a run's
+    # counts to what is stored: a pattern's frequency, the parent occurrences it
+    # is a share of, the probability, and how far all three are counted go in
+    # one write, so no failure can leave them apart (hardening-1-0-rc2/REQ-124).
     class UpsertCascadePattern
-      # Stores many pairs, a chunk to a transaction, reading what they need
-      # once for all of a chunk's: a detection run used to read the pattern, its
-      # two errors and the parent's occurrence count again for every pair it
-      # found (hardening-1-0-rc2/REQ-98).
-      class Batch
-        # Pairs to a transaction. A chunk's groups stay locked until it
-        # commits, about 17 ms on PostgreSQL, and a capture of one of them waits
-        # for that. A larger chunk holds them longer and is no faster.
-        CHUNK_SIZE = 25
+      # Patterns to a transaction. A chunk's groups stay locked until it
+      # commits, and a capture of one of them waits for that. A larger chunk
+      # holds them longer and is no faster.
+      CHUNK_SIZE = 25
 
-        # @param pairs [Array<Array(Integer, Integer)>] [parent_error_id, child_error_id]
-        def initialize(pairs)
-          @parent_occurrences = ErrorOccurrence.where(error_log_id: pairs.map(&:first).uniq).group(:error_log_id).count
-        end
+      # Stores up to CHUNK_SIZE patterns.
+      #
+      # @param tallies [Array<Hash>] what a run counted of each pair:
+      #   parent_error_id:, child_error_id:,
+      #   parent_occurrences: the parent's occurrences it judged,
+      #   frequency: those the child followed,
+      #   total_delay_seconds: their delays added up,
+      #   counted_from: the pattern's counted_until when the run read it, nil
+      #   for a pair that had none
+      # @param counted_until [Time] the end of the run's window
+      # @return [Hash] { created:, updated: }. A pair is in neither when one of
+      #   its errors has been deleted, or when its pattern is no longer the one
+      #   the run read.
+      def self.call(tallies, counted_until:)
+        new(tallies, counted_until).call
+      end
 
-        # Stores up to CHUNK_SIZE pairs. Their groups are locked by id first:
-        # storing a pattern has the database lock its parent and its child, in
-        # that order, and a delete of the two deadlocked with it
-        # (hardening-1-0-rc2/REQ-110). Under the lock no group can go, and no
-        # other run can store or count the same pair.
-        #
-        # @param detections [Array<Hash>] .call's arguments for each pair
-        # @return [Array<Hash>] .call's result for each pair stored. A pair with
-        #   a group that has been deleted is left out.
-        def store(detections)
-          parent_ids = detections.map { |detected| detected[:parent_error_id] }.uniq
-          child_ids = detections.map { |detected| detected[:child_error_id] }.uniq
+      def initialize(tallies, counted_until)
+        @tallies = tallies
+        @counted_until = counted_until
+      end
 
-          ErrorLog.transaction do
-            # Ids only: all a pattern needs of its errors is that they exist.
-            errors = ErrorLog.where(id: parent_ids | child_ids).lock_by_id.select(:id).index_by(&:id)
-            # The two lists also match a parent with another pair's child;
-            # keyed by the pair, those are never looked up.
-            known = CascadePattern.where(parent_error_id: parent_ids, child_error_id: child_ids)
-                                  .index_by { |pattern| [ pattern.parent_error_id, pattern.child_error_id ] }
+      def call
+        parent_ids = @tallies.map { |tally| tally[:parent_error_id] }.uniq
+        child_ids = @tallies.map { |tally| tally[:child_error_id] }.uniq
 
-            patterns = detections.filter_map do |detected|
-              parent, child = errors.values_at(detected[:parent_error_id], detected[:child_error_id])
-              next unless parent && child
+        ErrorLog.transaction do
+          # The groups by id first: storing a pattern has the database lock its
+          # parent and its child, in that order, and a delete of the two
+          # deadlocked with it (hardening-1-0-rc2/REQ-110). Under the lock no
+          # group can go, and no other run can store the same pair.
+          groups = ErrorLog.where(id: parent_ids | child_ids).lock_by_id.pluck(:id).to_set
+          # The two lists also match a parent with another pair's child; keyed
+          # by the pair, those are never looked up.
+          stored = CascadePattern.where(parent_error_id: parent_ids, child_error_id: child_ids)
+                                 .index_by { |pattern| [ pattern.parent_error_id, pattern.child_error_id ] }
 
-              pattern = known[[ parent.id, child.id ]] || CascadePattern.new
-              # The errors just read, so validating the pattern loads neither.
-              pattern.parent_error = parent
-              pattern.child_error = child
-              [ pattern, detected ]
-            end
-            # Known patterns by id, the order a delete of their groups locks them in.
-            patterns.sort_by { |pattern, _detected| pattern.id || Float::INFINITY }
-                    .map { |pattern, detected| save(pattern, detected) }
+          counted = @tallies.filter_map do |tally|
+            pair = tally.values_at(:parent_error_id, :child_error_id)
+            next unless groups.superset?(pair.to_set)
+
+            pattern = stored[pair]
+            # Counted by another run since this one read it, or deleted: what
+            # this run counted is no longer what is missing. The next run
+            # counts the rest.
+            next unless pattern&.counted_until == tally[:counted_from]
+
+            [ pattern, tally ]
           end
-        end
+          write(counted)
 
-        private
-
-        # In one statement: the detection and the probability were two.
-        def save(pattern, detected)
-          is_new = pattern.new_record?
-
-          if is_new
-            pattern.frequency = detected[:frequency]
-            pattern.avg_delay_seconds = detected[:avg_delay_seconds]
-            pattern.last_detected_at = Time.current
-          else
-            IncrementCascadeDetection.call(pattern, detected[:avg_delay_seconds], save: false)
-          end
-
-          CalculateCascadeProbability.call(pattern, parent_occurrences: @parent_occurrences[pattern.parent_error_id].to_i,
-                                                    save: false)
-          pattern.save
-
-          { pattern: pattern, created: is_new }
+          created = counted.count { |_pattern, tally| tally[:counted_from].nil? }
+          { created: created, updated: counted.size - created }
         end
       end
 
-      # Stores one pair.
-      #
-      # @return [Hash] { pattern:, created: }; no pattern when one of the
-      #   errors has been deleted
-      def self.call(parent_error_id:, child_error_id:, frequency:, avg_delay_seconds:)
-        detected = { parent_error_id: parent_error_id, child_error_id: child_error_id,
-                     frequency: frequency, avg_delay_seconds: avg_delay_seconds }
+      private
 
-        Batch.new([ [ parent_error_id, child_error_id ] ]).store([ detected ]).first || { pattern: nil, created: false }
+      def write(counted)
+        return if counted.empty?
+
+        # Known patterns by id, the order a delete of their groups locks them in.
+        rows = counted.sort_by { |pattern, _tally| pattern&.id || Float::INFINITY }
+                      .map { |pattern, tally| row(pattern, tally) }
+        CascadePattern.upsert_all(rows, returning: false, **conflict_target)
+      end
+
+      def row(pattern, tally)
+        # A pattern rc.2 wrote starts again: its figures are of another kind.
+        pattern = nil if tally[:counted_from].nil?
+        frequency = pattern&.frequency.to_i + tally[:frequency]
+        parent_occurrences = pattern&.parent_occurrences.to_i + tally[:parent_occurrences]
+        total_delay = pattern ? pattern.avg_delay_seconds.to_f * pattern.frequency : 0.0
+
+        {
+          parent_error_id: tally[:parent_error_id], child_error_id: tally[:child_error_id],
+          frequency: frequency, parent_occurrences: parent_occurrences,
+          # Not rounded: 0.4996 is under the 0.5 the error page shows from.
+          cascade_probability: frequency.to_f / parent_occurrences,
+          avg_delay_seconds: (total_delay + tally[:total_delay_seconds]) / frequency,
+          counted_until: @counted_until,
+          # When the child last followed, not when the parent last happened.
+          last_detected_at: tally[:frequency].positive? ? Time.current : pattern.last_detected_at
+        }
+      end
+
+      # MySQL takes the unique index a row conflicts with, and no other.
+      def conflict_target
+        return {} if CascadePattern.connection.adapter_name.match?(/mysql|trilogy/i)
+
+        { unique_by: %i[parent_error_id child_error_id] }
       end
     end
   end

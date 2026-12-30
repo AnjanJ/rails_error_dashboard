@@ -106,81 +106,24 @@ RSpec.describe RailsErrorDashboard::CascadePattern, type: :model do
     end
   end
 
-  describe "#increment_detection!" do
-    it "increments frequency" do
-      pattern = create(:cascade_pattern, frequency: 3)
-      expect { pattern.increment_detection!(20.0) }.to change { pattern.frequency }.from(3).to(4)
-    end
+  # hardening-1-0-rc2/REQ-124
+  describe ".counted" do
+    it "leaves out the patterns rc.2 wrote (hardening-1-0-rc2/REQ-124)" do
+      counted = create(:cascade_pattern)
+      create(:cascade_pattern, counted_until: nil)
 
-    it "updates average delay using incremental formula" do
-      pattern = create(:cascade_pattern, frequency: 3, avg_delay_seconds: 15.0)
-      pattern.increment_detection!(27.0)
-      # New avg = ((15.0 * 3) + 27.0) / 4 = (45 + 27) / 4 = 72 / 4 = 18.0
-      expect(pattern.avg_delay_seconds).to eq(18.0)
-    end
-
-    it "sets avg_delay_seconds if not present" do
-      pattern = create(:cascade_pattern, avg_delay_seconds: nil)
-      pattern.increment_detection!(25.0)
-      expect(pattern.avg_delay_seconds).to eq(25.0)
-    end
-
-    it "updates last_detected_at" do
-      pattern = create(:cascade_pattern, last_detected_at: 1.day.ago)
-      expect { pattern.increment_detection!(20.0) }.to change { pattern.last_detected_at }
-    end
-
-    it "persists changes" do
-      pattern = create(:cascade_pattern, frequency: 3)
-      pattern.increment_detection!(20.0)
-      pattern.reload
-      expect(pattern.frequency).to eq(4)
+      expect(described_class.counted).to eq([ counted ])
     end
   end
 
-  describe "#calculate_probability!" do
-    it "calculates cascade probability based on parent occurrences" do
-      parent = create(:error_log)
-      child = create(:error_log)
-      pattern = create(:cascade_pattern, parent_error: parent, child_error: child, frequency: 7)
+  describe ".counts_parents?" do
+    it "is true once both columns are there, and false while either is missing (hardening-1-0-rc2/REQ-124)" do
+      expect(described_class.counts_parents?).to be(true)
 
-      # Create 10 occurrences for parent
-      10.times { create(:error_occurrence, error_log: parent, occurred_at: 1.hour.ago) }
-
-      pattern.calculate_probability!
-      # Probability = 7 / 10 = 0.7
-      expect(pattern.cascade_probability).to eq(0.7)
-    end
-
-    it "does not calculate if parent has no occurrences" do
-      pattern = create(:cascade_pattern, frequency: 5, cascade_probability: nil)
-      pattern.calculate_probability!
-      expect(pattern.cascade_probability).to be_nil
-    end
-
-    it "rounds to 3 decimal places" do
-      parent = create(:error_log)
-      child = create(:error_log)
-      pattern = create(:cascade_pattern, parent_error: parent, child_error: child, frequency: 2)
-
-      # Create 3 occurrences for parent
-      3.times { create(:error_occurrence, error_log: parent, occurred_at: 1.hour.ago) }
-
-      pattern.calculate_probability!
-      # Probability = 2 / 3 = 0.667
-      expect(pattern.cascade_probability).to eq(0.667)
-    end
-
-    it "persists the probability" do
-      parent = create(:error_log)
-      child = create(:error_log)
-      pattern = create(:cascade_pattern, parent_error: parent, child_error: child, frequency: 5)
-
-      5.times { create(:error_occurrence, error_log: parent, occurred_at: 1.hour.ago) }
-
-      pattern.calculate_probability!
-      pattern.reload
-      expect(pattern.cascade_probability).to eq(1.0)
+      %w[parent_occurrences counted_until].each do |missing|
+        stub_column_names(described_class, without: [ missing ])
+        expect(described_class.counts_parents?).to be(false)
+      end
     end
   end
 

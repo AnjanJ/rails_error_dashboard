@@ -100,6 +100,26 @@ RSpec.describe RailsErrorDashboard::Queries::ErrorCascades do
       expect(child_cascade[:avg_delay_seconds]).to eq(15.0)
     end
 
+    # hardening-1-0-rc2/REQ-124
+    it "says how many of the parent's occurrences the frequency is out of (hardening-1-0-rc2/REQ-124)" do
+      RailsErrorDashboard::CascadePattern.find_by(parent_error: parent_error1).update!(parent_occurrences: 12)
+      RailsErrorDashboard::CascadePattern.find_by(child_error: child_error1).update!(parent_occurrences: 11)
+
+      result = described_class.call(error_id: target_error.id)
+
+      expect(result[:parents].first[:parent_occurrences]).to eq(12)
+      expect(result[:children].first[:parent_occurrences]).to eq(11)
+    end
+
+    it "leaves out the patterns rc.2 wrote (hardening-1-0-rc2/REQ-124)" do
+      RailsErrorDashboard::CascadePattern.where(parent_error: [ parent_error1, target_error ]).update_all(counted_until: nil)
+
+      result = described_class.call(error_id: target_error.id)
+
+      expect(result[:parents].map { |cascade| cascade[:error] }).to eq([ parent_error2 ])
+      expect(result[:children]).to eq([])
+    end
+
     it "orders parents by probability descending" do
       result = described_class.call(error_id: target_error.id, min_probability: 0.5)
 

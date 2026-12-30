@@ -474,19 +474,19 @@ RED's periodic jobs need your scheduler: see
 `RailsErrorDashboard::CascadeDetectionJob`, which does nothing while `enable_error_cascades` is off.
 
 ```ruby
-RailsErrorDashboard::CascadeDetectionJob.perform_now(lookback_hours: 1)
+RailsErrorDashboard::CascadeDetectionJob.perform_now(lookback_hours: 24)
 # => { detected: 2, updated: 5 }
 ```
 
-Keep `lookback_hours` equal to the time between runs: each run adds 1 to the frequency of every
-cascade it finds again, so windows that overlap count the same errors twice (see
+Run it hourly with a lookback of 24 hours. Each cascade records how far it is counted, so windows that
+overlap count nothing twice (see
 [Scheduling](features/ADVANCED_ERROR_GROUPING.md#scheduling)). With Solid Queue, in `config/recurring.yml`:
 
 ```yaml
 production:
   red_cascades:
     class: RailsErrorDashboard::CascadeDetectionJob
-    args: [ { lookback_hours: 1 } ]
+    args: [ { lookback_hours: 24 } ]
     schedule: every hour
 ```
 

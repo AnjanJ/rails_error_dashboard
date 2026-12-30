@@ -23,7 +23,7 @@ module RailsErrorDashboard
 
       def find_cascades
         return { parents: [], children: [] } unless defined?(CascadePattern)
-        return { parents: [], children: [] } unless CascadePattern.table_exists?
+        return { parents: [], children: [] } unless CascadePattern.table_exists? && CascadePattern.counts_parents?
 
         target_error = ErrorLog.find_by(id: @error_id)
         return { parents: [], children: [] } unless target_error
@@ -36,38 +36,32 @@ module RailsErrorDashboard
 
       private
 
+      # Errors this one followed (this error is the child)
       def find_parent_cascades
-        # Errors that cause this error (this error is the child)
-        CascadePattern
-          .by_child(@error_id)
-          .where("cascade_probability >= ?", @min_probability)
-          .includes(:parent_error)
-          .order(cascade_probability: :desc)
-          .map do |pattern|
-            {
-              error: pattern.parent_error,
-              frequency: pattern.frequency,
-              probability: pattern.cascade_probability,
-              avg_delay_seconds: pattern.avg_delay_seconds
-            }
-          end
+        shown(CascadePattern.by_child(@error_id), :parent_error)
       end
 
+      # Errors that followed this one (this error is the parent)
       def find_child_cascades
-        # Errors caused by this error (this error is the parent)
-        CascadePattern
-          .by_parent(@error_id)
-          .where("cascade_probability >= ?", @min_probability)
-          .includes(:child_error)
-          .order(cascade_probability: :desc)
-          .map do |pattern|
-            {
-              error: pattern.child_error,
-              frequency: pattern.frequency,
-              probability: pattern.cascade_probability,
-              avg_delay_seconds: pattern.avg_delay_seconds
-            }
-          end
+        shown(CascadePattern.by_parent(@error_id), :child_error)
+      end
+
+      # Only patterns this version counted: rc.2's could be over 100%, and
+      # fell with every run (hardening-1-0-rc2/REQ-124).
+      def shown(patterns, other_error)
+        patterns.counted
+                .where("cascade_probability >= ?", @min_probability)
+                .includes(other_error)
+                .order(cascade_probability: :desc)
+                .map do |pattern|
+          {
+            error: pattern.public_send(other_error),
+            frequency: pattern.frequency,
+            parent_occurrences: pattern.parent_occurrences,
+            probability: pattern.cascade_probability,
+            avg_delay_seconds: pattern.avg_delay_seconds
+          }
+        end
       end
     end
   end

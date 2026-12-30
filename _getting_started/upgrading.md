@@ -78,7 +78,7 @@ links to its full notes in the [CHANGELOG](https://github.com/AnjanJ/rails_error
 | [0.16.2](https://github.com/AnjanJ/rails_error_dashboard/blob/main/CHANGELOG.md#0162-2026-10-22) | No action. |
 | [0.17.0](https://github.com/AnjanJ/rails_error_dashboard/blob/main/CHANGELOG.md#0170-2026-10-29) | No migrations. Live updates stay off until you set `enable_live_updates = true`; a custom index view that subscribed to the old streams must render `red_live_updates_tags` instead, as in [Real-time updates](/rails_error_dashboard/docs/guides/real-time-updates/#upgrading-to-0170). API-only apps: RED no longer adds app-wide sessions or cookies, and the dashboard's cookie is `_rails_error_dashboard_session`. With `async_logging` and `custom_fingerprint` both on, custom-fingerprinted groups restart once. Messages over 10,000 characters and params over about 64 KB are cut, with a marker. |
 | [0.18.0](https://github.com/AnjanJ/rails_error_dashboard/blob/main/CHANGELOG.md#0180-2026-10-31) | No migrations. If you use `webhook_urls`, three event names change and every post gains fields: see [Webhook changes in 0.18.0](#webhook-changes-in-0180). Several things are deprecated, none of which stops your app booting: see [Deprecations in 0.18.0](#deprecations-in-0180). |
-| 1.0.0 | Needs Rails 7.2 and Ruby 3.3. See [0.x to 1.0](#0x-to-10). Run the installer and `db:migrate`, as in [The upgrade](#the-upgrade): three new migrations from 1.0.0-rc.2, listed in [The steps](#the-steps). On MySQL and MariaDB, code of yours that copies an error log's attributes into `insert_all` must leave out the new `group_identity` column, which MySQL refuses to write. Optional: a fresh install's `user_id` columns are `bigint` from 1.0.0-rc.2, and an existing install keeps its own; to store user IDs over 2,147,483,647 on PostgreSQL or MySQL, [widen `user_id` to bigint](#widen-user_id-to-bigint). |
+| 1.0.0 | Needs Rails 7.2 and Ruby 3.3. See [0.x to 1.0](#0x-to-10). Run the installer and `db:migrate`, as in [The upgrade](#the-upgrade): three new migrations from 1.0.0-rc.2 and one more from 1.0.0-rc.3, listed in [The steps](#the-steps). On MySQL and MariaDB, code of yours that copies an error log's attributes into `insert_all` must leave out the new `group_identity` column, which MySQL refuses to write. If you schedule `CascadeDetectionJob`, give it `lookback_hours: 24`, still hourly. Optional: a fresh install's `user_id` columns are `bigint` from 1.0.0-rc.2, and an existing install keeps its own; to store user IDs over 2,147,483,647 on PostgreSQL or MySQL, [widen `user_id` to bigint](#widen-user_id-to-bigint). |
 
 ## 0.x to 1.0
 
@@ -158,6 +158,15 @@ Nothing in [docs/PUBLIC_API.md](https://github.com/AnjanJ/rails_error_dashboard/
   twice, carried none, or spelled it `[Rails Error Dashboard]` now start with `[RailsErrorDashboard]`, once,
   and a deprecation warning starts `[RailsErrorDashboard] DEPRECATION:`. If a log filter or alert of yours
   matches the old spelling, change it.
+- **A cascade's probability is a share** (from 1.0.0-rc.3). It is how many of the earlier error's occurrences
+  the later one followed, from 0% to 100%, and the error page shows both numbers. Before, a cascade that
+  happened every time fell to 52% and then 36% over three hourly runs, and one could show over 100%. Those
+  figures can't be converted: cascades detected before the upgrade are hidden, and each comes back once
+  detection finds its pair again. A pair is stored only when it is seen more often than chance would give.
+  Schedule `RailsErrorDashboard::CascadeDetectionJob` hourly with `lookback_hours: 24`; its default is now
+  24, and overlapping windows no longer count twice. Until `db:migrate` has run, detection logs one line
+  and does nothing. In `error_cascades`, each cascade gains `parent_occurrences`. See
+  [Error Cascades](/rails_error_dashboard/docs/features/advanced-error-grouping/#error-cascades).
 
 ### The steps
 
@@ -167,7 +176,8 @@ Nothing in [docs/PUBLIC_API.md](https://github.com/AnjanJ/rails_error_dashboard/
    migrations: one adds the two columns behind the unverified mark above; on PostgreSQL, one rebuilds the
    group-identity index if a failed build left it invalid or missing; on MySQL and MariaDB, one adds a
    `group_identity` column with a unique index. The last two merge duplicate error groups before they build
-   the index, and do nothing on other databases. To try a release candidate, name its version exactly as
+   the index, and do nothing on other databases. From 1.0.0-rc.3 it copies a fourth, which adds two columns
+   to the cascade patterns table on every database. To try a release candidate, name its version exactly as
    RubyGems lists it, because Bundler takes a prerelease only when the Gemfile names one.
 4. Run `bin/rails rails_error_dashboard:verify`, then deploy.
 

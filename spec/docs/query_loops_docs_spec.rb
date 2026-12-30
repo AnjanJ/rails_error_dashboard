@@ -66,7 +66,7 @@ RSpec.describe "The guide for a host that runs Prosopite or Bullet" do
       Services::BaselineCalculator#stored_baselines
       Services::BaselineCalculator#events_by_pair
       Services::CascadeDetector#each_slice
-      Commands::UpsertCascadePattern::Batch#store
+      Commands::UpsertCascadePattern#call
     ])
     named_methods.each { |named| expect { source_of.call(named) }.not_to raise_error, named.join }
   end
@@ -293,10 +293,10 @@ RSpec.describe "The guide for a host that runs Prosopite or Bullet" do
 
       # hardening-1-0-rc2/REQ-110
       it "stores cascade detection's pairs a chunk at a time, and reports nothing once the guide's paths are allowed" do
-        stub_const("RailsErrorDashboard::Commands::UpsertCascadePattern::Batch::CHUNK_SIZE", 2)
+        stub_const("RailsErrorDashboard::Commands::UpsertCascadePattern::CHUNK_SIZE", 2)
         parent, *children = Array.new(7) { |index| create(:error_log, application: application, error_type: "Chunked#{index}") }
         3.times do |index|
-          at = (index * 10 + 5).minutes.ago
+          at = (index * 10 + 7).minutes.ago
           create(:error_occurrence, error_log: parent, occurred_at: at)
           # At one instant, so no child is another's.
           children.each { |child| create(:error_occurrence, error_log: child, occurred_at: at + 5.seconds) }
@@ -306,6 +306,8 @@ RSpec.describe "The guide for a host that runs Prosopite or Bullet" do
         expect(reported_from { expect(detecting.call).to eq(detected: 6, updated: 0) })
           .to eq(%w[rails_error_dashboard/commands/upsert_cascade_pattern])
 
+        # As if they had been counted an hour ago.
+        RailsErrorDashboard::CascadePattern.update_all(counted_until: 66.minutes.ago)
         Prosopite.allow_stack_paths = allow_paths
         expect(reported_from { expect(detecting.call).to eq(detected: 0, updated: 6) }).to eq([])
       end
@@ -338,9 +340,8 @@ RSpec.describe "The guide for a host that runs Prosopite or Bullet" do
           create(:error_occurrence, error_log: child, occurred_at: at + 5.seconds)
         end
 
-        # The last hour has no end, so it is a statement of its own.
-        expect(reported_from { expect(detector.call(lookback_hours: 2)).to eq(detected: 1, updated: 0) }).to eq([])
-        expect(reported_from { expect(detector.call(lookback_hours: 3)).to eq(detected: 0, updated: 1) })
+        expect(reported_from { expect(detector.call(lookback_hours: 1)).to eq(detected: 0, updated: 0) }).to eq([])
+        expect(reported_from { expect(detector.call(lookback_hours: 2)).to eq(detected: 1, updated: 0) })
           .to eq(%w[rails_error_dashboard/services/cascade_detector])
 
         Prosopite.allow_stack_paths = allow_paths

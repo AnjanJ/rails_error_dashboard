@@ -29,6 +29,34 @@ RSpec.describe "What the docs say about cascades" do
 
     expect(algorithm).to include("looks at the #{detector::DETECTION_WINDOW.to_i} seconds after it")
     expect(algorithm).to include("counted #{detector::MIN_CASCADE_FREQUENCY}+ times")
+    expect(algorithm).to include("at least #{detector::SETTLE_TIME.in_minutes.to_i} minutes old")
+  end
+
+  it "gives the rule a new pair is stored by, as the detector applies it (hardening-1-0-rc2/REQ-131)" do
+    rule = section.call(guide, "### Coincidences")
+
+    expect(rule).to include("x #{detector::DETECTION_WINDOW.to_i} / lookback in seconds")
+    expect(rule).to include("expected + #{detector::CHANCE_DEVIATIONS} x sqrt(expected x (1 - q))")
+    # Followed every time, by a child this often an hour: the sightings it says are needed.
+    { 10 => 5, 50 => 33 }.each do |hourly, sightings|
+      expect(rule).to match(/#{sightings}\s(when\sB\shappens\s#{hourly}\stimes|at\s#{hourly})\san\shour/)
+      judge = detector.new(lookback_hours: 24)
+      expect((1..100).find { |count| judge.send(:beyond_chance?, count, count, hourly * 24) }).to eq(sightings)
+    end
+  end
+
+  # hardening-1-0-rc2/REQ-124. The pages said to match the lookback to the
+  # interval, which was the way not to count a window twice.
+  it "schedules detection hourly with the job's own 24-hour lookback, on every page that schedules it (hardening-1-0-rc2/REQ-124)" do
+    default = RailsErrorDashboard::CascadeDetectionJob.instance_method(:perform).source_location
+    expect(File.readlines(default.first)[default.last - 1]).to include("lookback_hours: 24")
+
+    pages = %w[docs/PRODUCTION.md docs/API_REFERENCE.md] << guide
+    pages.each do |path|
+      text = root.join(path).read
+      expect(text).to match(/CascadeDetectionJob\n    args: \[ \{ lookback_hours: 24 \} \]\n    schedule: every hour/), path
+      expect(text).not_to match(/lookback equal|equal to the time between runs|lookback_hours: 1\b/), path
+    end
   end
 
   it "calls the card's tables what the card calls them (hardening-1-0-rc2/REQ-129)" do

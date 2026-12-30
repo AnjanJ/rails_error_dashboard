@@ -274,14 +274,16 @@ RSpec.describe RailsErrorDashboard::Commands::FlushStormCounts, "lock order", :n
       flushing = -> { described_class.call(entries: entries, batch_id: "reopening-#{index}") }
       pairing = lambda do
         RailsErrorDashboard::Commands::UpsertCascadePattern.call(
-          parent_error_id: parent.id, child_error_id: child.id, frequency: 3, avg_delay_seconds: 1.0
+          [ { parent_error_id: parent.id, child_error_id: child.id, frequency: 3, parent_occurrences: 3,
+              total_delay_seconds: 3.0, counted_from: nil } ], counted_until: 5.minutes.ago
         )
       end
 
       flushed, paired = LockRace.behind(middle, flushing, pairing)
 
       expect(flushed).to include(success: true, reconciled: 15)
-      expect(paired[:pattern]).to be_persisted
+      expect(paired).to eq(created: 1, updated: 0)
+      expect(RailsErrorDashboard::CascadePattern.where(parent_error: parent, child_error: child).count).to eq(1)
     end
   end
 end

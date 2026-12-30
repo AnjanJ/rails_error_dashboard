@@ -45,8 +45,8 @@ RSpec.describe "The error page's cascade card", type: :request do
     RailsErrorDashboard.configuration.enable_error_cascades = true
     [ [ earlier, error ], [ error, later ] ].each do |parent, child|
       RailsErrorDashboard::CascadePattern.create!(
-        parent_error: parent, child_error: child, frequency: 4, avg_delay_seconds: 2.0,
-        cascade_probability: 0.8, last_detected_at: Time.current
+        parent_error: parent, child_error: child, frequency: 4, parent_occurrences: 5, avg_delay_seconds: 2.0,
+        cascade_probability: 0.8, last_detected_at: Time.current, counted_until: 5.minutes.ago
       )
     end
   end

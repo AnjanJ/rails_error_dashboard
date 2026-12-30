@@ -592,24 +592,13 @@ RSpec.describe "Query Integration", type: :system do
       before do
         RailsErrorDashboard.configuration.enable_error_cascades = true
 
-        # Create cascade pattern with high frequency
-        pattern = RailsErrorDashboard::CascadePattern.create!(
-          parent_error: parent_error,
-          child_error: child_error,
-          frequency: 7,
-          avg_delay_seconds: 10.0,
-          last_detected_at: Time.current
+        # Seven of eight so far, and one of the parent's next two
+        pattern = create(:cascade_pattern, parent_error: parent_error, child_error: child_error, frequency: 7,
+                                           parent_occurrences: 8, avg_delay_seconds: 10.0, counted_until: 1.hour.ago)
+        RailsErrorDashboard::Commands::UpsertCascadePattern.call(
+          [ { parent_error_id: parent_error.id, child_error_id: child_error.id, frequency: 1, parent_occurrences: 2,
+              total_delay_seconds: 14.0, counted_from: pattern.reload.counted_until } ], counted_until: 5.minutes.ago
         )
-
-        # Use IncrementCascadeDetection command (via model delegation) → frequency becomes 8
-        pattern.increment_detection!(14.0)
-
-        # Create parent occurrences for probability calculation (total = 10)
-        10.times { |i| create(:error_occurrence, error_log: parent_error, occurred_at: (i + 1).minutes.ago) }
-
-        # Use CalculateCascadeProbability command (via model delegation)
-        # probability = 8 / 10 = 0.8 (above 0.5 threshold)
-        pattern.calculate_probability!
       end
 
       after do
@@ -626,47 +615,12 @@ RSpec.describe "Query Integration", type: :system do
         expect(page).to have_content("Came Before")
         expect(page).to have_content(/DatabaseConnectionError/i)
 
-        # Verify frequency: started at 7, incremented once = 8 (badge uppercases to 8X)
+        # 8 of the parent's 10 occurrences (badge uppercases to 8X)
+        expect(page).to have_content("80.0%") # hardening-1-0-rc2/REQ-124
         expect(page).to have_content(/8x/i)
 
         # Verify avg_delay: ((10.0 * 7) + 14.0) / 8 = 84/8 = 10.5
         expect(page).to have_content("10.5s")
-      end
-    end
-
-    context "when IncrementCascadeDetection and CalculateCascadeProbability commands work correctly" do
-      it "increments frequency and computes probability through model delegation" do
-        pattern = RailsErrorDashboard::CascadePattern.create!(
-          parent_error: parent_error,
-          child_error: child_error,
-          frequency: 5,
-          avg_delay_seconds: 20.0,
-          last_detected_at: 1.hour.ago
-        )
-
-        # Increment via model delegation (calls Commands::IncrementCascadeDetection)
-        pattern.increment_detection!(32.0)
-        expect(pattern.frequency).to eq(6)
-        # ((20.0 * 5) + 32.0) / 6 = 132/6 = 22.0
-        expect(pattern.avg_delay_seconds).to eq(22.0)
-
-        # Create occurrences and calculate probability (calls Commands::CalculateCascadeProbability)
-        12.times { |i| create(:error_occurrence, error_log: parent_error, occurred_at: (i + 1).minutes.ago) }
-        pattern.calculate_probability!
-
-        total_occ = parent_error.error_occurrences.count
-        expected_prob = (6.0 / total_occ).round(3)
-        expect(pattern.cascade_probability).to eq(expected_prob)
-
-        # Verify the data appears on the show page
-        RailsErrorDashboard.configuration.enable_error_cascades = true
-        visit_error(child_error)
-        wait_for_page_load
-
-        expect(page).to have_content("Error Cascades")
-        expect(page).to have_content(/6x/i)
-      ensure
-        RailsErrorDashboard.configuration.enable_error_cascades = false
       end
     end
   end
@@ -801,19 +755,14 @@ RSpec.describe "Query Integration", type: :system do
       parent_error = create(:error_log, error_type: "DatabaseError", message: "Phase 11 parent")
       child_error = create(:error_log, error_type: "NoMethodError", message: "Phase 11 child")
 
-      # Create enough occurrences for parent so probability is meaningful
-      10.times { create(:error_occurrence, error_log: parent_error) }
-
       # Use UpsertCascadePattern command to create a pattern
       result = RailsErrorDashboard::Commands::UpsertCascadePattern.call(
-        parent_error_id: parent_error.id,
-        child_error_id: child_error.id,
-        frequency: 8,
-        avg_delay_seconds: 30.0
+        [ { parent_error_id: parent_error.id, child_error_id: child_error.id, frequency: 8, parent_occurrences: 10,
+            total_delay_seconds: 240.0, counted_from: nil } ], counted_until: 5.minutes.ago
       )
 
-      expect(result[:created]).to be true
-      expect(result[:pattern].cascade_probability).to eq(0.8)
+      expect(result).to eq(created: 1, updated: 0)
+      expect(RailsErrorDashboard::CascadePattern.find_by(parent_error: parent_error).cascade_probability).to be_within(0.000001).of(0.8)
 
       # Visit parent error show page — cascade should appear
       visit_error(parent_error)
@@ -847,8 +796,7 @@ RSpec.describe "Query Integration", type: :system do
         child_error: child_error
       )
       expect(pattern).to be_present
-      expect(pattern.frequency).to be >= 3
-      expect(pattern.cascade_probability).to be_present
+      expect(pattern).to have_attributes(frequency: 5, parent_occurrences: 5, cascade_probability: 1.0) # hardening-1-0-rc2/REQ-124
     end
   end
 
