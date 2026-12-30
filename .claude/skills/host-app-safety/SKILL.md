@@ -103,6 +103,10 @@ When reviewing changes to the capture path (`middleware/`, `error_reporter.rb`, 
       (`ObjectSpace.count_objects` is O(1) and allowed — see Rule 8)
 - [ ] Feature-gated with config check
 - [ ] Performance measured and within budget
+- [ ] A new RED entry point (a job, a page, a middleware, a subscriber) runs its own work inside
+      `Services::BreadcrumbCollector.without_trail`, and wraps the host code it calls (a plugin, a
+      callback, a setting's lambda) in `with_trail`, so the host's breadcrumbs hold the host's activity
+      only (hardening-1-0-rc2/REQ-121)
 
 ## Memory-Bounding Patterns (all three original issues now fixed)
 
