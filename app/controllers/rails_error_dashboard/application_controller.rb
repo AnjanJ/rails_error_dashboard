@@ -166,8 +166,8 @@ module RailsErrorDashboard
     #    dashboard a source of the very leak it is fixing.
     # 2. around_action + ensure, not before_action. A before_action would strand
     #    the dashboard's locale on the thread for the host app's next request.
-    #    The ensure also covers the rescue_from handlers above, which still
-    #    render through the view layer.
+    #    The rescue_from handlers above run after that ensure, so
+    #    rescue_with_handler sets the locale again around them.
     # 3. RED's own locale is set on RailsErrorDashboard::Current, NOT via
     #    I18n.with_locale. RED translates through a private backend
     #    (I18nStore); touching the host's I18n.locale would mutate host global
@@ -184,6 +184,17 @@ module RailsErrorDashboard
     ensure
       Thread.current[:pagy_locale] = previous_pagy
       Current.locale = nil
+    end
+
+    # Rails calls this once the around_actions have ended, so the error page had
+    # lost the session's language (hardening-1-0-rc2/REQ-146). Around the handler,
+    # not the render: the handlers translate their titles before they render.
+    # A caller who has not authenticated gets one plain line, and their session
+    # is not read for it: a host's session store may be a database.
+    def rescue_with_handler(exception)
+      return super unless @dashboard_authenticated
+
+      with_dashboard_locale { super }
     end
 
     # The locale RED renders its own strings in. Resolved against the locales

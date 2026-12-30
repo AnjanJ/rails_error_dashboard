@@ -197,4 +197,134 @@ RSpec.describe "Dashboard locale isolation", type: :request do
       expect(response).to have_http_status(:ok)
     end
   end
+
+  # hardening-1-0-rc2/REQ-146. A rescue_from handler runs once the
+  # around_actions have ended, so the locale they set is gone by then: with "fr"
+  # chosen, a 400 page came back in English.
+  describe "the error page, with French chosen in the session (hardening-1-0-rc2/REQ-146)" do
+    around do |example|
+      forgery = ActionController::Base.allow_forgery_protection
+      ActionController::Base.allow_forgery_protection = false
+      example.run
+    ensure
+      ActionController::Base.allow_forgery_protection = forgery
+    end
+
+    before do
+      post "/error_dashboard/locale", params: { locale: "fr" }
+      expect(session[:red_locale]).to eq("fr")
+    end
+
+    def raise_in_index(exception)
+      allow_any_instance_of(RailsErrorDashboard::ErrorsController).to receive(:index).and_raise(exception)
+    end
+
+    def french(key)
+      text = RailsErrorDashboard::I18nStore.translate(key, locale: "fr")
+      expect(text).not_to eq(RailsErrorDashboard::I18nStore.translate(key, locale: "en"))
+      ERB::Util.html_escape(text)
+    end
+
+    {
+      "bad_request" => [ 400, -> { ActionController::BadRequest.new("bad") } ],
+      "not_acceptable" => [ 406, -> { ActionController::UnknownFormat.new } ],
+      "csrf" => [ 422, -> { ActionController::InvalidAuthenticityToken.new } ]
+    }.each do |page, (status, exception)|
+      it "renders the #{status} page in French" do
+        raise_in_index(exception.call)
+
+        get "/error_dashboard/errors"
+
+        expect(response).to have_http_status(status)
+        expect(response.body).to include('<html lang="fr"')
+        expect(response.body).to include(french("red.errors_page.#{page}.title"))
+        expect(response.body).to include(french("red.errors_page.#{page}.message"))
+        # The layout around it, not only the message.
+        expect(response.body).to include(french("red.navbar.search_placeholder"))
+      end
+    end
+
+    it "renders the 500 and 404 pages' layout in French" do
+      get "/error_dashboard/errors/999999999"
+      expect(response).to have_http_status(:not_found)
+      expect(response.body).to include('<html lang="fr"')
+
+      raise_in_index(RuntimeError.new("boom"))
+      get "/error_dashboard/errors"
+      expect(response).to have_http_status(:internal_server_error)
+      expect(response.body).to include('<html lang="fr"')
+      expect(response.body).to include(french("red.navbar.search_placeholder"))
+    end
+
+    it "keeps the page in the configured language when the session holds none" do
+      reset!
+      RailsErrorDashboard.configuration.dashboard_locale = "de"
+      raise_in_index(ActionController::BadRequest.new("bad"))
+
+      get "/error_dashboard/errors"
+
+      expect(response).to have_http_status(:bad_request)
+      expect(response.body).to include('<html lang="de"')
+    end
+
+    it "does not read the session of a caller who has not authenticated" do
+      RailsErrorDashboard.configuration.authenticate_with = nil
+      allow(ActiveSupport::SecurityUtils).to receive(:secure_compare).and_raise(RuntimeError, "boom before auth")
+      expect_any_instance_of(RailsErrorDashboard::ErrorsController).not_to receive(:session_locale)
+
+      get "/error_dashboard/errors",
+        headers: { "HTTP_AUTHORIZATION" => ActionController::HttpAuthentication::Basic.encode_credentials("a", "b") }
+
+      expect(response).to have_http_status(:internal_server_error)
+      expect(response.media_type).to eq("text/plain")
+    end
+
+    it "leaves the host's I18n and Pagy locales alone, while it renders and after" do
+      Thread.current[:pagy_locale] = "ru"
+      raise_in_index(ActionController::BadRequest.new("bad"))
+      during = after = nil
+      allow_any_instance_of(RailsErrorDashboard::ErrorsController)
+        .to receive(:render_error_page).and_wrap_original do |original, *args, **options|
+          during = [ RailsErrorDashboard::Current.locale, I18n.locale ]
+          original.call(*args, **options)
+        end
+
+      # Set here, not read: a leak from an earlier example would be compared
+      # with itself.
+      I18n.with_locale(:de) do
+        get "/error_dashboard/errors"
+        after = I18n.locale
+      end
+
+      expect(during).to eq([ "fr", :de ])
+      expect(after).to eq(:de)
+      expect(Thread.current[:pagy_locale]).to eq("ru")
+    end
+
+    # Called directly, as above: ActiveSupport resets Current between requests,
+    # which would hide a locale the handler left behind.
+    it "clears RED's locale once the handler ends, and when the handler raises" do
+      Thread.current[:pagy_locale] = "ru"
+      controller = RailsErrorDashboard::ErrorsController.new
+      controller.instance_variable_set(:@dashboard_authenticated, true)
+      seen = []
+      allow(controller).to receive(:session).and_return({ red_locale: "fr" })
+      allow(controller).to receive(:request).and_return(double(request_method: "GET", method: "GET", path: "/"))
+      allow(controller).to receive(:render_dashboard_error) { seen << RailsErrorDashboard::Current.locale }
+
+      exception = ActionController::BadRequest.new("bad")
+      expect(controller.send(:rescue_with_handler, exception)).to eq(exception)
+      expect(RailsErrorDashboard::Current.locale).to be_nil
+      expect(Thread.current[:pagy_locale]).to eq("ru")
+
+      allow(controller).to receive(:render_dashboard_error) do
+        seen << RailsErrorDashboard::Current.locale
+        raise "render failed"
+      end
+      expect { controller.send(:rescue_with_handler, exception) }.to raise_error("render failed")
+      expect(RailsErrorDashboard::Current.locale).to be_nil
+      expect(Thread.current[:pagy_locale]).to eq("ru")
+      expect(seen).to eq([ "fr", "fr" ])
+    end
+  end
 end
