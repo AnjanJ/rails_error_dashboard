@@ -34,7 +34,7 @@
             </td>
           <% end %>
           <td>
-            <span class="badge bg-danger"><%= user_data[:count] || user_data[:total_errors] %></span>
+            <span class="badge bg-danger"><%= red_number(user_data[:count] || user_data[:total_errors]) %></span>
           </td>
           <% if show_percentage && total_errors.present? %>
             <td>

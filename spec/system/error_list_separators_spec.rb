@@ -26,4 +26,17 @@ RSpec.describe "Thousands separators on the error list", :search_matches, type: 
 
     expect(page).not_to have_title(/\A\(/)
   end
+
+  it "shows them in the dashboard's language (hardening-1-0-rc2/REQ-142)" do
+    create_search_matches(1_234, application: application)
+    RailsErrorDashboard.configuration.dashboard_locale = "de"
+
+    visit_dashboard("/errors?page=49")
+    wait_for_page_load
+
+    expect(page).to have_css("main strong", text: /\A1\.234\z/, count: 2)
+    expect(page).to have_title(/\A\(1\.234\) /)
+  ensure
+    RailsErrorDashboard.configuration.dashboard_locale = "en"
+  end
 end

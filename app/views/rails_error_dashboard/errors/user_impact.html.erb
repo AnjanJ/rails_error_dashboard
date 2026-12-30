@@ -46,7 +46,7 @@
       <div class="col-md-3">
         <div class="card text-center">
           <div class="card-body">
-            <div class="display-6 text-primary"><%= @summary[:total_error_types_with_users] %></div>
+            <div class="display-6 text-primary"><%= red_number(@summary[:total_error_types_with_users]) %></div>
             <small class="text-muted"><%= red_t("red.analytics.user_impact.summary.error_types") %></small>
           </div>
         </div>
@@ -54,7 +54,7 @@
       <div class="col-md-3">
         <div class="card text-center">
           <div class="card-body">
-            <div class="display-6 text-danger"><%= @summary[:total_unique_users_affected] %></div>
+            <div class="display-6 text-danger"><%= red_number(@summary[:total_unique_users_affected]) %></div>
             <small class="text-muted"><%= red_t("red.analytics.user_impact.summary.total_users_affected") %></small>
           </div>
         </div>
@@ -70,7 +70,7 @@
       <div class="col-md-3">
         <div class="card text-center">
           <div class="card-body">
-            <div class="display-6 text-info"><%= @summary[:total_users] ? number_with_delimiter(@summary[:total_users]) : red_t("red.common.not_available") %></div>
+            <div class="display-6 text-info"><%= @summary[:total_users] ? red_number(@summary[:total_users]) : red_t("red.common.not_available") %></div>
             <small class="text-muted"><%= red_t("red.analytics.user_impact.summary.total_users") %></small>
           </div>
         </div>
@@ -83,9 +83,9 @@
         <h5 class="mb-0">
           <i class="bi bi-bar-chart text-primary me-2"></i>
           <%= red_t("red.analytics.user_impact.table.title") %>
-          <span class="badge bg-primary"><%= @summary[:total_error_types_with_users] %></span>
+          <span class="badge bg-primary"><%= red_number(@summary[:total_error_types_with_users]) %></span>
         </h5>
-        <small class="text-muted"><%== @pagy.info_tag %></small>
+        <small class="text-muted"><%== red_pager_info(@pagy) %></small>
       </div>
       <div class="card-body p-0">
         <div class="table-responsive">
@@ -107,7 +107,7 @@
             <tbody>
               <% @entries.each_with_index do |entry, index| %>
                 <tr>
-                  <td><strong><%= (@pagy.from || 1) + index %></strong></td>
+                  <td><strong><%= red_number((@pagy.from || 1) + index) %></strong></td>
                   <td>
                     <%= link_to errors_path(error_type: entry[:error_type], unresolved: '0'), class: "text-decoration-none" do %>
                       <strong><%= entry[:error_type] %></strong>

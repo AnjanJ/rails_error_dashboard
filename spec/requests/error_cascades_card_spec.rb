@@ -38,15 +38,15 @@ RSpec.describe "The error page's cascade card", type: :request do
   # What the later error did 1,234 times out of the earlier one's 1,500.
   followed_of = {
     "en" => "1,234 of 1,500",
-    "de" => "1,234 von 1,500",
-    "es" => "1,234 de 1,500",
-    "fr" => "1,234 sur 1,500",
-    "it" => "1,234 su 1,500",
+    "de" => "1.234 von 1.500",
+    "es" => "1.234 de 1.500",
+    "fr" => "1\u202F234 sur 1\u202F500",
+    "it" => "1.234 su 1.500",
     "ja" => "1,500回中1,234回",
-    "pl" => "1,234 z 1,500",
-    "pt-BR" => "1,234 de 1,500",
-    "ru" => "1,234 из 1,500",
-    "uk" => "1,234 з 1,500",
+    "pl" => "1\u00A0234 z 1\u00A0500",
+    "pt-BR" => "1.234 de 1.500",
+    "ru" => "1\u00A0234 из 1\u00A0500",
+    "uk" => "1\u00A0234 з 1\u00A0500",
     "zh-CN" => "1,500 次中有 1,234 次"
   }
 
@@ -113,7 +113,7 @@ RSpec.describe "The error page's cascade card", type: :request do
     it "writes the two numbers in #{locale} (hardening-1-0-rc2/REQ-124)" do
       RailsErrorDashboard::CascadePattern.update_all(frequency: 1234, parent_occurrences: 1500)
 
-      expect(card(locale).css("tbody td:nth-child(4)").map { |badge| text(badge) }).to eq([ words ] * 2)
+      expect(card(locale).css("tbody td:nth-child(4)").map { |badge| badge.text.strip }).to eq([ words ] * 2)
     end
   end
 

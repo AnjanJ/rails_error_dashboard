@@ -8,6 +8,8 @@
 # here that do not exist there — run bin/i18n-check after editing.
 fr:
   red:
+    number:
+      delimiter: "\u202F"
     common:
       not_available: N/D
       close: Fermer

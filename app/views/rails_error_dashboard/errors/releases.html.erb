@@ -51,7 +51,7 @@
       <div class="col-md-3">
         <div class="card text-center">
           <div class="card-body">
-            <div class="display-6 text-primary"><%= @summary[:total_releases] %></div>
+            <div class="display-6 text-primary"><%= red_number(@summary[:total_releases]) %></div>
             <small class="text-muted"><%= red_t("red.analytics.releases.summary.releases") %></small>
           </div>
         </div>
@@ -67,7 +67,7 @@
       <div class="col-md-3">
         <div class="card text-center">
           <div class="card-body">
-            <div class="display-6 text-warning"><%= @summary[:avg_errors_per_release] %></div>
+            <div class="display-6 text-warning"><%= red_average(@summary[:avg_errors_per_release]) %></div>
             <small class="text-muted"><%= red_t("red.analytics.releases.summary.avg_errors") %></small>
           </div>
         </div>
@@ -78,7 +78,7 @@
             <%
               problematic_count = @problematic_release_count
             %>
-            <div class="display-6 <%= problematic_count > 0 ? 'text-danger' : 'text-success' %>"><%= problematic_count %></div>
+            <div class="display-6 <%= problematic_count > 0 ? 'text-danger' : 'text-success' %>"><%= red_number(problematic_count) %></div>
             <small class="text-muted"><%= red_t("red.analytics.releases.summary.problematic") %></small>
           </div>
         </div>
@@ -97,17 +97,17 @@
         <div class="card-body">
           <div class="row text-center">
             <div class="col-md-2">
-              <div class="h4 mb-0"><%= current_release[:total_errors] %></div>
+              <div class="h4 mb-0"><%= red_number(current_release[:total_errors]) %></div>
               <small class="text-muted"><%= red_t("red.analytics.releases.current_card.errors") %></small>
             </div>
             <div class="col-md-2">
-              <div class="h4 mb-0"><%= current_release[:unique_error_types] %></div>
+              <div class="h4 mb-0"><%= red_number(current_release[:unique_error_types]) %></div>
               <small class="text-muted"><%= red_t("red.analytics.releases.current_card.error_types") %></small>
             </div>
             <div class="col-md-2">
               <div class="h4 mb-0">
                 <% if current_release[:new_error_count] > 0 %>
-                  <span class="text-danger"><%= current_release[:new_error_count] %></span>
+                  <span class="text-danger"><%= red_number(current_release[:new_error_count]) %></span>
                 <% else %>
                   <span class="text-success">0</span>
                 <% end %>
@@ -146,7 +146,7 @@
                   delta_icon = delta > 0 ? "bi-arrow-up" : (delta < 0 ? "bi-arrow-down" : "bi-dash")
                 %>
                 <div class="h4 mb-0 <%= delta_class %>">
-                  <i class="bi <%= delta_icon %>"></i> <%= delta.abs %>
+                  <i class="bi <%= delta_icon %>"></i> <%= red_number(delta.abs) %>
                 </div>
               <% else %>
                 <div class="h4 mb-0 text-muted">&mdash;</div>
@@ -164,9 +164,9 @@
         <h5 class="mb-0">
           <i class="bi bi-clock-history text-primary me-2"></i>
           <%= red_t("red.analytics.releases.timeline.title") %>
-          <span class="badge bg-primary"><%= @summary[:total_releases] %></span>
+          <span class="badge bg-primary"><%= red_number(@summary[:total_releases]) %></span>
         </h5>
-        <small class="text-muted"><%== @pagy.info_tag %></small>
+        <small class="text-muted"><%== red_pager_info(@pagy) %></small>
       </div>
       <div class="card-body p-0">
         <div class="table-responsive">
@@ -216,10 +216,10 @@
                     </small>
                   </td>
                   <td>
-                    <span class="badge bg-secondary"><%= release[:total_errors] %></span>
+                    <span class="badge bg-secondary"><%= red_number(release[:total_errors]) %></span>
                   </td>
                   <td>
-                    <span class="badge bg-info"><%= release[:unique_error_types] %></span>
+                    <span class="badge bg-info"><%= red_number(release[:unique_error_types]) %></span>
                   </td>
                   <td>
                     <% if release[:new_error_count] > 0 %>
@@ -256,7 +256,7 @@
                       %>
                       <span class="<%= delta_class %>">
                         <i class="bi <%= delta_icon %>"></i>
-                        <%= delta > 0 ? "+#{delta}" : delta %>
+                        <%= "+" if delta > 0 %><%= red_number(delta) %>
                         <% if pct %>
                           <small>(<%= pct > 0 ? "+#{pct}" : pct %>%)</small>
                         <% end %>

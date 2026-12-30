@@ -207,6 +207,40 @@ module RailsErrorDashboard
     # (Simple::Implementation::MUTEX). Reaching for that constant would couple
     # this to an internal name; RED holds its own, which is equivalent because
     # it guards writes to this backend's own translations hash.
+    # The numbers RED writes, in RED's own format (hardening-1-0-rc2/REQ-142).
+    # Always grouped from 1,000 and by three digits, as every locale RED ships
+    # does; one that groups otherwise needs its rule here.
+    #
+    # @param locale [String, Symbol]
+    # @param number [Integer]
+    # @return [String]
+    def format_integer(locale, number)
+      digits = number.to_s
+      return digits if number.abs < 1_000
+
+      digits.gsub(/(\d)(?=(?:\d{3})+\z)/) { "#{$1}#{number_delimiter(locale)}" }
+    end
+
+    # %{count} is written with its separators wherever a string shows it. Only
+    # an Integer, and only :count: %{id} is a number too, and "#1,234" would be
+    # wrong. The plural form was chosen before this, from the number itself.
+    def interpolate(locale, subject, values = ::I18n::EMPTY_HASH)
+      count = values[:count]
+      values = values.merge(count: format_integer(locale, count)) if count.is_a?(Integer)
+      super
+    end
+    protected :interpolate
+
+    # A locale without the key takes English's, as its other strings do.
+    def number_delimiter(locale)
+      [ locale.to_s.to_sym, :en ].each do |name|
+        delimiter = translations.dig(name, :red, :number, :delimiter)
+        return delimiter if delimiter.is_a?(String)
+      end
+      ","
+    end
+    private :number_delimiter
+
     STORE_MUTEX = Mutex.new
     private_constant :STORE_MUTEX
   end

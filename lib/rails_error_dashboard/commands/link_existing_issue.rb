@@ -76,7 +76,7 @@ module RailsErrorDashboard
         end
 
         limit = ErrorLog.columns_hash["external_issue_repo"]&.limit
-        red_t("red.commands.issue.repo_too_long", limit: limit) if limit && parsed[:repo].to_s.length > limit
+        red_t("red.commands.issue.repo_too_long", limit: red_number(limit)) if limit && parsed[:repo].to_s.length > limit
       end
 
       # Linear has no repository -- `repo` is the team key, and Linear renders

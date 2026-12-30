@@ -445,8 +445,8 @@ RSpec.describe "Text over its limit in a dashboard form (hardening-1-0-rc2/REQ-1
       send_form("link_issue", { issue_url: "https://github.com/acme/api/issues/#{10**30}" })
       number = flash[:alert]
 
-      expect(message).to include("9,979"), "#{locale}: #{message}"
-      expect(single).to include("16,000"), "#{locale}: #{single}"
+      expect(message).to include(RailsErrorDashboard::I18nStore.number(9_979, locale: locale)), "#{locale}: #{message}"
+      expect(single).to include(RailsErrorDashboard::I18nStore.number(16_000, locale: locale)), "#{locale}: #{single}"
       expect(nul).to include("NUL"), "#{locale}: #{nul}"
       expect(number).to match(/2147483647|9223372036854775807/), "#{locale}: #{number}"
       expect([ message, single, nul, number ].join).not_to match(/%\{|translation missing/i)

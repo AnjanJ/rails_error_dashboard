@@ -21,7 +21,7 @@
 %>
     <%# The unit is a plural key driven by the value, not an English word
         appended to a number — position and form both vary by locale. %>
-    <span class="badge bg-info fs-6"><%= unit ? red_tp("red.settings.units.#{unit}", count: value) : value %></span>
+    <span class="badge bg-info fs-6"><%= unit ? red_tp("red.settings.units.#{unit}", count: value) : red_number(value) %></span>
 <%
     else
 %>
@@ -32,7 +32,7 @@
   when :float
     if value.present?
 %>
-    <span class="badge bg-info fs-6"><%= unit ? red_tp("red.settings.units.#{unit}", count: value) : value %></span>
+    <span class="badge bg-info fs-6"><%= unit ? red_tp("red.settings.units.#{unit}", count: value) : red_number(value) %></span>
 <%
     else
 %>
@@ -216,7 +216,7 @@
     <div>
       <span class="badge <%= is_auto_detected ? 'bg-success' : 'bg-info' %> fs-6"><%# count drives the plural form; the delimited number is what gets displayed,
           so both are passed and the key interpolates %{formatted}. %>
-      <%= red_tp("red.settings.values.users", count: effective_value, formatted: number_with_delimiter(effective_value)) %></span>
+      <%= red_tp("red.settings.values.users", count: effective_value, formatted: red_number(effective_value)) %></span>
       <% if is_auto_detected %>
         <small class="text-success d-block">
           <i class="bi bi-magic"></i> <%= red_t("red.settings.values.auto_detected") %>

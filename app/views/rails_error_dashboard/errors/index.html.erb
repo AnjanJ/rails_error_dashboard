@@ -67,8 +67,8 @@
   <%
     # No count: a search with more matches than the list counts (REQ-117).
     search_count_cap = RailsErrorDashboard::Queries::ErrorsList::SEARCH_COUNT_CAP
-    total_label = @pagy.count ? number_with_delimiter(@pagy.count) : red_t("red.errors.index.summary.capped_count", count: number_with_delimiter(search_count_cap))
-    unresolved_label = number_with_delimiter(@stats[:unresolved])
+    total_label = @pagy.count ? red_number(@pagy.count) : red_t("red.errors.index.summary.capped_count", count: red_number(search_count_cap))
+    unresolved_label = red_number(@stats[:unresolved])
   %>
 
   <!-- Summary line + batch actions -->
@@ -105,7 +105,7 @@
         </strong>
         <span style="color: var(--text-secondary);">
           <strong><%= red_tp("red.errors.index.spike.today", count: @stats[:spike_info][:today_count]) %></strong>
-          <%= red_t("red.errors.index.spike.average", avg: @stats[:spike_info][:avg_count]) %> &mdash;
+          <%= red_t("red.errors.index.spike.average", avg: red_average(@stats[:spike_info][:avg_count])) %> &mdash;
           <strong><%= red_t("red.errors.index.spike.multiplier", multiplier: @stats[:spike_info][:multiplier]) %></strong>
         </span>
       </div>
@@ -320,7 +320,7 @@
         <!-- Pagination -->
         <% if @pagy.pages > 1 %>
           <div style="padding: var(--space-4); border-top: 1px solid var(--border-primary); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-3);">
-            <span style="font-size: 12px; color: var(--text-tertiary);"><%= red_t("red.errors.index.pagination", from: number_with_delimiter(@pagy.from), to: number_with_delimiter(@pagy.to), count: total_label) %></span>
+            <span style="font-size: 12px; color: var(--text-tertiary);"><%= red_t("red.errors.index.pagination", from: red_number(@pagy.from), to: red_number(@pagy.to), count: total_label) %></span>
             <div><%== @pagy.series_nav(:bootstrap) %></div>
           </div>
         <% end %>

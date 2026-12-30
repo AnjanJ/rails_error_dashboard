@@ -43,7 +43,7 @@
       <div class="col-md-4">
         <div class="card text-center">
           <div class="card-body">
-            <div class="display-6 text-danger"><%= @unique_count %></div>
+            <div class="display-6 text-danger"><%= red_number(@unique_count) %></div>
             <small class="text-muted"><%= red_t("red.errors.deprecations_page.unique_warnings") %></small>
           </div>
         </div>
@@ -51,7 +51,7 @@
       <div class="col-md-4">
         <div class="card text-center">
           <div class="card-body">
-            <div class="display-6 text-warning"><%= @total_count %></div>
+            <div class="display-6 text-warning"><%= red_number(@total_count) %></div>
             <small class="text-muted"><%= red_t("red.errors.pages.total_occurrences") %></small>
           </div>
         </div>
@@ -59,7 +59,7 @@
       <div class="col-md-4">
         <div class="card text-center">
           <div class="card-body">
-            <div class="display-6 text-info"><%= @affected_count %></div>
+            <div class="display-6 text-info"><%= red_number(@affected_count) %></div>
             <small class="text-muted"><%= red_t("red.errors.pages.affected_errors") %></small>
           </div>
         </div>
@@ -71,9 +71,9 @@
         <h5 class="mb-0">
           <i class="bi bi-exclamation-triangle text-danger me-2"></i>
           <%= red_t("red.errors.deprecations_page.all_title") %>
-          <span class="badge bg-danger"><%= @unique_count %></span>
+          <span class="badge bg-danger"><%= red_number(@unique_count) %></span>
         </h5>
-        <small class="text-muted"><%== @pagy.info_tag %></small>
+        <small class="text-muted"><%== red_pager_info(@pagy) %></small>
       </div>
       <div class="card-body p-0">
         <div class="table-responsive">
@@ -92,7 +92,7 @@
                 <tr>
                   <td><code style="font-size: 0.85em;"><%= dep[:message] %></code></td>
                   <td><small class="text-muted"><%= dep[:source] %></small></td>
-                  <td><span class="badge bg-warning text-dark"><%= dep[:count] %></span></td>
+                  <td><span class="badge bg-warning text-dark"><%= red_number(dep[:count]) %></span></td>
                   <td>
                     <% shown_ids = dep[:error_ids].first(5) %>
                     <% shown_ids.each_with_index do |eid, i| %>

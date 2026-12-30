@@ -8,6 +8,8 @@
 # here that do not exist there — run bin/i18n-check after editing.
 uk:
   red:
+    number:
+      delimiter: "\u00A0"
     common:
       not_available: Н/Д
       close: Закрити

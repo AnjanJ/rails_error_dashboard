@@ -20,7 +20,7 @@
       <%= red_t("red.errors.storms_page.active_html",
                 label: content_tag(:strong, red_t("red.errors.storms_page.active_label")),
                 time: @active_storm.started_at.strftime(red_time_format(:datetime)),
-                rate: red_t("red.errors.storms_page.rate_per_minute", value: number_with_delimiter(@active_storm.peak_rate_per_minute))) %>
+                rate: red_t("red.errors.storms_page.rate_per_minute", value: red_number(@active_storm.peak_rate_per_minute))) %>
     </div>
   <% end %>
 
@@ -69,7 +69,7 @@
                     &mdash;
                   <% end %>
                 </td>
-                <td><%= red_t("red.errors.storms_page.rate_per_minute", value: number_with_delimiter(event.peak_rate_per_minute)) %></td>
+                <td><%= red_t("red.errors.storms_page.rate_per_minute", value: red_number(event.peak_rate_per_minute)) %></td>
                 <td>
                   <% if event.reached_open %>
                     <span class="badge bg-danger"><%= red_t("red.errors.storms_page.mode_count_only") %></span>
@@ -77,13 +77,13 @@
                     <span class="badge bg-warning text-dark"><%= red_t("red.errors.storms_page.mode_shedding") %></span>
                   <% end %>
                 </td>
-                <td class="text-end"><%= number_with_delimiter(event.events_counted_only) %></td>
-                <td class="text-end"><%= number_with_delimiter(event.events_overflow) %></td>
+                <td class="text-end"><%= red_number(event.events_counted_only) %></td>
+                <td class="text-end"><%= red_number(event.events_overflow) %></td>
                 <td style="max-width: 320px;">
                   <% event.top_fingerprints_list.first(3).each do |fp| %>
                     <div style="font-size: 12px; font-family: var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="<%= fp["message"] %>">
                       <strong><%= fp["class"] %></strong>
-                      <span class="text-muted"><%= red_t("red.errors.storms_page.occurrence_multiplier", count: number_with_delimiter(fp["count"])) %></span>
+                      <span class="text-muted"><%= red_t("red.errors.storms_page.occurrence_multiplier", count: red_number(fp["count"])) %></span>
                     </div>
                   <% end %>
                 </td>

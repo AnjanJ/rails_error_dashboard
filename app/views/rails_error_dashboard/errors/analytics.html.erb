@@ -48,11 +48,11 @@
   <div class="red-stat-grid">
     <div class="card stat-card" style="border-left: 3px solid var(--accent); padding: var(--space-5) var(--space-6);">
       <div class="stat-label" style="margin-bottom: 4px;"><%= red_t("red.analytics.overview.stats.total_errors") %></div>
-      <span class="stat-value"><%= @error_stats[:total] %></span>
+      <span class="stat-value"><%= red_number(@error_stats[:total]) %></span>
     </div>
     <div class="card stat-card" style="border-left: 3px solid var(--status-critical); padding: var(--space-5) var(--space-6);">
       <div class="stat-label" style="margin-bottom: 4px;"><%= red_t("red.analytics.overview.stats.unresolved") %></div>
-      <span class="stat-value" style="color: var(--status-critical);"><%= @error_stats[:unresolved] %></span>
+      <span class="stat-value" style="color: var(--status-critical);"><%= red_number(@error_stats[:unresolved]) %></span>
     </div>
     <div class="card stat-card" style="border-left: 3px solid var(--status-success); padding: var(--space-5) var(--space-6);">
       <div class="stat-label" style="margin-bottom: 4px;"><%= red_t("red.analytics.overview.stats.resolution_rate") %></div>
@@ -343,7 +343,7 @@
                   <tr>
                     <td><strong>#<%= index + 1 %></strong></td>
                     <td><code class="text-danger"><%= error_type %></code></td>
-                    <td><span class="badge bg-secondary"><%= count %></span></td>
+                    <td><span class="badge bg-secondary"><%= red_number(count) %></span></td>
                     <td>
                       <div class="progress" style="height: 20px; min-width: 200px;">
                         <div class="progress-bar"
@@ -397,8 +397,8 @@
                       <code class="small"><%= error[:error_type] %></code>
                     <% end %>
                   </td>
-                  <td><span class="badge bg-danger"><%= error[:total_occurrences] %></span></td>
-                  <td><%= red_t("red.analytics.overview.recurring.duration_days", days: error[:duration_days]) %></td>
+                  <td><span class="badge bg-danger"><%= red_number(error[:total_occurrences]) %></span></td>
+                  <td><%= red_t("red.analytics.overview.recurring.duration_days", days: red_number(error[:duration_days])) %></td>
                   <td><small class="text-muted"><%= local_time(error[:first_seen], format: :date_only) %></small></td>
                   <td><small class="text-muted"><%= local_time(error[:last_seen], format: :datetime) %></small></td>
                   <td>
@@ -440,9 +440,9 @@
                   <td><code class="small"><%= error[:error_type] %></code></td>
                   <td class="text-muted small"><%= error[:message] %></td>
                   <td><%= error[:platform] %></td>
-                  <td><span class="badge bg-secondary"><%= error[:occurrence_count] %>x</span></td>
+                  <td><span class="badge bg-secondary"><%= red_number(error[:occurrence_count]) %>x</span></td>
                   <td>
-                    <span class="badge bg-warning"><%= red_t("red.analytics.overview.recurring.age_days", days: error[:age_days]) %></span>
+                    <span class="badge bg-warning"><%= red_t("red.analytics.overview.recurring.age_days", days: red_number(error[:age_days])) %></span>
                   </td>
                   <td>
                     <%= link_to red_t("red.analytics.overview.recurring.view"), error_path(error[:id]), class: "btn btn-sm btn-outline-primary" %>
@@ -537,7 +537,7 @@
             <li>
               <strong><%= release[:version] %></strong>:
               <%= red_t("red.analytics.overview.releases.problematic_entry",
-                         count: release[:error_count], critical: release[:critical_count],
+                         count: release[:error_count], critical: red_number(release[:critical_count]),
                          deviation: release[:deviation_from_avg]) %>
             </li>
           <% end %>
@@ -570,7 +570,7 @@
             <div class="card border-success">
               <div class="card-body text-center">
                 <small class="text-muted d-block"><%= red_t("red.analytics.overview.mttr.fastest_title") %></small>
-                <h3 class="text-success mb-0"><%= @mttr_stats[:fastest_resolution] || 0 %>m</h3>
+                <h3 class="text-success mb-0"><%= red_number(@mttr_stats[:fastest_resolution] || 0) %>m</h3>
                 <small class="text-muted"><%= red_t("red.analytics.overview.mttr.fastest_hint") %></small>
               </div>
             </div>
@@ -592,7 +592,7 @@
             <div class="card border-secondary">
               <div class="card-body text-center">
                 <small class="text-muted d-block"><%= red_t("red.analytics.overview.mttr.total_resolved_title") %></small>
-                <h3 class="text-secondary mb-0"><%= @mttr_stats[:total_resolved] %></h3>
+                <h3 class="text-secondary mb-0"><%= red_number(@mttr_stats[:total_resolved]) %></h3>
                 <small class="text-muted"><%= red_t("red.analytics.overview.mttr.total_resolved_hint", days: @days) %></small>
               </div>
             </div>

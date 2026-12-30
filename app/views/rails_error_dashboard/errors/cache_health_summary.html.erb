@@ -44,7 +44,7 @@
       <div class="col-md-4">
         <div class="card text-center">
           <div class="card-body">
-            <div class="display-6 text-info"><%= @errors_with_cache %></div>
+            <div class="display-6 text-info"><%= red_number(@errors_with_cache) %></div>
             <small class="text-muted"><%= red_t("red.health.cache.stats.errors_with_cache") %></small>
           </div>
         </div>
@@ -65,7 +65,7 @@
       <div class="col-md-4">
         <div class="card text-center">
           <div class="card-body">
-            <div class="display-6 text-secondary"><%= @total_cache_ops %></div>
+            <div class="display-6 text-secondary"><%= red_number(@total_cache_ops) %></div>
             <small class="text-muted"><%= red_t("red.health.cache.stats.total_ops") %></small>
           </div>
         </div>
@@ -77,9 +77,9 @@
         <h5 class="mb-0">
           <i class="bi bi-lightning-charge text-info me-2"></i>
           <%= red_t("red.health.cache.table.title") %>
-          <span class="badge bg-info"><%= @errors_with_cache %></span>
+          <span class="badge bg-info"><%= red_number(@errors_with_cache) %></span>
         </h5>
-        <small class="text-muted"><%== @pagy.info_tag %></small>
+        <small class="text-muted"><%== red_pager_info(@pagy) %></small>
       </div>
       <div class="card-body p-0">
         <div class="table-responsive">
@@ -99,8 +99,8 @@
               <% @entries.each do |entry| %>
                 <tr>
                   <td><%= link_to "##{entry[:error_id]}", error_path(entry[:error_id]), class: "text-decoration-none" %></td>
-                  <td><%= entry[:reads] %></td>
-                  <td><%= entry[:writes] %></td>
+                  <td><%= red_number(entry[:reads]) %></td>
+                  <td><%= red_number(entry[:writes]) %></td>
                   <td>
                     <% if entry[:hit_rate].nil? %>
                       <span class="badge bg-secondary"><%= red_t("red.common.not_available") %></span>

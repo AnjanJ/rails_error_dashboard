@@ -31,6 +31,13 @@ RSpec.describe "Error list search count", :search_matches, type: :request do
     response.body[/Showing [^<]*/]
   end
 
+  # hardening-1-0-rc2/REQ-142: each language's own separator, from Unicode CLDR.
+  def thousand(locale)
+    separator = { en: ",", ja: ",", "zh-CN": ",", de: ".", es: ".", it: ".", "pt-BR": ".",
+                  fr: "\u202F", pl: "\u00A0", ru: "\u00A0", uk: "\u00A0" }.fetch(locale)
+    "1#{separator}000"
+  end
+
   def next_link
     page_html.at_css("nav.pagy-bootstrap li.next:not(.disabled) a[href]")
   end
@@ -158,28 +165,28 @@ RSpec.describe "Error list search count", :search_matches, type: :request do
     end
   end
 
-  it "says 1,000+ in every language the dashboard ships (hardening-1-0-rc2/REQ-117)" do
+  it "says 1,000+ in every language the dashboard ships, with its separator (hardening-1-0-rc2/REQ-117)" do
     create_search_matches(1_001, application: application)
 
     RailsErrorDashboard::I18nStore.available_locales.each do |locale|
       RailsErrorDashboard.configuration.dashboard_locale = locale.to_s
       list(search: "needle")
-      expect(total).to eq("1,000+"), "#{locale} shows #{total.inspect}"
+      expect(total).to eq("#{thousand(locale)}+"), "#{locale} shows #{total.inspect}"
     end
   ensure
     RailsErrorDashboard.configuration.dashboard_locale = "en"
   end
 
   # The same separator as the capped count, in the summary line and the pager.
-  it "writes an exact total as 1,000 in every language the dashboard ships (hardening-1-0-rc2/REQ-117)" do
+  it "separates an exact total of 1,000 in every language the dashboard ships (hardening-1-0-rc2/REQ-117)" do
     create_search_matches(1_000, application: application)
 
     RailsErrorDashboard::I18nStore.available_locales.each do |locale|
       RailsErrorDashboard.configuration.dashboard_locale = locale.to_s
       list(search: "needle")
       pager = page_html.at_css("nav.pagy-bootstrap").parent.previous_element.text
-      expect(total).to eq("1,000"), "#{locale} shows #{total.inspect}"
-      expect(pager).to match(/(?<!\d)1,000(?!\d)/), "#{locale} shows #{pager.inspect}"
+      expect(total).to eq(thousand(locale)), "#{locale} shows #{total.inspect}"
+      expect(pager).to match(/(?<!\d)#{Regexp.escape(thousand(locale))}(?!\d)/), "#{locale} shows #{pager.inspect}"
     end
   ensure
     RailsErrorDashboard.configuration.dashboard_locale = "en"
@@ -211,20 +218,24 @@ RSpec.describe "Error list search count", :search_matches, type: :request do
       expect(unresolved).to eq([ "1,234", "1,234", '"1,234"' ])
     end
 
-    # The separator is the host's, as wherever the dashboard writes one: RED
-    # leaves I18n.locale alone, and ships no number format of its own.
-    it "uses the separator of the host's locale (hardening-1-0-rc2/REQ-117)" do
+    # Neither the host's separator nor its locale (hardening-1-0-rc2/REQ-142).
+    it "uses the separator of the dashboard's locale, never the host's (hardening-1-0-rc2/REQ-142)" do
       original = I18n.backend
       I18n.backend = I18n::Backend::Chain.new(I18n::Backend::Simple.new, original)
-      I18n.backend.store_translations(:de, number: { format: { delimiter: "." } })
+      I18n.backend.store_translations(:de, number: { format: { delimiter: "'" } })
 
       I18n.with_locale(:de) { list(page: 49) }
+      expect(total).to eq("1,234")
+      expect(range_text).to eq("Showing 1,201–1,225 of 1,234 errors")
+      expect(unresolved).to eq([ "1,234", "1,234", '"1,234"' ])
 
+      RailsErrorDashboard.configuration.dashboard_locale = "de"
+      I18n.with_locale(:de) { list(page: 49) }
       expect(total).to eq("1.234")
-      expect(range_text).to eq("Showing 1.201–1.225 of 1.234 errors")
       expect(unresolved).to eq([ "1.234", "1.234", '"1.234"' ])
     ensure
       I18n.backend = original
+      RailsErrorDashboard.configuration.dashboard_locale = "en"
     end
   end
 end

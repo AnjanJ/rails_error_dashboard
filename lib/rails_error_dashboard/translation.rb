@@ -29,6 +29,12 @@ module RailsErrorDashboard
       red_t(key, count: count, **options)
     end
 
+    # A number with the separators of the dashboard's locale. Use this, never
+    # number_with_delimiter, which follows the host's.
+    def red_number(value)
+      I18nStore.number(value, locale: red_locale)
+    end
+
     # @return [String] a locale RED ships
     def red_locale
       Current.locale_or_default

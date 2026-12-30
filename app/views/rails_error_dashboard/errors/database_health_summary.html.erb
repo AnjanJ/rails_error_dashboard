@@ -18,7 +18,7 @@
   <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--space-4); margin-bottom: var(--space-6);">
     <div class="card stat-card" style="border-left: 3px solid var(--accent); padding: var(--space-4) var(--space-5); text-align: center;">
       <div class="stat-label" style="margin-bottom: 4px;"><%= red_t("red.health.database.stats.errors_with_pool") %></div>
-      <div class="stat-value"><%= @errors_with_pool %></div>
+      <div class="stat-value"><%= red_number(@errors_with_pool) %></div>
     </div>
     <% if @live_health[:connection_pool] %>
       <% pool = @live_health[:connection_pool] %>
@@ -30,12 +30,12 @@
       <div class="card stat-card" style="padding: var(--space-4) var(--space-5); text-align: center;">
         <div class="stat-label" style="margin-bottom: 4px;"><%= red_t("red.health.database.stats.total_dead") %></div>
         <% dead_color = @total_dead > 0 ? 'var(--status-critical)' : 'var(--status-success)' %>
-        <div class="stat-value" style="color: <%= dead_color %>;"><%= @total_dead %></div>
+        <div class="stat-value" style="color: <%= dead_color %>;"><%= red_number(@total_dead) %></div>
       </div>
       <div class="card stat-card" style="padding: var(--space-4) var(--space-5); text-align: center;">
         <div class="stat-label" style="margin-bottom: 4px;"><%= red_t("red.health.database.stats.total_waiting") %></div>
         <% waiting_color = @total_waiting > 0 ? 'var(--status-caution)' : 'var(--status-success)' %>
-        <div class="stat-value" style="color: <%= waiting_color %>;"><%= @total_waiting %></div>
+        <div class="stat-value" style="color: <%= waiting_color %>;"><%= red_number(@total_waiting) %></div>
       </div>
     <% end %>
   </div>
@@ -61,26 +61,26 @@
       <div style="padding: var(--space-4) var(--space-5);">
         <div style="display: grid; grid-template-columns: repeat(5, 1fr); gap: var(--space-3); margin-bottom: var(--space-4);">
           <div style="text-align: center; padding: var(--space-3); background: var(--surface-base); border-radius: var(--radius-md);">
-            <div style="font-size: 24px; font-weight: 700; color: var(--accent);"><%= pool[:size] %></div>
+            <div style="font-size: 24px; font-weight: 700; color: var(--accent);"><%= red_number(pool[:size]) %></div>
             <small style="color: var(--text-tertiary);"><%= red_t("red.health.database.live.pool_size") %></small>
           </div>
           <div style="text-align: center; padding: var(--space-3); background: var(--surface-base); border-radius: var(--radius-md);">
             <% busy_color = pool[:size] > 0 && (pool[:busy].to_f / pool[:size]) >= 0.8 ? 'var(--status-critical)' : 'var(--status-info)' %>
-            <div style="font-size: 24px; font-weight: 700; color: <%= busy_color %>;"><%= pool[:busy] %></div>
+            <div style="font-size: 24px; font-weight: 700; color: <%= busy_color %>;"><%= red_number(pool[:busy]) %></div>
             <small style="color: var(--text-tertiary);"><%= red_t("red.health.database.live.busy") %></small>
           </div>
           <div style="text-align: center; padding: var(--space-3); background: var(--surface-base); border-radius: var(--radius-md);">
-            <div style="font-size: 24px; font-weight: 700; color: var(--status-success);"><%= pool[:idle] %></div>
+            <div style="font-size: 24px; font-weight: 700; color: var(--status-success);"><%= red_number(pool[:idle]) %></div>
             <small style="color: var(--text-tertiary);"><%= red_t("red.health.database.live.idle") %></small>
           </div>
           <div style="text-align: center; padding: var(--space-3); background: var(--surface-base); border-radius: var(--radius-md);">
             <% dead_color = pool[:dead] > 0 ? 'var(--status-critical)' : 'var(--status-success)' %>
-            <div style="font-size: 24px; font-weight: 700; color: <%= dead_color %>;"><%= pool[:dead] %></div>
+            <div style="font-size: 24px; font-weight: 700; color: <%= dead_color %>;"><%= red_number(pool[:dead]) %></div>
             <small style="color: var(--text-tertiary);"><%= red_t("red.health.database.live.dead") %></small>
           </div>
           <div style="text-align: center; padding: var(--space-3); background: var(--surface-base); border-radius: var(--radius-md);">
             <% waiting_color = pool[:waiting] > 0 ? 'var(--status-caution)' : 'var(--status-success)' %>
-            <div style="font-size: 24px; font-weight: 700; color: <%= waiting_color %>;"><%= pool[:waiting] %></div>
+            <div style="font-size: 24px; font-weight: 700; color: <%= waiting_color %>;"><%= red_number(pool[:waiting]) %></div>
             <small style="color: var(--text-tertiary);"><%= red_t("red.health.database.live.waiting") %></small>
           </div>
         </div>
@@ -98,16 +98,16 @@
       </div>
       <div class="card stat-card" style="padding: var(--space-4) var(--space-5); text-align: center;">
         <div class="stat-label" style="margin-bottom: 4px;"><%= red_t("red.health.database.summary.tables") %></div>
-        <div class="stat-value"><%= @host_tables.size + @gem_tables.size %></div>
+        <div class="stat-value"><%= red_number(@host_tables.size + @gem_tables.size) %></div>
       </div>
       <div class="card stat-card" style="padding: var(--space-4) var(--space-5); text-align: center;">
         <div class="stat-label" style="margin-bottom: 4px;"><%= red_t("red.health.database.summary.unused_indexes") %></div>
         <% unused_color = @live_health[:unused_indexes]&.any? ? 'var(--status-caution)' : 'var(--status-success)' %>
-        <div class="stat-value" style="color: <%= unused_color %>;"><%= @live_health[:unused_indexes]&.size || 0 %></div>
+        <div class="stat-value" style="color: <%= unused_color %>;"><%= red_number(@live_health[:unused_indexes]&.size || 0) %></div>
       </div>
       <div class="card stat-card" style="padding: var(--space-4) var(--space-5); text-align: center;">
         <div class="stat-label" style="margin-bottom: 4px;"><%= red_t("red.health.database.summary.active_connections") %></div>
-        <div class="stat-value"><%= @live_health[:activity] ? @live_health[:activity][:total] : red_t("red.common.not_available") %></div>
+        <div class="stat-value"><%= @live_health[:activity] ? red_number(@live_health[:activity][:total]) : red_t("red.common.not_available") %></div>
       </div>
     </div>
 
@@ -118,7 +118,7 @@
           <h5 class="mb-0">
             <i class="bi bi-table text-primary me-2"></i>
             <%= red_t("red.health.database.host_tables.title") %>
-            <span class="badge bg-primary"><%= @host_tables.size %></span>
+            <span class="badge bg-primary"><%= red_number(@host_tables.size) %></span>
           </h5>
         </div>
         <div class="card-body p-0">
@@ -139,15 +139,15 @@
                 <% @host_tables.each do |table| %>
                   <tr>
                     <td><code><%= table[:name] %></code></td>
-                    <td><%= number_with_delimiter(table[:estimated_rows]) %></td>
+                    <td><%= red_number(table[:estimated_rows]) %></td>
                     <td><%= number_to_human_size(table[:total_bytes]) %></td>
-                    <td><%= number_with_delimiter(table[:seq_scan]) %></td>
-                    <td><%= number_with_delimiter(table[:idx_scan]) %></td>
+                    <td><%= red_number(table[:seq_scan]) %></td>
+                    <td><%= red_number(table[:idx_scan]) %></td>
                     <td>
                       <% if table[:dead_tuples] > 1000 %>
-                        <span class="badge bg-warning text-dark"><%= number_with_delimiter(table[:dead_tuples]) %></span>
+                        <span class="badge bg-warning text-dark"><%= red_number(table[:dead_tuples]) %></span>
                       <% else %>
-                        <%= number_with_delimiter(table[:dead_tuples]) %>
+                        <%= red_number(table[:dead_tuples]) %>
                       <% end %>
                     </td>
                     <td><%= table[:last_autovacuum] ? local_time_ago(parse_pg_timestamp(table[:last_autovacuum])) : red_t("red.health.database.never_vacuumed") %></td>
@@ -168,7 +168,7 @@
             <h5 class="mb-0">
               <i class="bi bi-table text-secondary me-2"></i>
               <%= red_t("red.health.database.gem_tables.title") %>
-              <span class="badge bg-secondary"><%= @gem_tables.size %></span>
+              <span class="badge bg-secondary"><%= red_number(@gem_tables.size) %></span>
               <i class="bi bi-chevron-down ms-2" style="font-size: 0.8em;"></i>
             </h5>
           </a>
@@ -192,15 +192,15 @@
                   <% @gem_tables.each do |table| %>
                     <tr>
                       <td><code><%= table[:name] %></code></td>
-                      <td><%= number_with_delimiter(table[:estimated_rows]) %></td>
+                      <td><%= red_number(table[:estimated_rows]) %></td>
                       <td><%= number_to_human_size(table[:total_bytes]) %></td>
-                      <td><%= number_with_delimiter(table[:seq_scan]) %></td>
-                      <td><%= number_with_delimiter(table[:idx_scan]) %></td>
+                      <td><%= red_number(table[:seq_scan]) %></td>
+                      <td><%= red_number(table[:idx_scan]) %></td>
                       <td>
                         <% if table[:dead_tuples] > 1000 %>
-                          <span class="badge bg-warning text-dark"><%= number_with_delimiter(table[:dead_tuples]) %></span>
+                          <span class="badge bg-warning text-dark"><%= red_number(table[:dead_tuples]) %></span>
                         <% else %>
-                          <%= number_with_delimiter(table[:dead_tuples]) %>
+                          <%= red_number(table[:dead_tuples]) %>
                         <% end %>
                       </td>
                       <td><%= table[:last_autovacuum] ? local_time_ago(parse_pg_timestamp(table[:last_autovacuum])) : red_t("red.health.database.never_vacuumed") %></td>
@@ -221,7 +221,7 @@
           <h5 class="mb-0">
             <i class="bi bi-exclamation-triangle text-warning me-2"></i>
             <%= red_t("red.health.database.unused_indexes.title") %>
-            <span class="badge bg-warning text-dark"><%= @live_health[:unused_indexes].size %></span>
+            <span class="badge bg-warning text-dark"><%= red_number(@live_health[:unused_indexes].size) %></span>
           </h5>
         </div>
         <div class="card-body p-0">
@@ -276,10 +276,10 @@
                 <% @live_health[:activity][:by_state].each do |row| %>
                   <tr>
                     <td><span class="badge bg-secondary"><%= row[:state] %></span></td>
-                    <td><%= row[:count] %></td>
+                    <td><%= red_number(row[:count]) %></td>
                     <td>
                       <% if row[:waiting] > 0 %>
-                        <span class="badge bg-warning text-dark"><%= row[:waiting] %></span>
+                        <span class="badge bg-warning text-dark"><%= red_number(row[:waiting]) %></span>
                       <% else %>
                         0
                       <% end %>
@@ -300,11 +300,11 @@
       <span style="font-size: 13px; font-weight: 600;">
         <i class="bi bi-clock-history me-2"></i><%= red_t("red.health.database.pool_history.title") %>
         <% if @errors_with_pool > 0 %>
-          <span class="badge bg-info"><%= @errors_with_pool %></span>
+          <span class="badge bg-info"><%= red_number(@errors_with_pool) %></span>
         <% end %>
       </span>
       <% if @errors_with_pool > 0 %>
-        <small style="color: var(--text-tertiary);"><%== @pagy.info_tag %></small>
+        <small style="color: var(--text-tertiary);"><%== red_pager_info(@pagy) %></small>
       <% end %>
     </div>
 
@@ -351,23 +351,23 @@
                       </div>
                     </div>
                   </td>
-                  <td><%= entry[:busy] %></td>
-                  <td><%= entry[:idle] %></td>
+                  <td><%= red_number(entry[:busy]) %></td>
+                  <td><%= red_number(entry[:idle]) %></td>
                   <td>
                     <% if entry[:dead] > 0 %>
-                      <span class="badge bg-danger"><%= entry[:dead] %></span>
+                      <span class="badge bg-danger"><%= red_number(entry[:dead]) %></span>
                     <% else %>
                       0
                     <% end %>
                   </td>
                   <td>
                     <% if entry[:waiting] > 0 %>
-                      <span class="badge bg-warning text-dark"><%= entry[:waiting] %></span>
+                      <span class="badge bg-warning text-dark"><%= red_number(entry[:waiting]) %></span>
                     <% else %>
                       0
                     <% end %>
                   </td>
-                  <td><%= entry[:size] %></td>
+                  <td><%= red_number(entry[:size]) %></td>
                   <td><%= local_time_ago(entry[:occurred_at]) %></td>
                 </tr>
               <% end %>

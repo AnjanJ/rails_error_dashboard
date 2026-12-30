@@ -28,6 +28,12 @@
 # Phases 2-4 fill in the rest.
 en:
   red:
+    # Between the thousands of every number of 1,000 or more: a count passed as
+    # %{count}, and what red_number writes (I18nStore.number). RED's own, so the
+    # host's number format never decides it. A no-break space where the language
+    # uses a space, so that a number doesn't wrap. Source: Unicode CLDR.
+    number:
+      delimiter: ","
     common:
       not_available: "N/A"
       close: "Close"

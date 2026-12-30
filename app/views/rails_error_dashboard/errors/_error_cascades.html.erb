@@ -54,7 +54,7 @@
                             </span>
                           </td>
                           <td>
-                            <span class="badge bg-secondary"><%= red_t("red.errors.cascades.frequency_of", followed: number_with_delimiter(cascade[:frequency]), occurrences: number_with_delimiter(cascade[:parent_occurrences])) %></span>
+                            <span class="badge bg-secondary"><%= red_t("red.errors.cascades.frequency_of", followed: red_number(cascade[:frequency]), occurrences: red_number(cascade[:parent_occurrences])) %></span>
                           </td>
                           <td>
                             <small class="text-muted">
@@ -112,7 +112,7 @@
                             </span>
                           </td>
                           <td>
-                            <span class="badge bg-secondary"><%= red_t("red.errors.cascades.frequency_of", followed: number_with_delimiter(cascade[:frequency]), occurrences: number_with_delimiter(cascade[:parent_occurrences])) %></span>
+                            <span class="badge bg-secondary"><%= red_t("red.errors.cascades.frequency_of", followed: red_number(cascade[:frequency]), occurrences: red_number(cascade[:parent_occurrences])) %></span>
                           </td>
                           <td>
                             <small class="text-muted">

@@ -225,6 +225,24 @@ module RailsErrorDashboard
       end
     end
 
+    # Pagy's "Displaying items 1,201-1,225 of 1,234 in total", in Pagy's words
+    # and with RED's separators: Pagy::Offset#info_tag writes the numbers raw.
+    # The words' plural form still comes from the number.
+    # @param pagy [Pagy::Offset]
+    # @return [String] HTML
+    def red_pager_info(pagy)
+      count = pagy.count
+      return pagy.info_tag if count.nil? || count < 1_000
+
+      key = pagy.in == count ? "single_page" : "multiple_pages"
+      text = Pagy::I18n.translate("pagy.info_tag.#{key}",
+        item_name: Pagy::I18n.translate("pagy.item_name", count: count),
+        count: red_number(count), from: red_number(pagy.from), to: red_number(pagy.to))
+      %(<span class="pagy info">#{text}</span>)
+    rescue StandardError
+      pagy.info_tag
+    end
+
     # Returns platform-specific color class
     # @param platform [String] Platform name (ios, android, web, api)
     # @return [String] CSS color variable

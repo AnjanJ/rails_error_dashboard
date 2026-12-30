@@ -8,6 +8,8 @@
 # here that do not exist there — run bin/i18n-check after editing.
 zh-CN:
   red:
+    number:
+      delimiter: ","
     common:
       not_available: 不适用
       close: 关闭

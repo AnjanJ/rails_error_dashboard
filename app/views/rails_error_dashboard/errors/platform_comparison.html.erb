@@ -74,15 +74,15 @@
               <div class="small">
                 <div class="d-flex justify-content-between mb-1">
                   <span class="text-muted"><%= red_t("red.analytics.platform_comparison.health_card.total_errors") %></span>
-                  <strong><%= health[:total_errors] %></strong>
+                  <strong><%= red_number(health[:total_errors]) %></strong>
                 </div>
                 <div class="d-flex justify-content-between mb-1">
                   <span class="text-muted"><%= red_t("red.analytics.platform_comparison.health_card.critical_errors") %></span>
-                  <strong class="text-danger"><%= health[:critical_errors] %></strong>
+                  <strong class="text-danger"><%= red_number(health[:critical_errors]) %></strong>
                 </div>
                 <div class="d-flex justify-content-between mb-1">
                   <span class="text-muted"><%= red_t("red.analytics.platform_comparison.health_card.unresolved") %></span>
-                  <strong><%= health[:unresolved_errors] %></strong>
+                  <strong><%= red_number(health[:unresolved_errors]) %></strong>
                 </div>
                 <div class="d-flex justify-content-between mb-1">
                   <span class="text-muted"><%= red_t("red.analytics.platform_comparison.health_card.resolution_rate") %></span>
@@ -152,7 +152,7 @@
                            role="progressbar"
                            style="width: <%= (severities[:critical].to_f / total * 100).round(1) %>%"
                            title="<%= red_t('red.analytics.platform_comparison.severity_distribution.severity_count', label: red_t('red.common.severity.critical'), count: severities[:critical]) %>">
-                        <%= severities[:critical] if (severities[:critical].to_f / total) > 0.1 %>
+                        <%= red_number(severities[:critical]) if (severities[:critical].to_f / total) > 0.1 %>
                       </div>
                     <% end %>
                     <% if severities[:high].to_i > 0 %>
@@ -160,7 +160,7 @@
                            role="progressbar"
                            style="width: <%= (severities[:high].to_f / total * 100).round(1) %>%"
                            title="<%= red_t('red.analytics.platform_comparison.severity_distribution.severity_count', label: red_t('red.common.severity.high'), count: severities[:high]) %>">
-                        <%= severities[:high] if (severities[:high].to_f / total) > 0.1 %>
+                        <%= red_number(severities[:high]) if (severities[:high].to_f / total) > 0.1 %>
                       </div>
                     <% end %>
                     <% if severities[:medium].to_i > 0 %>
@@ -168,7 +168,7 @@
                            role="progressbar"
                            style="width: <%= (severities[:medium].to_f / total * 100).round(1) %>%"
                            title="<%= red_t('red.analytics.platform_comparison.severity_distribution.severity_count', label: red_t('red.common.severity.medium'), count: severities[:medium]) %>">
-                        <%= severities[:medium] if (severities[:medium].to_f / total) > 0.1 %>
+                        <%= red_number(severities[:medium]) if (severities[:medium].to_f / total) > 0.1 %>
                       </div>
                     <% end %>
                     <% if severities[:low].to_i > 0 %>
@@ -176,7 +176,7 @@
                            role="progressbar"
                            style="width: <%= (severities[:low].to_f / total * 100).round(1) %>%"
                            title="<%= red_t('red.analytics.platform_comparison.severity_distribution.severity_count', label: red_t('red.common.severity.low'), count: severities[:low]) %>">
-                        <%= severities[:low] if (severities[:low].to_f / total) > 0.1 %>
+                        <%= red_number(severities[:low]) if (severities[:low].to_f / total) > 0.1 %>
                       </div>
                     <% end %>
                   </div>
@@ -219,7 +219,7 @@
           <h5 class="mb-0">
             <i class="bi bi-layers me-2"></i>
             <%= red_t("red.analytics.platform_comparison.cross_platform.title") %>
-            <span class="badge bg-secondary ms-2"><%= @cross_platform_errors.count %></span>
+            <span class="badge bg-secondary ms-2"><%= red_number(@cross_platform_errors.count) %></span>
           </h5>
         </div>
         <div class="card-body">
@@ -247,11 +247,11 @@
                       <% end %>
                     </td>
                     <td>
-                      <strong><%= error[:total_occurrences] %></strong>
+                      <strong><%= red_number(error[:total_occurrences]) %></strong>
                     </td>
                     <td class="small text-muted">
                       <% error[:platform_breakdown].each do |platform, count| %>
-                        <%= platform %>: <%= count %> &nbsp;
+                        <%= platform %>: <%= red_number(count) %> &nbsp;
                       <% end %>
                     </td>
                   </tr>
@@ -285,7 +285,7 @@
                           <p class="mb-1 small text-muted"><%= error[:message] %></p>
                         </div>
                         <span class="badge bg-primary rounded-pill ms-2">
-                          <%= error[:occurrence_count] %>
+                          <%= red_number(error[:occurrence_count]) %>
                         </span>
                       </div>
                     <% end %>

@@ -8,6 +8,8 @@
 # here that do not exist there — run bin/i18n-check after editing.
 es:
   red:
+    number:
+      delimiter: "."
     common:
       not_available: N/D
       close: Cerrar

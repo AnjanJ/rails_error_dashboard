@@ -33,7 +33,7 @@
       <h5 class="mb-0">
         <i class="bi bi-chat-dots"></i> <%= red_t("red.errors.discussion.title") %>
         <% if platform_comments.any? %>
-          <span class="badge bg-secondary ms-2"><%= platform_comments.size %></span>
+          <span class="badge bg-secondary ms-2"><%= red_number(platform_comments.size) %></span>
         <% end %>
       </h5>
       <% if discussion_issue_url %>

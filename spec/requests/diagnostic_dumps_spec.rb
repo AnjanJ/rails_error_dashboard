@@ -50,8 +50,8 @@ RSpec.describe "Diagnostic Dumps page", type: :request do
 
         expect(response).to have_http_status(:ok)
         # i = 0 is the newest dump; page 2 holds i = 25..29.
-        expect(response.body).to match(%r{<div class="display-6 text-secondary">1000</div>})
-        expect(response.body).not_to match(%r{<div class="display-6 text-secondary">1025</div>})
+        expect(response.body).to match(%r{<div class="display-6 text-secondary">1,000</div>})
+        expect(response.body).not_to match(%r{<div class="display-6 text-secondary">1,025</div>})
       end
 
       it "shows empty state when no dumps exist" do

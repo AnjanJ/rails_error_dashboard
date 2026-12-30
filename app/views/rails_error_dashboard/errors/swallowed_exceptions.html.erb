@@ -44,7 +44,7 @@
       <div class="col-md-4">
         <div class="card text-center">
           <div class="card-body">
-            <div class="display-6 text-danger"><%= @unique_count %></div>
+            <div class="display-6 text-danger"><%= red_number(@unique_count) %></div>
             <small class="text-muted"><%= red_t("red.errors.swallowed_page.swallowed_patterns") %></small>
           </div>
         </div>
@@ -52,7 +52,7 @@
       <div class="col-md-4">
         <div class="card text-center">
           <div class="card-body">
-            <div class="display-6 text-warning"><%= number_with_delimiter(@total_rescue_count) %></div>
+            <div class="display-6 text-warning"><%= red_number(@total_rescue_count) %></div>
             <small class="text-muted"><%= red_t("red.errors.swallowed_page.total_rescues") %></small>
           </div>
         </div>
@@ -60,7 +60,7 @@
       <div class="col-md-4">
         <div class="card text-center">
           <div class="card-body">
-            <div class="display-6 text-info"><%= number_with_delimiter(@total_raise_count) %></div>
+            <div class="display-6 text-info"><%= red_number(@total_raise_count) %></div>
             <small class="text-muted"><%= red_t("red.errors.swallowed_page.total_raises") %></small>
           </div>
         </div>
@@ -72,9 +72,9 @@
         <h5 class="mb-0">
           <i class="bi bi-eye-slash text-danger me-2"></i>
           <%= red_t("red.errors.swallowed_page.all_title") %>
-          <span class="badge bg-danger"><%= @unique_count %></span>
+          <span class="badge bg-danger"><%= red_number(@unique_count) %></span>
         </h5>
-        <small class="text-muted"><%== @pagy.info_tag %></small>
+        <small class="text-muted"><%== red_pager_info(@pagy) %></small>
       </div>
       <div class="card-body p-0">
         <div class="table-responsive">
@@ -100,8 +100,8 @@
                   </td>
                   <td style="color: var(--text-secondary); font-size: 12px; word-break: break-all;"><%= entry[:raise_location] %></td>
                   <td style="color: var(--text-secondary); font-size: 12px; word-break: break-all;"><%= entry[:rescue_location] || red_t("red.common.unknown") %></td>
-                  <td><span class="badge bg-info text-dark"><%= number_with_delimiter(entry[:raise_count]) %></span></td>
-                  <td><span class="badge bg-warning text-dark"><%= number_with_delimiter(entry[:rescue_count]) %></span></td>
+                  <td><span class="badge bg-info text-dark"><%= red_number(entry[:raise_count]) %></span></td>
+                  <td><span class="badge bg-warning text-dark"><%= red_number(entry[:rescue_count]) %></span></td>
                   <td>
                     <% ratio_pct = (entry[:rescue_ratio] * 100).round(1) %>
                     <span class="badge <%= ratio_pct >= 99 ? 'bg-danger' : ratio_pct >= 95 ? 'bg-warning text-dark' : 'bg-secondary' %>">

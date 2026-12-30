@@ -72,7 +72,7 @@
       <div class="col-md-4">
         <div class="card text-center">
           <div class="card-body">
-            <div class="display-6 text-primary"><%= @unique_services %></div>
+            <div class="display-6 text-primary"><%= red_number(@unique_services) %></div>
             <small class="text-muted"><%= red_t("red.health.activestorage.stats.storage_services") %></small>
           </div>
         </div>
@@ -80,7 +80,7 @@
       <div class="col-md-4">
         <div class="card text-center">
           <div class="card-body">
-            <div class="display-6 text-info"><%= @total_operations %></div>
+            <div class="display-6 text-info"><%= red_number(@total_operations) %></div>
             <small class="text-muted"><%= red_t("red.health.activestorage.stats.total_operations") %></small>
           </div>
         </div>
@@ -88,7 +88,7 @@
       <div class="col-md-4">
         <div class="card text-center">
           <div class="card-body">
-            <div class="display-6 text-warning"><%= @errors_with_storage %></div>
+            <div class="display-6 text-warning"><%= red_number(@errors_with_storage) %></div>
             <small class="text-muted"><%= red_t("red.health.activestorage.stats.errors_with_storage") %></small>
           </div>
         </div>
@@ -100,9 +100,9 @@
         <h5 class="mb-0">
           <i class="bi bi-cloud-arrow-up text-primary me-2"></i>
           <%= red_t("red.health.activestorage.table.title") %>
-          <span class="badge bg-primary"><%= @unique_services %></span>
+          <span class="badge bg-primary"><%= red_number(@unique_services) %></span>
         </h5>
-        <small class="text-muted"><%== @pagy.info_tag %></small>
+        <small class="text-muted"><%== red_pager_info(@pagy) %></small>
       </div>
       <div class="card-body p-0">
         <div class="table-responsive">
@@ -125,11 +125,11 @@
               <% @services.each do |svc| %>
                 <tr>
                   <td><code><%= svc[:service] %></code></td>
-                  <td><%= svc[:upload_count] %></td>
-                  <td><%= svc[:download_count] %></td>
-                  <td><%= svc[:delete_count] %></td>
-                  <td><%= svc[:exist_count] %></td>
-                  <td><strong><%= svc[:total_operations] %></strong></td>
+                  <td><%= red_number(svc[:upload_count]) %></td>
+                  <td><%= red_number(svc[:download_count]) %></td>
+                  <td><%= red_number(svc[:delete_count]) %></td>
+                  <td><%= red_number(svc[:exist_count]) %></td>
+                  <td><strong><%= red_number(svc[:total_operations]) %></strong></td>
                   <td>
                     <% if svc[:avg_duration_ms] %>
                       <span class="<%= svc[:avg_duration_ms] > 100 ? 'text-danger' : svc[:avg_duration_ms] > 50 ? 'text-warning' : 'text-success' %>">
@@ -148,7 +148,7 @@
                       <span class="text-muted">—</span>
                     <% end %>
                   </td>
-                  <td><%= svc[:error_count] %></td>
+                  <td><%= red_number(svc[:error_count]) %></td>
                   <td><%= local_time_ago(svc[:last_seen]) %></td>
                 </tr>
               <% end %>

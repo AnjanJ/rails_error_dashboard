@@ -47,6 +47,28 @@ module RailsErrorDashboard
       red_t(key, count: count, **options)
     end
 
+    # A number with the separators of the dashboard's locale: "1,234", "1.234".
+    # Use this, never number_with_delimiter, which follows the host's locale
+    # and calls the host's I18n backend. A count passed to red_t as %{count}
+    # needs neither: the store writes it the same way.
+    #
+    # @return [String] a non-Integer's own text; never nil, never raises
+    def red_number(value)
+      I18nStore.number(value, locale: red_locale)
+    end
+
+    # An average of counts. One decimal says something about 12.5 and nothing
+    # about 1234.5, which has no separator: from 1,000 it is a whole number.
+    #
+    # @return [String, nil] nil for nil, so a caller can say "N/A"
+    def red_average(value)
+      return if value.nil?
+
+      red_number(value.abs >= 1_000 ? value.round : value)
+    rescue StandardError
+      value.to_s
+    end
+
     # The locale this render should use.
     #
     # An explicit @red_locale wins over Current. Mailer and notification

@@ -109,7 +109,7 @@ end</code></pre>
       <div class="col-md-3">
         <div class="card text-center">
           <div class="card-body">
-            <div class="display-6 text-primary"><%= @totals[:total_calls] %></div>
+            <div class="display-6 text-primary"><%= red_number(@totals[:total_calls]) %></div>
             <small class="text-muted"><%= red_t("red.health.llm.stats.calls") %></small>
           </div>
         </div>
@@ -117,7 +117,7 @@ end</code></pre>
       <div class="col-md-3">
         <div class="card text-center">
           <div class="card-body">
-            <div class="display-6 text-secondary"><%= @totals[:model_count] %></div>
+            <div class="display-6 text-secondary"><%= red_number(@totals[:model_count]) %></div>
             <small class="text-muted"><%= red_t("red.health.llm.stats.models") %></small>
           </div>
         </div>
@@ -126,7 +126,7 @@ end</code></pre>
         <div class="card text-center">
           <div class="card-body">
             <% err_color = @totals[:error_rate] >= 10 ? "danger" : (@totals[:error_rate] >= 5 ? "warning" : "success") %>
-            <div class="display-6 text-<%= err_color %>"><%= @totals[:unique_error_count] %></div>
+            <div class="display-6 text-<%= err_color %>"><%= red_number(@totals[:unique_error_count]) %></div>
             <small class="text-muted"><%= red_t("red.health.llm.stats.errors_with_llm", rate: @totals[:error_rate]) %></small>
           </div>
         </div>
@@ -146,9 +146,9 @@ end</code></pre>
         <h5 class="mb-0">
           <i class="bi bi-cpu-fill text-primary me-2"></i>
           <%= red_t("red.health.llm.by_model.title") %>
-          <span class="badge bg-primary"><%= @totals[:model_count] %></span>
+          <span class="badge bg-primary"><%= red_number(@totals[:model_count]) %></span>
         </h5>
-        <small class="text-muted"><%== @pagy.info_tag %></small>
+        <small class="text-muted"><%== red_pager_info(@pagy) %></small>
       </div>
       <div class="card-body p-0">
         <div class="table-responsive">
@@ -173,10 +173,10 @@ end</code></pre>
                     <small class="text-muted"><%= entry[:provider] %></small><br>
                     <code><%= entry[:model] %></code>
                   </td>
-                  <td><%= entry[:call_count] %></td>
+                  <td><%= red_number(entry[:call_count]) %></td>
                   <td>
                     <% if entry[:tool_call_count].positive? %>
-                      <span class="badge bg-info"><%= entry[:tool_call_count] %></span>
+                      <span class="badge bg-info"><%= red_number(entry[:tool_call_count]) %></span>
                     <% else %>
                       <span class="text-muted">—</span>
                     <% end %>
@@ -184,8 +184,8 @@ end</code></pre>
                   <td>
                     <% if entry[:avg_input_tokens] || entry[:avg_output_tokens] %>
                       <small>
-                        <%= red_t("red.health.llm.by_model.avg_tokens_in") %> <strong><%= number_with_delimiter(entry[:avg_input_tokens] || 0) %></strong><br>
-                        <%= red_t("red.health.llm.by_model.avg_tokens_out") %> <strong><%= number_with_delimiter(entry[:avg_output_tokens] || 0) %></strong>
+                        <%= red_t("red.health.llm.by_model.avg_tokens_in") %> <strong><%= red_number(entry[:avg_input_tokens] || 0) %></strong><br>
+                        <%= red_t("red.health.llm.by_model.avg_tokens_out") %> <strong><%= red_number(entry[:avg_output_tokens] || 0) %></strong>
                       </small>
                     <% else %>
                       <span class="text-muted">—</span>
@@ -194,7 +194,7 @@ end</code></pre>
                   <td>
                     <% if entry[:avg_duration_ms] %>
                       <% lat_color = entry[:avg_duration_ms] > 5000 ? "text-danger" : entry[:avg_duration_ms] > 2000 ? "text-warning" : "text-muted" %>
-                      <span class="<%= lat_color %>"><%= number_with_delimiter(entry[:avg_duration_ms].round) %>ms</span>
+                      <span class="<%= lat_color %>"><%= red_number(entry[:avg_duration_ms].round) %>ms</span>
                     <% else %>
                       <span class="text-muted">—</span>
                     <% end %>
@@ -216,7 +216,7 @@ end</code></pre>
                   <td>
                     <% if entry[:top_error_class] %>
                       <code style="font-size: 11px;"><%= entry[:top_error_class] %></code>
-                      <small class="text-muted">×<%= entry[:top_error_class_count] %></small>
+                      <small class="text-muted">×<%= red_number(entry[:top_error_class_count]) %></small>
                     <% else %>
                       <span class="text-muted">—</span>
                     <% end %>

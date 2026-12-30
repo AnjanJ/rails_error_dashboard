@@ -61,7 +61,7 @@
                 <% if error.occurrence_count > 1 %>
                   <span class="text-muted">
                     <i class="bi bi-arrow-repeat"></i>
-                    <%= error.occurrence_count %>x
+                    <%= red_number(error.occurrence_count) %>x
                   </span>
                 <% end %>
 

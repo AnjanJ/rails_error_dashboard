@@ -105,7 +105,7 @@
                      style="background-color: rgba(220, 53, 69, <%= intensity / 100.0 %>); min-height: 50px; display: flex; align-items: center; justify-content: center;"
                      title="<%= red_tp("red.errors.patterns.heatmap_cell", count: count, hour: "#{hour}:00") %>">
                   <small class="fw-bold heatmap-count <%= intensity > 50 ? 'text-white' : 'text-dark' %>">
-                    <%= count %>
+                    <%= red_number(count) %>
                   </small>
                 </div>
                 <small class="heatmap-hour"><%= hour %></small>
@@ -142,7 +142,7 @@
     <div class="card-header">
       <h5 class="mb-0">
         <i class="bi bi-lightning-charge-fill text-warning"></i> <%= red_t("red.errors.patterns.bursts_title") %>
-        <span class="badge bg-warning text-dark"><%= bursts.count %></span>
+        <span class="badge bg-warning text-dark"><%= red_number(bursts.count) %></span>
         <small class="text-muted"><%= red_t("red.errors.patterns.bursts_window", days: burst_window_days) %></small>
       </h5>
     </div>
@@ -170,11 +170,11 @@
                 <td>
                   <% duration_minutes = (burst[:duration_seconds] / 60.0).round(1) %>
                   <%= red_t("red.errors.patterns.burst_duration", minutes: duration_minutes) %>
-                  <small class="text-muted"><%= red_t("red.errors.patterns.burst_duration_seconds", seconds: burst[:duration_seconds].round) %></small>
+                  <small class="text-muted"><%= red_t("red.errors.patterns.burst_duration_seconds", seconds: red_number(burst[:duration_seconds].round)) %></small>
                 </td>
                 <td>
                   <%= red_tp("red.errors.patterns.burst_errors_html", count: burst[:error_count],
-                        value: tag.strong(burst[:error_count])) %>
+                        value: tag.strong(red_number(burst[:error_count]))) %>
                 </td>
                 <td>
                   <% case burst[:burst_intensity] %>
@@ -194,7 +194,7 @@
 
       <% if bursts.count > shown_bursts %>
         <p class="text-muted small mb-0">
-          <%= red_t("red.errors.patterns.bursts_truncated", shown: shown_bursts, total: bursts.count) %>
+          <%= red_t("red.errors.patterns.bursts_truncated", shown: red_number(shown_bursts), total: red_number(bursts.count)) %>
         </p>
       <% end %>
 

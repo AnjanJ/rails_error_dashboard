@@ -45,7 +45,7 @@
       <div class="col-md-4">
         <div class="card text-center">
           <div class="card-body">
-            <div class="display-6 text-warning"><%= @unique_keys %></div>
+            <div class="display-6 text-warning"><%= red_number(@unique_keys) %></div>
             <small class="text-muted"><%= red_t("red.errors.missing_translations_page.missing_keys") %></small>
           </div>
         </div>
@@ -53,7 +53,7 @@
       <div class="col-md-4">
         <div class="card text-center">
           <div class="card-body">
-            <div class="display-6 text-danger"><%= @total_misses %></div>
+            <div class="display-6 text-danger"><%= red_number(@total_misses) %></div>
             <small class="text-muted"><%= red_t("red.errors.missing_translations_page.total_misses") %></small>
           </div>
         </div>
@@ -61,7 +61,7 @@
       <div class="col-md-4">
         <div class="card text-center">
           <div class="card-body">
-            <div class="display-6 text-info"><%= @locale_count %></div>
+            <div class="display-6 text-info"><%= red_number(@locale_count) %></div>
             <small class="text-muted"><%= red_t("red.errors.missing_translations_page.locales_affected") %></small>
           </div>
         </div>
@@ -74,7 +74,7 @@
         <div>
           <%= red_t("red.errors.missing_translations_page.overflow_notice",
                     count: @overflow_count,
-                    limit: RailsErrorDashboard::Services::MissingTranslationTracker::MAX_BUFFERED_KEYS) %>
+                    limit: red_number(RailsErrorDashboard::Services::MissingTranslationTracker::MAX_BUFFERED_KEYS)) %>
         </div>
       </div>
     <% end %>
@@ -84,9 +84,9 @@
         <h5 class="mb-0">
           <i class="bi bi-translate text-warning me-2"></i>
           <%= red_t("red.errors.missing_translations_page.all_title") %>
-          <span class="badge bg-warning text-dark"><%= @entry_count %></span>
+          <span class="badge bg-warning text-dark"><%= red_number(@entry_count) %></span>
         </h5>
-        <small class="text-muted"><%== @pagy.info_tag %></small>
+        <small class="text-muted"><%== red_pager_info(@pagy) %></small>
       </div>
       <div class="card-body p-0">
         <div class="table-responsive">
@@ -107,7 +107,7 @@
                   <td><code><%= entry[:key] %></code></td>
                   <%# A locale tag is a machine value, shown as-is. %>
                   <td><span class="badge bg-light text-dark"><%= entry[:locale] %></span></td>
-                  <td><strong><%= entry[:count] %></strong></td>
+                  <td><strong><%= red_number(entry[:count]) %></strong></td>
                   <td>
                     <% if entry[:source].present? %>
                       <code><%= entry[:source] %></code>

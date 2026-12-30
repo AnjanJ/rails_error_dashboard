@@ -251,7 +251,7 @@ module RailsErrorDashboard
       result = Commands::SnoozeError.call(params[:id], hours: params[:hours], reason: params[:reason],
                                                         actor_name: dashboard_actor_name)
       unless result[:success]
-        flash[:alert] = red_t("red.flash.snooze.invalid_hours", max: Commands::SnoozeError::MAX_SNOOZE_HOURS)
+        flash[:alert] = red_t("red.flash.snooze.invalid_hours", max: red_number(Commands::SnoozeError::MAX_SNOOZE_HOURS))
       end
       redirect_to error_path(result[:error], **app_context_params)
     end
@@ -333,7 +333,7 @@ module RailsErrorDashboard
       if question.length > AI_HELP_QUESTION_LIMIT
         render json: {
           error: red_t("red.flash.ai_help.question_too_long",
-                       limit: helpers.number_with_delimiter(AI_HELP_QUESTION_LIMIT))
+                       limit: red_number(AI_HELP_QUESTION_LIMIT))
         }, status: :unprocessable_entity
         return
       end
@@ -1138,7 +1138,7 @@ module RailsErrorDashboard
     def text_over_limit_alert(field)
       red_t("red.flash.text_too_long.#{COMMENT_FIELDS.include?(field) ? "with_lines" : "single"}",
             field: red_t("red.flash.text_too_long.fields.#{TEXT_FIELDS.fetch(field)}"),
-            limit: helpers.number_with_delimiter(text_limits.fetch(field)))
+            limit: red_number(text_limits.fetch(field)))
     end
 
     # The name to record for a resolve, a mute or a status change, and whether it is verified:

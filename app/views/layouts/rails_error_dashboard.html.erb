@@ -1066,7 +1066,7 @@ tr[data-red-row-href]:hover .sev-bar { opacity: 1 !important; }
                   <i class="bi bi-bug"></i>
                   <span style="flex: 1;"><%= red_t("red.nav.errors") %></span>
                   <% if unresolved_badge_count && unresolved_badge_count > 0 %>
-                    <span class="red-nav-badge"><%= unresolved_badge_count %></span>
+                    <span class="red-nav-badge"><%= red_number(unresolved_badge_count) %></span>
                   <% end %>
                 <% end %>
               </li>
@@ -1337,7 +1337,7 @@ tr[data-red-row-href]:hover .sev-bar { opacity: 1 !important; }
               <i class="bi bi-exclamation-triangle-fill" style="font-size: 18px; flex-shrink: 0;"></i>
               <div style="flex: 1;">
                 <strong><%= red_t("red.banners.retention_overdue.label") %></strong>
-                <%= red_t("red.banners.retention_overdue.body_html", days: RailsErrorDashboard.configuration.retention_days.to_i) %>
+                <%= red_t("red.banners.retention_overdue.body_html", days: red_number(RailsErrorDashboard.configuration.retention_days.to_i)) %>
                 <a href="<%= RailsErrorDashboard::ApplicationHelper::RETENTION_SCHEDULE_GUIDE_URL %>" target="_blank" rel="noopener"><%= red_t("red.banners.retention_overdue.guide") %></a>
               </div>
             </div>
@@ -1358,7 +1358,7 @@ tr[data-red-row-href]:hover .sev-bar { opacity: 1 !important; }
                   <%= red_t(
                         "red.banners.storm.recent_body",
                         time: @storm_banner_event.ended_at.strftime("%H:%M %Z"),
-                        count: number_with_delimiter(@storm_banner_event.events_counted_only.to_i + @storm_banner_event.events_overflow.to_i)
+                        count: red_number(@storm_banner_event.events_counted_only.to_i + @storm_banner_event.events_overflow.to_i)
                       ) %>
                 <% end %>
                 <a href="<%= storms_errors_path %>" style="margin-left: 4px;"><%= red_t("red.banners.storm.view_history") %></a>
