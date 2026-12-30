@@ -358,6 +358,82 @@ RSpec.describe "RED's own work in the host's breadcrumbs", :non_transactional, t
     end
   end
 
+  # Both settings take a lambda, which may well ask a vault, a cache or a table.
+  describe "the lambdas of issue_tracker_token and llm_api_key (hardening-1-0-rc2/REQ-121)" do
+    # The crumbs the lambdas should leave, in the order they ran, and how often
+    # one ran with no trail left to put them on.
+    let(:did) { [] }
+    let(:after_the_trail) { [] }
+
+    before do
+      allow(Rails).to receive(:cache).and_return(sql_cache) # RED's own use of it must not show
+      host_cache = ActiveSupport::Cache::MemoryStore.new
+      config.authenticate_with = -> { true }
+      config.enable_issue_tracking = true
+      config.issue_tracker_provider = :github
+      config.issue_tracker_repo = "me/shop"
+      config.issue_tracker_token = lambda do
+        (collector.open_trail ? did : after_the_trail) << "cache cache read: vault/token"
+        host_cache.read("vault/token") || "token"
+      end
+      config.llm_provider = :openai
+      config.llm_api_key = lambda do
+        (collector.open_trail ? did : after_the_trail) << "SELECT orders"
+        "key #{order.count}"
+      end
+      ActionController::Base.allow_forgery_protection = false
+    end
+
+    after { ActionController::Base.allow_forgery_protection = true }
+
+    it "keeps what they do for an error's page, and nothing of the page's own" do
+      error = create(:error_log)
+      seen = request_trail { get "/error_dashboard/errors/#{error.id}" }
+
+      expect(response).to have_http_status(:ok)
+      expect(did.uniq).to contain_exactly("cache cache read: vault/token", "SELECT orders")
+      expect(OwnWorkSpec::CacheRow.count).to be_positive
+      expect(seen).to eq([ *did, "controller RailsErrorDashboard::ErrorsController#show" ])
+    end
+
+    # The page asks for the key once. The answer is streamed, which asks again,
+    # when the request and its trail have ended.
+    it "keeps what the key's does for a question to the AI" do
+      WebMock.stub_request(:post, "https://api.openai.com/v1/responses")
+        .to_return(status: 200, body: { output_text: "an answer" }.to_json, headers: { "Content-Type" => "application/json" })
+      error = create(:error_log)
+      seen = request_trail { post "/error_dashboard/errors/#{error.id}/ai_help", params: { question: "why?" } }
+
+      expect(WebMock).to have_requested(:post, "https://api.openai.com/v1/responses").with(headers: { "Authorization" => "Bearer key 0" })
+      expect(did).to eq([ "SELECT orders" ])
+      expect(after_the_trail).to all(eq("SELECT orders")).and be_present
+      expect(seen).to eq([ *did, "controller RailsErrorDashboard::ErrorsController#ai_help" ])
+    end
+
+    it "keeps what the token's does in a RED job, and nothing of the job's own" do
+      WebMock.stub_request(:post, "https://api.github.com/repos/me/shop/issues")
+        .to_return(status: 201, body: { html_url: "https://github.com/me/shop/issues/7", number: 7 }.to_json)
+      error = create(:error_log)
+      collector.init_buffer
+      RailsErrorDashboard::CreateIssueJob.perform_now(error.id)
+
+      expect(error.reload.external_issue_number).to eq(7)
+      expect(did).to include("cache cache read: vault/token")
+      expect(trail).to eq(did)
+    end
+
+    it "keeps what they did before they failed, and still leaves RED's own work out" do
+      config.issue_tracker_token = -> { order.count && raise("vault down") }
+      config.llm_api_key = -> { order.count && raise("vault down") }
+      collector.without_trail do
+        expect([ config.effective_issue_tracker_token, config.effective_llm_api_key ]).to eq([ nil, nil ])
+        OwnWorkSpec::QueueRow.count # RED's own, after
+      end
+
+      expect(trail).to eq([ "SELECT orders" ] * 2)
+    end
+  end
+
   describe "host code a capture calls (hardening-1-0-rc2/REQ-121)" do
     it "keeps what custom_fingerprint reads, for the storm gate and for the capture" do
       reads = 0

@@ -1213,8 +1213,7 @@ module RailsErrorDashboard
     #
     # @return [String, nil] The resolved token value
     def effective_issue_tracker_token
-      return nil if issue_tracker_token.nil?
-      issue_tracker_token.respond_to?(:call) ? issue_tracker_token.call : issue_tracker_token
+      resolve_secret(issue_tracker_token)
     rescue => e
       nil
     end
@@ -1252,10 +1251,18 @@ module RailsErrorDashboard
     #
     # @return [String, nil]
     def effective_llm_api_key
-      return nil if llm_api_key.nil?
-      llm_api_key.respond_to?(:call) ? llm_api_key.call : llm_api_key
+      resolve_secret(llm_api_key)
     rescue => e
       nil
+    end
+
+    # A setting's String, or what its lambda answers. The lambda is host code:
+    # RED resolves these inside its own work, and what the lambda does still
+    # belongs on the host's breadcrumb trail (hardening-1-0-rc2/REQ-121).
+    private def resolve_secret(value)
+      return value unless value.respond_to?(:call)
+
+      Services::BreadcrumbCollector.with_trail { value.call }
     end
 
     # Resolve the configured model with provider-specific defaults.
