@@ -1059,9 +1059,13 @@ module RailsErrorDashboard
         started_at = parse_time(@episode["started_at"])
         return unless started_at
 
-        # Read inside: a write that is tried again adds to what is stored by then.
+        # Read inside, and locked: every process flushes into this row, and what
+        # is added to must be what the one before stored (hardening-1-0-rc2/REQ-110).
+        # A lock and not `x = x + ?` in SQL, which could add the counts but not
+        # merge the top fingerprints. The groups' transactions are over by now, so
+        # nothing else is held while this waits.
         StormEvent.write_transaction do
-          event = StormEvent.active.recent_first.first || StormEvent.create!(started_at: started_at)
+          event = StormEvent.lock_active || StormEvent.create!(started_at: started_at)
 
           event.events_counted_only = event.events_counted_only.to_i + counted
           event.events_overflow = event.events_overflow.to_i + @overflow
