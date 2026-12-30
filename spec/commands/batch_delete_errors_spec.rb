@@ -320,6 +320,68 @@ RSpec.describe RailsErrorDashboard::Commands::BatchDeleteErrors, "deleting in ba
     end
   end
 
+  # 1,000 errors are committed at a time, so those before the failure are gone.
+  describe "when it fails part way" do
+    let(:retention) { RailsErrorDashboard::RetentionCleanupJob }
+    let(:cache) { RailsErrorDashboard::Services::AnalyticsCacheManager }
+    let(:dispatched) { [] }
+    let(:ids) do
+      template = create(:error_log).attributes.except("id", *logs.columns.select(&:virtual?).map(&:name))
+      logs.insert_all(Array.new(2_499) { |i| template.merge("error_hash" => format("%016x", i + 1)) })
+      logs.order(:id).ids
+    end
+
+    before do
+      ids
+      allow(RailsErrorDashboard::PluginRegistry).to receive(:dispatch) { |*event| dispatched << event }
+      allow(cache).to receive(:clear)
+    end
+
+    # The dependents of the nth 1,000 errors can't be deleted.
+    def fail_at(nth)
+      claims = []
+      allow(retention).to receive(:claim).and_wrap_original { |original, batch| original.call(batch).tap { |claimed| claims << claimed } }
+      allow(retention).to receive(:delete_dependents_of).and_wrap_original do |original, given|
+        raise ActiveRecord::ConnectionFailed, "gone away" if claims.size == nth
+
+        original.call(given)
+      end
+      claims
+    end
+
+    it "stops there, and reports and announces the errors that went (hardening-1-0-rc2/REQ-126)" do
+      claims = fail_at(2)
+
+      expect(described_class.call(ids)).to eq(success: false, count: 1_000, total: 2_500, errors: [ "gone away" ])
+
+      expect(claims.size).to eq(2)
+      expect(logs.order(:id).ids).to eq(ids.drop(1_000))
+      expect(dispatched).to contain_exactly([ :on_errors_batch_deleted, match_array(ids.first(1_000)) ])
+      expect(cache).to have_received(:clear).once
+    end
+
+    it "announces nothing when none went (hardening-1-0-rc2/REQ-126)" do
+      fail_at(1)
+
+      expect(described_class.call(ids)).to eq(success: false, count: 0, total: 2_500, errors: [ "gone away" ])
+
+      expect(logs.count).to eq(2_500)
+      expect(dispatched).to eq([])
+      expect(cache).not_to have_received(:clear)
+    end
+
+    it "deletes the rest when it is asked again (hardening-1-0-rc2/REQ-126)" do
+      fail_at(2)
+      described_class.call(ids)
+      allow(retention).to receive(:delete_dependents_of).and_call_original
+
+      expect(described_class.call(ids)).to eq(success: true, count: 1_500, total: 2_500, errors: [])
+
+      expect(logs.count).to eq(0)
+      expect(dispatched.map(&:last)).to contain_exactly(match_array(ids.first(1_000)), match_array(ids.drop(1_000)))
+    end
+  end
+
   # A capture can hold two groups in an order it can't choose, so a delete that
   # takes them by id can still deadlock with it, and the database may end the
   # delete rather than the capture.
@@ -333,11 +395,11 @@ RSpec.describe RailsErrorDashboard::Commands::BatchDeleteErrors, "deleting in ba
     # `committed` went: a delete commits 1,000 groups at a time.
     def deadlock_deletes(times, committed: [])
       tries = []
-      allow(retention).to receive(:delete_with_dependents).and_wrap_original do |original, scope|
+      allow(retention).to receive(:delete_with_dependents).and_wrap_original do |original, scope, &block|
         tries << true
-        next original.call(scope) if tries.size > times
+        next original.call(scope, &block) if tries.size > times
 
-        original.call(logs.where(id: committed)) if committed.any?
+        original.call(logs.where(id: committed), &block) if committed.any?
         raise ActiveRecord::Deadlocked, "deadlock detected"
       end
       tries
@@ -359,6 +421,20 @@ RSpec.describe RailsErrorDashboard::Commands::BatchDeleteErrors, "deleting in ba
 
       expect(described_class.call(ids)).to eq(success: true, count: 3, total: 3, errors: [])
       expect(dispatched).to contain_exactly([ :on_errors_batch_deleted, match_array(ids) ])
+    end
+
+    it "doesn't count an error something else deleted meanwhile (hardening-1-0-rc2/REQ-126)" do
+      ids = Array.new(3) { create(:error_log).id }
+      tries = 0
+      allow(retention).to receive(:delete_with_dependents).and_wrap_original do |original, scope, &block|
+        next original.call(scope, &block) if (tries += 1) > 1
+
+        logs.where(id: ids.first).delete_all
+        raise ActiveRecord::Deadlocked, "deadlock detected"
+      end
+
+      expect(described_class.call(ids)).to eq(success: true, count: 2, total: 3, errors: [])
+      expect(dispatched).to contain_exactly([ :on_errors_batch_deleted, match_array(ids.drop(1)) ])
     end
 
     it "reports a second deadlock as a failure (hardening-1-0-rc2/REQ-126)" do

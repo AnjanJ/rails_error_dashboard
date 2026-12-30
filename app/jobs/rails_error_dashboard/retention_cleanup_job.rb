@@ -62,6 +62,8 @@ module RailsErrorDashboard
     # the next retention run.
     #
     # @param scope [ActiveRecord::Relation] the ErrorLog rows to delete
+    # @yieldparam ids [Array<Integer>] the error logs just deleted, after each
+    #   commit, so a caller knows which went when a later 1,000 fail
     # @return [Integer] number of error logs deleted
     def self.delete_with_dependents(scope)
       deleted = 0
@@ -70,7 +72,7 @@ module RailsErrorDashboard
         next if claimed.empty?
 
         delete_dependents_of(claimed)
-        ErrorLog.transaction do
+        gone = ErrorLog.transaction do
           held = ErrorLog.where(id: claimed).lock_by_id(true).pluck(:id)
           # Again, for what was stored since: an occurrence, a comment or a
           # cascade pattern, whose foreign key would refuse the delete
@@ -82,8 +84,11 @@ module RailsErrorDashboard
           # first one, without the bucket of an occurrence that occurrence
           # retention had while this waited for it (hardening-1-0-rc2/REQ-135).
           delete_event_counts(EventCount.where(error_log_id: held)) if EventCount.table_exists?
-          deleted += ErrorLog.where(id: held).delete_all
+          ErrorLog.where(id: held).delete_all
+          held
         end
+        deleted += gone.size
+        yield gone if block_given? && gone.any?
       end
       deleted
     end
