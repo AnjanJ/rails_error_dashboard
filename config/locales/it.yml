@@ -1089,6 +1089,13 @@ it:
       not_acceptable:
         title: "Questo formato non è disponibile"
         message: "La dashboard non può produrre il formato richiesto."
+      internal_error:
+        title: "Qualcosa è andato storto"
+        message: "La dashboard ha riscontrato un problema nel mostrare questa pagina. La tua applicazione non ne è interessata."
+      not_found:
+        title: "L'errore richiesto non è stato trovato"
+        message: "Potrebbe essere stato eliminato oppure l'ID non è valido."
+      back: "Torna agli errori"
     settings:
       title: Impostazioni
       version: v%{version}

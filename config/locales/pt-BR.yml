@@ -1091,6 +1091,13 @@ pt-BR:
       not_acceptable:
         title: "Este formato não está disponível"
         message: "O painel não consegue gerar o formato pedido por esta solicitação."
+      internal_error:
+        title: "Algo deu errado"
+        message: "O painel encontrou um problema ao exibir esta página. Sua aplicação não foi afetada."
+      not_found:
+        title: "O erro solicitado não foi encontrado"
+        message: "Ele pode ter sido excluído ou o ID é inválido."
+      back: "Voltar para os erros"
     settings:
       title: Configurações
       version: v%{version}

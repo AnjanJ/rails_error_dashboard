@@ -963,6 +963,13 @@ ja:
       not_acceptable:
         title: "この形式は利用できません"
         message: "リクエストされた形式をダッシュボードで生成することはできません。"
+      internal_error:
+        title: "問題が発生しました"
+        message: "このページの表示中にダッシュボードで問題が発生しました。アプリケーションへの影響はありません。"
+      not_found:
+        title: "指定されたエラーが見つかりませんでした"
+        message: "削除されたか、IDが正しくない可能性があります。"
+      back: "エラー一覧に戻る"
     settings:
       title: 設定
       version: v%{version}

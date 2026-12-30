@@ -960,6 +960,13 @@ zh-CN:
       not_acceptable:
         title: "此格式不可用"
         message: "仪表板无法生成此请求所要求的格式。"
+      internal_error:
+        title: "出现问题"
+        message: "仪表板在显示此页面时遇到问题。你的应用不受影响。"
+      not_found:
+        title: "未找到所请求的错误"
+        message: "它可能已被删除，或者 ID 无效。"
+      back: "返回错误列表"
     settings:
       title: 设置
       version: v%{version}

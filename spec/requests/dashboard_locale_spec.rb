@@ -239,21 +239,44 @@ RSpec.describe "Dashboard locale isolation", type: :request do
         expect(response.body).to include('<html lang="fr"')
         expect(response.body).to include(french("red.errors_page.#{page}.title"))
         expect(response.body).to include(french("red.errors_page.#{page}.message"))
+        expect(response.body).to include(french("red.errors_page.back"))
         # The layout around it, not only the message.
         expect(response.body).to include(french("red.navbar.search_placeholder"))
       end
     end
 
-    it "renders the 500 and 404 pages' layout in French" do
+    it "renders the 404 page in French" do
       get "/error_dashboard/errors/999999999"
+
       expect(response).to have_http_status(:not_found)
       expect(response.body).to include('<html lang="fr"')
+      expect(response.body).to include(french("red.errors_page.not_found.title"))
+      expect(response.body).to include(french("red.errors_page.not_found.message"))
+      expect(response.body).to include(french("red.errors_page.back"))
+    end
 
+    it "renders the 500 page in French, with the exception's own message as it is" do
       raise_in_index(RuntimeError.new("boom"))
+
       get "/error_dashboard/errors"
+
       expect(response).to have_http_status(:internal_server_error)
       expect(response.body).to include('<html lang="fr"')
-      expect(response.body).to include(french("red.navbar.search_placeholder"))
+      expect(response.body).to include(french("red.errors_page.internal_error.title"))
+      expect(response.body).to include(french("red.errors_page.internal_error.message"))
+      expect(response.body).to include(french("red.errors_page.back"))
+      expect(response.body).to include("boom")
+    end
+
+    it "has its own wording for the error pages in every shipped language" do
+      store = RailsErrorDashboard::I18nStore
+      keys = %w[internal_error.title internal_error.message not_found.title not_found.message back]
+      untranslated = (store.available_locales.map(&:to_s) - [ "en" ]).product(keys).select do |locale, key|
+        text = store.translate("red.errors_page.#{key}", locale: locale)
+        text.blank? || text == store.translate("red.errors_page.#{key}", locale: "en")
+      end
+
+      expect(untranslated).to eq([])
     end
 
     it "keeps the page in the configured language when the session holds none" do

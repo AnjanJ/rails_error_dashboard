@@ -1109,6 +1109,13 @@ pl:
       not_acceptable:
         title: "Ten format jest niedostępny"
         message: "Panel nie może wygenerować formatu, o który poproszono w tym żądaniu."
+      internal_error:
+        title: "Coś poszło nie tak"
+        message: "Panel napotkał problem podczas wyświetlania tej strony. Nie ma to wpływu na Twoją aplikację."
+      not_found:
+        title: "Nie znaleziono żądanego błędu"
+        message: "Mógł zostać usunięty lub identyfikator jest nieprawidłowy."
+      back: "Powrót do błędów"
     settings:
       title: Ustawienia
       version: v%{version}

@@ -1477,6 +1477,14 @@ en:
       not_acceptable:
         title: "This format is not available"
         message: "The dashboard cannot produce the format this request asked for."
+      internal_error:
+        title: "Something went wrong"
+        message: "The Error Dashboard encountered an issue displaying this page. Your application is unaffected."
+      not_found:
+        title: "The requested error was not found"
+        message: "It may have been deleted or the ID is invalid."
+      # The link under the message, to the error list.
+      back: "Back to errors"
     settings:
       title: "Settings"
       # %{version} is the gem version. The "v" prefix is a sigil, not a word.

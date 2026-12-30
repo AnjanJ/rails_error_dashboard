@@ -75,8 +75,8 @@ module RailsErrorDashboard
       render_dashboard_error(
         icon: "bi-exclamation-triangle",
         icon_style: "background: var(--status-warning-bg); color: var(--status-warning);",
-        title: "Something went wrong",
-        message: "The Error Dashboard encountered an issue displaying this page. Your application is unaffected.",
+        title: red_t("red.errors_page.internal_error.title"),
+        message: red_t("red.errors_page.internal_error.message"),
         detail: exception.message,
         status: :internal_server_error
       )
@@ -88,8 +88,8 @@ module RailsErrorDashboard
 
       render_dashboard_error(
         icon: "bi-search",
-        title: "The requested error was not found",
-        message: "It may have been deleted or the ID is invalid.",
+        title: red_t("red.errors_page.not_found.title"),
+        message: red_t("red.errors_page.not_found.message"),
         detail: exception.message,
         status: :not_found
       )
@@ -312,7 +312,7 @@ module RailsErrorDashboard
           <div class="red-empty-state-title">#{ERB::Util.html_escape(title)}</div>
           <div class="red-empty-state-message">#{ERB::Util.html_escape(message)}</div>
           #{"<div style=\"font-size: 12px; color: var(--text-tertiary); margin-top: var(--space-2); font-family: var(--font-mono);\">" + ERB::Util.html_escape(detail) + "</div>" if detail}
-          <a href="#{errors_path}" class="red-empty-state-cta" style="margin-top: var(--space-4);"><i class="bi bi-arrow-left"></i> Back to errors</a>
+          <a href="#{errors_path}" class="red-empty-state-cta" style="margin-top: var(--space-4);"><i class="bi bi-arrow-left"></i> #{ERB::Util.html_escape(red_t("red.errors_page.back"))}</a>
         </div>
       ERB
       render html: error_html.html_safe, status: status, layout: "rails_error_dashboard"

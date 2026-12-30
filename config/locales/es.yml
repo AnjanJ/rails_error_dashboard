@@ -1097,6 +1097,13 @@ es:
       not_acceptable:
         title: "Este formato no está disponible"
         message: "El panel no puede generar el formato que pedía esta solicitud."
+      internal_error:
+        title: "Algo ha salido mal"
+        message: "El panel ha tenido un problema al mostrar esta página. La aplicación no se ve afectada."
+      not_found:
+        title: "No se ha encontrado el error solicitado"
+        message: "Puede que se haya eliminado o que el ID no sea válido."
+      back: "Volver a los errores"
     settings:
       title: Configuración
       version: v%{version}

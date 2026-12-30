@@ -1098,6 +1098,13 @@ fr:
       not_acceptable:
         title: "Ce format n'est pas disponible"
         message: "Le tableau de bord ne peut pas produire le format demandé par cette requête."
+      internal_error:
+        title: "Une erreur s'est produite"
+        message: "Le tableau de bord a rencontré un problème lors de l'affichage de cette page. Votre application n'est pas affectée."
+      not_found:
+        title: "L'erreur demandée est introuvable"
+        message: "Elle a peut-être été supprimée ou l'ID n'est pas valide."
+      back: "Retour aux erreurs"
     settings:
       title: Paramètres
       version: v%{version}

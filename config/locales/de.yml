@@ -1064,6 +1064,13 @@ de:
       not_acceptable:
         title: "Dieses Format ist nicht verfügbar"
         message: "Das Dashboard kann das angeforderte Format nicht erzeugen."
+      internal_error:
+        title: "Etwas ist schiefgelaufen"
+        message: "Beim Anzeigen dieser Seite ist im Error Dashboard ein Problem aufgetreten. Ihre Anwendung ist nicht betroffen."
+      not_found:
+        title: "Der angeforderte Fehler wurde nicht gefunden"
+        message: "Er wurde möglicherweise gelöscht, oder die ID ist ungültig."
+      back: "Zurück zu den Fehlern"
     settings:
       title: Einstellungen
       version: v%{version}
