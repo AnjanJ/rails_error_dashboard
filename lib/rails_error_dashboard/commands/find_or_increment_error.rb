@@ -73,6 +73,10 @@ module RailsErrorDashboard
       # row, the notifications and the callbacks come after this returns
       # (hardening-1-0-rc2/REQ-110).
       #
+      # The same when the unique index refused it because of a group that was
+      # gone by the time the capture looked for it: a delete had it
+      # (hardening-1-0-rc2/REQ-134). Nothing is in the way of the second try.
+      #
       # Not when the write was done and something after it raised (a commit
       # callback): writing it again would count it twice. Nor inside a caller's
       # transaction, which the deadlock ended too.
@@ -83,7 +87,7 @@ module RailsErrorDashboard
           ErrorLog.transaction do
             move_to_current_hash(find_or_create).tap { written = true }
           end
-        rescue ActiveRecord::Deadlocked
+        rescue ActiveRecord::Deadlocked, ActiveRecord::RecordNotUnique
           raise if retried || written || ErrorLog.current_transaction.open?
 
           retried = true
