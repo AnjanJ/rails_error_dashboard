@@ -5,7 +5,7 @@ require "puma"
 require "puma/server"
 require "socket"
 
-# The answer to an AI question is streamed, from a provider that charges for
+# hardening-1-0-rc2/REQ-149. The answer to an AI question is streamed, from a provider that charges for
 # each question. A real server and a real connection to a provider: a request
 # spec's client reads the whole body before it returns, and a WebMock stub hands
 # over a whole answer, so neither can tell a streamed answer from a held one.

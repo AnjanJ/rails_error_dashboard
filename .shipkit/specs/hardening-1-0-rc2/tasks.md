@@ -1809,6 +1809,17 @@ and chaos on the combined branch before a push.
     reproduced first
   - After: T128
   - Done when: the specs on SQLite, PostgreSQL and MySQL → 0 failures
+- [x] **T142** One AI request and a streamed answer on Rails 7.2 → REQ-149
+  - Files: app/controllers/rails_error_dashboard/errors_controller.rb (ai_help), spec/requests/ai_help_streaming_spec.rb, errors_show_quick_actions_spec.rb
+  - Test: real Puma and a fake provider: one request, first words before the provider finishes (2 requests and no streaming on 7.2 before)
+  - After: none
+  - Done when: the specs on Rails 7.2, 8.0, 8.1 with SQLite, PostgreSQL and MySQL → 0 failures, and CI's 7.2 rows green
+- [ ] **T143** RED boots without Active Job → REQ-150
+  - Files: app/jobs/rails_error_dashboard/, lib/rails_error_dashboard/engine.rb, the job callers, a boot spec
+  - Test: a `rails new --minimal` app (no active_job/railtie) boots in production and development with RED installed, and a
+    capture is stored sync (fails today); the async setting is refused or ignored with one log line
+  - After: T137 (application_job.rb)
+  - Done when: the boot spec and chaos's API app → 0 failures
 - Reworks of held branches, before they land (done 2026-12-31, all landed on fix/rc3-known-defects): T132 (REQ-141 amended: no form limit on links, the column's limit,
   the NUL byte, the issue number and the dump note); T130 (the two lambdas wrapped); T128 (the two name chains,
   the atomic crash write moves to T140); T115b (upgrade-note line, REQ-131 note); REQ-137's note in the guide.

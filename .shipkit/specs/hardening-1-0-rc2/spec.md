@@ -899,6 +899,16 @@ which we know isnt working as expected"). rc.3 now adds one migration (REQ-124).
   written whole before any process can read it.
 
   Found 2026-12-30 by T128, by reading: `Dir.tmpdir` is shared by every app on a machine; `File.write` in place.
+- **REQ-149.** One question to the AI helper shall send one request to the provider, and its answer shall reach the
+  browser as it is written, on every Rails version RED supports.
+
+  Found 2026-12-31 by T137's 7.2 runs: CI's three Rails 7.2 rows failed own_work_breadcrumbs_spec.rb:401 on
+  2a744282. Rack::ETag (rack 3.2.9) digests a 200 body that answers `to_ary` unless it has an ETag or
+  Last-Modified; Rails 7.2's response buffer always answers it, so the Enumerator ran twice and nothing streamed.
+- **REQ-150.** RED shall boot in a host that doesn't load Active Job (`rails new --minimal`), in every environment.
+
+  Found 2026-12-31 by T139, while building its probe app: production boot fails at
+  `app/jobs/rails_error_dashboard/application_job.rb:2` (uninitialized constant `RailsErrorDashboard::ActiveJob`).
 - **REQ-148 amended (names).** A crash file, kept or set aside, shall never be overwritten by a later one: two crashes
   of processes with the same pid (pid 1 in a container, every restart) leave two files.
 
