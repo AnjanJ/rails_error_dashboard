@@ -173,7 +173,8 @@ module RailsErrorDashboard
     #    (I18nStore); touching the host's I18n.locale would mutate host global
     #    state for no benefit and re-introduce exactly the coupling #148 removed.
     #
-    # Pagy's locale and RED's are resolved independently: they ship different
+    # Pagy's locale and RED's follow the same choice, the session's and then the
+    # configured one, but are resolved independently: they ship different
     # dictionaries, so a locale RED can serve but Pagy cannot must still render
     # the UI translated, with English pagination, rather than raising.
     def with_dashboard_locale
@@ -233,11 +234,14 @@ module RailsErrorDashboard
       nil
     end
 
+    # The session's language, then the configured one, then English, as
+    # dashboard_locale above. The configured one is read raw, not through RED's
+    # locales: Pagy ships languages RED does not.
     def dashboard_pagy_locale
-      configured = RailsErrorDashboard.configuration.dashboard_locale.to_s.strip
-      return "en" if configured.empty?
+      wanted = (session_locale || RailsErrorDashboard.configuration.dashboard_locale).to_s.strip
+      return "en" if wanted.empty?
 
-      self.class.resolved_pagy_locales[configured] ||= resolve_pagy_locale(configured)
+      self.class.resolved_pagy_locales[wanted] ||= resolve_pagy_locale(wanted)
     rescue StandardError
       "en"
     end
@@ -246,10 +250,10 @@ module RailsErrorDashboard
     # key inside that YAML, so "EN" finds en.yml but then reads a nil dictionary
     # and raises mid-render. Match the shipped filenames case-insensitively and
     # fall back to English for anything Pagy cannot serve.
-    def resolve_pagy_locale(configured)
+    def resolve_pagy_locale(wanted)
       available = Pagy::I18n.pathnames.flat_map { |dir| Dir.glob(dir.join("*.yml")) }
                               .map { |path| File.basename(path, ".yml") }
-      available.find { |locale| locale.casecmp?(configured) } || "en"
+      available.find { |locale| locale.casecmp?(wanted) } || "en"
     end
 
     def self.resolved_pagy_locales

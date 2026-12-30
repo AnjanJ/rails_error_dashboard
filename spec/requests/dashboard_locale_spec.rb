@@ -350,4 +350,73 @@ RSpec.describe "Dashboard locale isolation", type: :request do
       expect(seen).to eq([ "fr", "fr" ])
     end
   end
+
+  # hardening-1-0-rc2/REQ-146. The pager read the configured language only, so a
+  # page in the language the user chose had English pagination.
+  describe "the pager, with a language chosen in the session (hardening-1-0-rc2/REQ-146)" do
+    around do |example|
+      forgery = ActionController::Base.allow_forgery_protection
+      ActionController::Base.allow_forgery_protection = false
+      example.run
+    ensure
+      ActionController::Base.allow_forgery_protection = forgery
+    end
+
+    def choose(locale)
+      post "/error_dashboard/locale", params: { locale: locale }
+      expect(session[:red_locale]).to eq(locale)
+    end
+
+    it "follows the session, not the configured language" do
+      RailsErrorDashboard.configuration.dashboard_locale = "en"
+      choose("fr")
+
+      get "/error_dashboard/errors/user_impact"
+
+      expect(response.body).to include('<html lang="fr"')
+      expect(response.body).to include("Affichage")
+      expect(response.body).not_to include("Displaying")
+    end
+
+    it "is English when the session says English and the configuration does not" do
+      RailsErrorDashboard.configuration.dashboard_locale = "fr"
+      choose("en")
+
+      get "/error_dashboard/errors/user_impact"
+
+      expect(response.body).to include("Displaying")
+      expect(response.body).not_to include("Affichage")
+    end
+
+    it "restores the host's Pagy locale after the request" do
+      choose("fr")
+      Thread.current[:pagy_locale] = "ru"
+
+      get "/error_dashboard/errors/user_impact"
+
+      expect(response.body).to include("Affichage")
+      expect(Thread.current[:pagy_locale]).to eq("ru")
+    end
+
+    it "has a dictionary for every language the picker offers" do
+      controller = RailsErrorDashboard::ErrorsController.new
+      locales = RailsErrorDashboard::I18nStore.available_locales.map(&:to_s)
+
+      resolved = locales.map do |locale|
+        allow(controller).to receive(:session).and_return({ red_locale: locale })
+        controller.send(:dashboard_pagy_locale)
+      end
+
+      expect(resolved).to eq(locales)
+    end
+
+    # Pagy ships languages RED does not; a host that configured one keeps it.
+    it "keeps a configured language only Pagy ships when the session holds none" do
+      RailsErrorDashboard.configuration.dashboard_locale = "nl"
+      controller = RailsErrorDashboard::ErrorsController.new
+      allow(controller).to receive(:session).and_return({})
+
+      expect(controller.send(:dashboard_pagy_locale)).to eq("nl")
+    end
+  end
 end
