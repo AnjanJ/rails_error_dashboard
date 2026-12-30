@@ -50,11 +50,6 @@ module RailsErrorDashboard
         RailsErrorDashboard::I18nStore.translate(key, locale: locale, **options)
       end
 
-      def app_name(config)
-        config.application_name || ENV["APPLICATION_NAME"] ||
-          (defined?(Rails) && Rails.application.class.module_parent_name) || "Rails Application"
-      end
-
       # Custom webhooks go through WebhookDelivery so they are signed when
       # webhook_signing_secret is set. Slack and Discord stay on post_json:
       # their payloads are not ours to sign. Same per-URL rescue as post_json,

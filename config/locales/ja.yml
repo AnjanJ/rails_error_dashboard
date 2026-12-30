@@ -1037,7 +1037,6 @@ ja:
           other: "%{formatted}人のユーザー"
         days:
           other: "%{count}日"
-        rails_app_name_unavailable: Rails アプリ名を取得できません
         separate_db: '別 DB: %{name}'
         configured_but_not_found: 設定されていますが見つかりません
         shared_db_primary: 共有 DB (primary)

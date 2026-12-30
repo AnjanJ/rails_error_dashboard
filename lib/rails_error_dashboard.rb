@@ -245,7 +245,8 @@ module RailsErrorDashboard
   # APPLICATION_NAME variable, then the Rails app's module name. Capture, the
   # storm and event flushers, the crash import, the diagnostic dumps and the
   # backfill all use this one chain, or the same app's rows end up under two
-  # Applications, or under none.
+  # Applications, or under none. The storm and burst messages, the tracer and
+  # the dashboard name the app with it too (hardening-1-0-rc2/REQ-112).
   #
   # @return [String]
   def self.resolved_application_name

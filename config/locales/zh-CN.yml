@@ -1033,7 +1033,6 @@ zh-CN:
           other: "%{formatted} 位用户"
         days:
           other: "%{count} 天"
-        rails_app_name_unavailable: 无法获取 Rails 应用名称
         separate_db: 独立数据库：%{name}
         configured_but_not_found: 已配置但未找到
         shared_db_primary: 共享数据库（主库）

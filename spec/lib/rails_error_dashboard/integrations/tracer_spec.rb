@@ -205,13 +205,16 @@ RSpec.describe RailsErrorDashboard::Integrations::Tracer do
       expect(tr.spans_created.first[:attributes]["rails_error_dashboard.service_name"]).to eq("my-otel-service")
     end
 
-    it "falls back to 'unknown' when neither service name nor application name set" do
-      RailsErrorDashboard.configuration.otel_service_name = nil
-      RailsErrorDashboard.configuration.application_name = nil
-      tr = TracerFakeTracer.new
-      install_otel(tracer: tr)
-      described_class.in_span("foo", kind: :capture) { nil }
-      expect(tr.spans_created.first[:attributes]["rails_error_dashboard.service_name"]).to eq("unknown")
+    [ nil, "" ].each do |unset|
+      it "falls back to the name errors are filed under when both are #{unset.inspect} (hardening-1-0-rc2/REQ-112)" do
+        RailsErrorDashboard.configuration.otel_service_name = unset
+        RailsErrorDashboard.configuration.application_name = unset
+        tr = TracerFakeTracer.new
+        install_otel(tracer: tr)
+        described_class.in_span("foo", kind: :capture) { nil }
+        expect(tr.spans_created.first[:attributes]["rails_error_dashboard.service_name"])
+          .to eq(RailsErrorDashboard.resolved_application_name)
+      end
     end
 
     it "coerces symbol attribute values to strings (OTel only accepts primitives)" do

@@ -118,17 +118,11 @@
     end
 
   when :application_name
-    # Show both configured and auto-detected application name
-    configured_value = value
-    auto_detected = defined?(Rails) ? Rails.application.class.module_parent_name : nil
-    effective_value = configured_value.presence || auto_detected
-    is_auto_detected = configured_value.blank? && auto_detected.present?
-
-    if effective_value.present?
+    # The name errors are filed under, and whether application_name set it
 %>
     <div>
-      <code class="fs-6"><%= effective_value %></code>
-      <% if is_auto_detected %>
+      <code class="fs-6"><%= RailsErrorDashboard.resolved_application_name %></code>
+      <% if value.blank? %>
         <small class="text-success d-block">
           <i class="bi bi-magic"></i> <%= red_t("red.settings.values.auto_detected") %>
         </small>
@@ -137,14 +131,6 @@
       <% end %>
     </div>
 <%
-    else
-%>
-    <div>
-      <span class="badge bg-secondary fs-6"><%= red_t("red.settings.values.not_set") %></span>
-      <small class="text-muted d-block"><%= red_t("red.settings.values.rails_app_name_unavailable") %></small>
-    </div>
-<%
-    end
 
   when :database_name
     # Show the active database connection name

@@ -1191,7 +1191,6 @@ it:
           one: "%{count} giorno"
           other: "%{count} giorni"
           many: "%{count} giorni"
-        rails_app_name_unavailable: Nome dell'applicazione Rails non disponibile
         separate_db: 'DB separato: %{name}'
         configured_but_not_found: Configurato ma non trovato
         shared_db_primary: DB condiviso (principale)

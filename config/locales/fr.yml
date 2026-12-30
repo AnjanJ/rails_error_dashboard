@@ -1200,7 +1200,6 @@ fr:
           one: "%{count} jour"
           other: "%{count} jours"
           many: "%{count} jours"
-        rails_app_name_unavailable: Nom de l'application Rails indisponible
         separate_db: 'BD séparée : %{name}'
         configured_but_not_found: Configuré mais introuvable
         shared_db_primary: BD partagée (primary)

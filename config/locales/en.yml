@@ -1596,7 +1596,6 @@ en:
         days:
           one: "%{count} day"
           other: "%{count} days"
-        rails_app_name_unavailable: "Rails app name unavailable"
         # %{name} is the database configuration's name — a config key, not
         # prose.
         separate_db: "Separate DB: %{name}"

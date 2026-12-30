@@ -24,7 +24,7 @@ module RailsErrorDashboard
         timestamp: Time.now.utc.iso8601,
         started_at: started_at,
         state: state,
-        application: app_name(config)
+        application: RailsErrorDashboard.resolved_application_name
       })
     rescue => e
       Rails.logger.error("[RailsErrorDashboard] StormNotificationJob failed: #{e.class} - #{e.message}")
@@ -49,7 +49,7 @@ module RailsErrorDashboard
       end
 
       ":warning: " \
-        "#{t("red.notifications.storm.detected", locale, application: app_name(config), started_at: started_at)} " \
+        "#{t("red.notifications.storm.detected", locale, application: RailsErrorDashboard.resolved_application_name, started_at: started_at)} " \
         "#{t("red.notifications.storm.engaged", locale, mode: mode)} " \
         "#{t("red.notifications.storm.suppressed", locale)}#{link}"
     end

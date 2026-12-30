@@ -1220,7 +1220,6 @@ uk:
           other: "%{count} дня"
           few: "%{count} дні"
           many: "%{count} днів"
-        rails_app_name_unavailable: Назва застосунку Rails недоступна
         separate_db: 'Окрема БД: %{name}'
         configured_but_not_found: Налаштовано, але не знайдено
         shared_db_primary: Спільна БД (основна)

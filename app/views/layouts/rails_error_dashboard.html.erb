@@ -28,7 +28,7 @@
 %>
 <html lang="<%= red_locale %>" data-theme="light">
   <head>
-    <title><%= content_for?(:page_title) ? "#{content_for(:page_title)} | " : "" %><%= Rails.application.class.module_parent_name %> - RED</title>
+    <title><%= content_for?(:page_title) ? "#{content_for(:page_title)} | " : "" %><%= RailsErrorDashboard.resolved_application_name %> - RED</title>
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <meta name="turbo-visit-control" content="reload">
     <% if respond_to?(:csrf_meta_tags) %>
@@ -1035,14 +1035,14 @@ tr[data-red-row-href]:hover .sev-bar { opacity: 1 !important; }
       <!-- Sidebar -->
       <nav class="red-sidebar d-none d-md-flex" id="sidebar">
         <!-- Logo -->
-        <a href="/" class="red-sidebar-logo" title="<%= red_t("red.sidebar.back_to_app", app: Rails.application.class.module_parent_name) %>" style="text-decoration: none; color: inherit;">
+        <a href="/" class="red-sidebar-logo" title="<%= red_t("red.sidebar.back_to_app", app: RailsErrorDashboard.resolved_application_name) %>" style="text-decoration: none; color: inherit;">
           <div class="red-sidebar-logo-icon">R</div>
           <div>
             <div style="font-size: 14px; font-weight: 700; color: var(--text-primary); letter-spacing: -0.01em;">RED</div>
             <% sidebar_app_name = if defined?(@current_application_id) && @current_application_id.present? && defined?(@applications)
               @applications.find { |name, id| id.to_s == @current_application_id.to_s }&.first
             end %>
-            <div style="font-size: 10px; color: var(--text-tertiary); margin-top: -2px;"><%= sidebar_app_name || Rails.application.class.module_parent_name %> &middot; <%= Rails.env %></div>
+            <div style="font-size: 10px; color: var(--text-tertiary); margin-top: -2px;"><%= sidebar_app_name || RailsErrorDashboard.resolved_application_name %> &middot; <%= Rails.env %></div>
           </div>
         </a>
 

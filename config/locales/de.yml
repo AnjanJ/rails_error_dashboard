@@ -1156,7 +1156,6 @@ de:
         days:
           one: "%{count} Tag"
           other: "%{count} Tage"
-        rails_app_name_unavailable: Name der Rails-Anwendung nicht verfügbar
         separate_db: 'Separate DB: %{name}'
         configured_but_not_found: Konfiguriert, aber nicht gefunden
         shared_db_primary: Gemeinsame DB (primary)

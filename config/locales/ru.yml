@@ -1225,7 +1225,6 @@ ru:
           other: "%{count} дня"
           few: "%{count} дня"
           many: "%{count} дней"
-        rails_app_name_unavailable: Имя Rails-приложения недоступно
         separate_db: 'Отдельная БД: %{name}'
         configured_but_not_found: Настроено, но не найдено
         shared_db_primary: Общая БД (основная)
