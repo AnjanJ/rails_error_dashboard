@@ -1726,7 +1726,7 @@ and chaos on the combined branch before a push.
     `.transaction` calls; the host's busy timeout put back
   - After: T123, T124 (same writers)
   - Done when: the specs on SQLite under Rails 7.2, 8.0 and 8.1, and PostgreSQL → 0 failures
-- [ ] **T127** Chaos runs use their own ports → REQ-140
+- [x] **T127** Chaos runs use their own ports → REQ-140
   - Files: bin/pre-release-test, bin/full-integration-test, test/pre_release/, CLAUDE.md's gotcha, .claude/skills/chaos/SKILL.md
   - Test: two `full_http` runs at once in two worktrees both pass (fail today); a listener on 3098 survives a run
   - After: none
@@ -1773,7 +1773,7 @@ and chaos on the combined branch before a push.
   - After: T115b
   - Done when: the docs and i18n specs → 0 failures
 
-- [ ] **T141** One group whether an error arrives live or as text through a symlink → REQ-143
+- [x] **T141** One group whether an error arrives live or as text through a symlink → REQ-143
   - Files: lib/rails_error_dashboard/services/error_hash_generator.rb, its spec, spec/integration (a symlinked root), design.md's recipe note
   - Test: from a checkout under a symlink, live and text captures of one error share a hash (fails today: G5); a live
     capture's hash is unchanged for app/, a symlinked folder and a script through current/; a client-reported path
@@ -1805,7 +1805,8 @@ and chaos on the combined branch before a push.
 - [ ] **T140** Crash files are per application and written whole → REQ-148
   - Files: lib/rails_error_dashboard/services/crash_capture.rb, configuration.rb (default path), the guides, its spec
   - Test: two apps on one machine import only their own crash files; a reader during a write never sees half a
-    file; reproduced first
+    file; two crashes with the same pid leave two files, and two set aside leave two .failed (REQ-148 amended);
+    reproduced first
   - After: T128
   - Done when: the specs on SQLite, PostgreSQL and MySQL → 0 failures
 - Reworks of held branches, before they land: T132 (REQ-141 amended: no form limit on links, the column's limit,

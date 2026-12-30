@@ -899,6 +899,10 @@ which we know isnt working as expected"). rc.3 now adds one migration (REQ-124).
   written whole before any process can read it.
 
   Found 2026-12-30 by T128, by reading: `Dir.tmpdir` is shared by every app on a machine; `File.write` in place.
+- **REQ-148 amended (names).** A crash file, kept or set aside, shall never be overwritten by a later one: two crashes
+  of processes with the same pid (pid 1 in a container, every restart) leave two files.
+
+  Found 2026-12-30 by T128's rework, by reading: `red_crash_<pid>.json`, and `.failed` added to that name.
 - **REQ-141 amended.** A reference or an issue URL shall have no form limit (a form's `maxlength` cuts a pasted
   link without a word: 315 characters became 255 in Chrome); its limit is what its column holds on that adapter
   (255 on MySQL, none on PostgreSQL and SQLite). A NUL byte in any dashboard text, an issue number past the column,
