@@ -21,8 +21,9 @@ module RailsErrorDashboard
         return { success: false, count: 0, errors: [ red_t("red.commands.no_error_ids") ] } if @error_ids.empty?
 
         # Each row's update is broadcast when live updates are on, so what the
-        # broadcasts read is loaded here for all the rows.
-        errors = Services::ErrorBroadcaster.rows_for_broadcast(ErrorLog.where(id: @error_ids))
+        # broadcasts read is loaded here for all the rows. In id order, the order
+        # every writer of several groups takes them in.
+        errors = Services::ErrorBroadcaster.rows_for_broadcast(ErrorLog.where(id: @error_ids).order(:id))
         # Skipped on an app that updated the gem but hasn't migrated.
         mark = ErrorLog.column_names.include?("muted_by_verified") ? { muted_by_verified: @muted_by_verified } : {}
 
@@ -33,16 +34,22 @@ module RailsErrorDashboard
 
         errors.each do |error|
           begin
-            error.update!(
-              muted: true,
-              muted_at: Time.current,
-              muted_by: @muted_by,
-              muted_reason: @reason,
-              **mark
-            )
-            # The comment a single mute writes, so the reason shows in the thread
-            if @reason.present?
-              error.comments.create!(author_name: @muted_by || "System", body: "Muted notifications: #{@reason}")
+            # Both or neither (hardening-1-0-rc2/REQ-128), the error first and
+            # then the comment: see MuteError. A transaction for each error, so
+            # one is locked at a time and a refused comment undoes its own error
+            # only; requires_new, so that it does inside a caller's too.
+            error.transaction(requires_new: true) do
+              error.update!(
+                muted: true,
+                muted_at: Time.current,
+                muted_by: @muted_by,
+                muted_reason: @reason,
+                **mark
+              )
+              # The comment a single mute writes, so the reason shows in the thread
+              if @reason.present?
+                error.comments.create!(author_name: @muted_by || "System", body: "Muted notifications: #{@reason}")
+              end
             end
             muted_count += 1
             muted_errors << error
