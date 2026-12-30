@@ -338,6 +338,58 @@ RSpec.describe RailsErrorDashboard::Services::CascadeDetector do
     end
   end
 
+  # hardening-1-0-rc2/REQ-110. A chunk's groups are locked while it is stored.
+  describe "storing the pairs a chunk at a time" do
+    let(:patterns) { RailsErrorDashboard::CascadePattern }
+    let(:errors) { Array.new(6) { |index| create(:error_log, error_type: "ChunkError#{index}") } }
+
+    around { |example| travel_to(Time.utc(2026, 11, 5, 17, 30, 0)) { example.run } }
+
+    # One parent and five children: five pairs, one of them known.
+    before do
+      3.times do |index|
+        at = (10 + index * 10).minutes.ago
+        create(:error_occurrence, error_log: errors.first, occurred_at: at)
+        errors.drop(1).each { |child| create(:error_occurrence, error_log: child, occurred_at: at + 5.seconds) }
+      end
+      create(:cascade_pattern, parent_error: errors.first, child_error: errors.last, frequency: 8)
+    end
+
+    # What a run stores, and the groups it locks at a time.
+    def run
+      locked = []
+      recorder = ->(*, payload) { locked << payload[:sql] if payload[:sql].match?(/\ASELECT \S+ FROM .?rails_error_dashboard_error_logs.? WHERE .* ORDER BY/) }
+      result = figures = nil
+      patterns.transaction(requires_new: true) do
+        result = ActiveSupport::Notifications.subscribed(recorder, "sql.active_record") { described_class.call(lookback_hours: 1) }
+        figures = patterns.order(:child_error_id).pluck(:parent_error_id, :child_error_id, :frequency, :cascade_probability)
+        raise ActiveRecord::Rollback
+      end
+      [ result, figures, locked.size ]
+    end
+
+    it "stores what one chunk stores, and locks one chunk's groups at a time (hardening-1-0-rc2/REQ-110)" do
+      whole = run
+      stub_const("RailsErrorDashboard::Commands::UpsertCascadePattern::Batch::CHUNK_SIZE", 2)
+      chunked = run
+
+      expect(whole).to eq([ { detected: 4, updated: 1 },
+                            errors.drop(1).map { |child| [ errors.first.id, child.id, *(child == errors.last ? [ 9, 3.0 ] : [ 3, 1.0 ]) ] }, 1 ])
+      expect(chunked).to eq(whole.first(2) + [ 3 ])
+    end
+
+    it "stores the other pairs when a group has been deleted since they were read (hardening-1-0-rc2/REQ-110)" do
+      gone = errors.second
+      allow(RailsErrorDashboard::Commands::UpsertCascadePattern::Batch).to receive(:new).and_wrap_original do |original, *args|
+        RailsErrorDashboard::RetentionCleanupJob.delete_with_dependents(RailsErrorDashboard::ErrorLog.where(id: gone.id))
+        original.call(*args)
+      end
+
+      expect(described_class.call(lookback_hours: 1)).to eq(detected: 3, updated: 1)
+      expect(patterns.pluck(:child_error_id)).to match_array(errors.drop(2).map(&:id))
+    end
+  end
+
   # hardening-1-0-rc2/REQ-115. The window was read whole, and every delay of
   # every pair kept to be averaged at the end.
   describe "reading the window a slice at a time" do

@@ -37,28 +37,25 @@ module RailsErrorDashboard
 
         counts, delays = tally_pairs
 
-        # Filter and persist cascade patterns via Command. What the command
-        # needs to read is read once for every pair, not once for each.
+        # Filter and persist cascade patterns via Command, a chunk of pairs at a
+        # time: what the command reads is read once for the chunk, not once for
+        # each pair.
         updated_count = 0
         frequent = counts.select { |_pair, count| count >= MIN_CASCADE_FREQUENCY }
         return { detected: 0, updated: 0 } if frequent.empty?
 
         batch = Commands::UpsertCascadePattern::Batch.new(frequent.keys)
-        frequent.each do |pair, count|
-          parent_id, child_id = pair
-          result = Commands::UpsertCascadePattern.call(
-            parent_error_id: parent_id,
-            child_error_id: child_id,
-            frequency: count,
-            avg_delay_seconds: delays[pair] / (count * MICROSECONDS),
-            batch: batch
-          )
-
-          if result[:created]
-            @detected_count += 1
-          else
-            updated_count += 1
+        # By pair, so that a chunk has few parents, and reads few patterns of
+        # pairs that aren't in it.
+        frequent.sort.each_slice(Commands::UpsertCascadePattern::Batch::CHUNK_SIZE) do |chunk|
+          detections = chunk.map do |pair, count|
+            { parent_error_id: pair.first, child_error_id: pair.last, frequency: count,
+              avg_delay_seconds: delays[pair] / (count * MICROSECONDS) }
           end
+
+          created, updated = batch.store(detections).partition { |result| result[:created] }
+          @detected_count += created.size
+          updated_count += updated.size
         end
 
         { detected: @detected_count, updated: updated_count }

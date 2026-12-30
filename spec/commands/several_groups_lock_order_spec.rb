@@ -106,6 +106,87 @@ RSpec.describe "Writers of several groups, beside a storm flush", :non_transacti
     end
   end
 
+  # Storing a pair has PostgreSQL check both its foreign keys, with a KEY SHARE
+  # lock on each group, which a delete of the two refuses.
+  describe "cascade detection" do
+    let(:patterns) { RailsErrorDashboard::CascadePattern }
+
+    # The parent occurs three times, each child five seconds after it.
+    def occurring(parent, *children)
+      3.times do |index|
+        at = (10 + index * 10).minutes.ago
+        create(:error_occurrence, error_log: parent, occurred_at: at)
+        children.each { |child| create(:error_occurrence, error_log: child, occurred_at: at + 5.seconds) }
+      end
+    end
+
+    { "the later group is the parent" => :itself, "the later group is the child" => :reverse }.each do |name, direction|
+      it "stores a pair beside a delete of its groups, and both finish, when #{name} (hardening-1-0-rc2/REQ-110)" do
+        groups = seeded_groups
+        parent, child = [ groups.last, groups.first ].public_send(direction)
+        deleting = -> { RailsErrorDashboard::Commands::BatchDeleteErrors.call(groups.map(&:id)) }
+        pairing = lambda do
+          RailsErrorDashboard::Commands::UpsertCascadePattern.call(
+            parent_error_id: parent.id, child_error_id: child.id, frequency: 3, avg_delay_seconds: 1.0
+          )
+        end
+
+        deleted, paired = LockRace.behind(groups.second, deleting, pairing)
+
+        expect(deleted).to include(success: true, count: 3, errors: [])
+        # Its groups were gone by the time it had them.
+        expect(paired).to eq(pattern: nil, created: false)
+        expect([ logs.count, patterns.count ]).to eq([ 0, 0 ])
+      end
+    end
+
+    it "has a pattern it stores while a delete waits for its groups deleted with them (hardening-1-0-rc2/REQ-110)" do
+      groups = seeded_groups
+      occurring(groups.last, groups.first)
+
+      detected, deleted = LockRace.between(
+        -> { RailsErrorDashboard::Services::CascadeDetector.call(lookback_hours: 1) },
+        -> { RailsErrorDashboard::Commands::BatchDeleteErrors.call(groups.map(&:id)) },
+        pausing_after: /\AINSERT INTO "#{patterns.table_name}"/
+      )
+
+      expect(detected).to eq(detected: 1, updated: 0)
+      expect(deleted).to include(success: true, count: 3, errors: [])
+      expect([ logs.count, patterns.count ]).to eq([ 0, 0 ])
+    end
+
+    # Detection holds several patterns at once, so both take them by id.
+    it "updates the patterns a delete of its groups is deleting, and both finish (hardening-1-0-rc2/REQ-110)" do
+      groups = seeded_groups
+      first, second, third = groups
+      occurring(first, second, third)
+      # Their ids run against their pairs, and they lie in the table against their ids.
+      known = [ third, second ].map { |child| create(:cascade_pattern, parent_error: first, child_error: child) }
+      rewrite(known.first)
+      deleting = -> { scanning_the_table { RailsErrorDashboard::Commands::BatchDeleteErrors.call(groups.map(&:id)) } }
+
+      detected, deleted = LockRace.between(
+        -> { RailsErrorDashboard::Services::CascadeDetector.call(lookback_hours: 1) }, deleting,
+        pausing_after: /\AUPDATE "#{patterns.table_name}"/
+      )
+
+      expect(detected).to eq(detected: 0, updated: 2)
+      expect(deleted).to include(success: true, count: 3, errors: [])
+      expect([ logs.count, patterns.count ]).to eq([ 0, 0 ])
+    end
+
+    it "stores each pair once when two runs find it at once (hardening-1-0-rc2/REQ-110)" do
+      groups = seeded_groups
+      occurring(groups.first, groups.last)
+      detecting = -> { RailsErrorDashboard::Services::CascadeDetector.call(lookback_hours: 1) }
+
+      runs = LockRace.between(detecting, detecting, pausing_after: /\AINSERT INTO "#{patterns.table_name}"/)
+
+      expect(runs).to eq([ { detected: 1, updated: 0 }, { detected: 0, updated: 1 } ])
+      expect(patterns.pluck(:frequency)).to eq([ 4 ])
+    end
+  end
+
   # A flush the queue delivered after the events' own retention: both add to
   # the same old buckets.
   it "adds to the buckets that occurrence retention is adding to, and both finish" do

@@ -66,6 +66,7 @@ RSpec.describe "The guide for a host that runs Prosopite or Bullet" do
       Services::BaselineCalculator#stored_baselines
       Services::BaselineCalculator#events_by_pair
       Services::CascadeDetector#each_slice
+      Commands::UpsertCascadePattern::Batch#store
     ])
     named_methods.each { |named| expect { source_of.call(named) }.not_to raise_error, named.join }
   end
@@ -80,7 +81,7 @@ RSpec.describe "The guide for a host that runs Prosopite or Bullet" do
       allowed = Dir[root.join("{lib,app}/**/*.rb")].select { |file| file.match?(pattern) }
                                                   .map { |file| Pathname(file).relative_path_from(root).to_s }
 
-      expect(allow_paths.size).to eq(20)
+      expect(allow_paths.size).to eq(21)
       expect(allowed).to match_array(named_methods.map(&source_of).uniq)
     end
 
@@ -288,6 +289,25 @@ RSpec.describe "The guide for a host that runs Prosopite or Bullet" do
         seed.call
         Prosopite.allow_stack_paths = allow_paths
         expect(reported_from { job.delete_old_occurrences(1.year.ago) }).to eq([])
+      end
+
+      # hardening-1-0-rc2/REQ-110
+      it "stores cascade detection's pairs a chunk at a time, and reports nothing once the guide's paths are allowed" do
+        stub_const("RailsErrorDashboard::Commands::UpsertCascadePattern::Batch::CHUNK_SIZE", 2)
+        parent, *children = Array.new(7) { |index| create(:error_log, application: application, error_type: "Chunked#{index}") }
+        3.times do |index|
+          at = (index * 10 + 5).minutes.ago
+          create(:error_occurrence, error_log: parent, occurred_at: at)
+          # At one instant, so no child is another's.
+          children.each { |child| create(:error_occurrence, error_log: child, occurred_at: at + 5.seconds) }
+        end
+        detecting = -> { RailsErrorDashboard::Services::CascadeDetector.call(lookback_hours: 1) }
+
+        expect(reported_from { expect(detecting.call).to eq(detected: 6, updated: 0) })
+          .to eq(%w[rails_error_dashboard/commands/upsert_cascade_pattern])
+
+        Prosopite.allow_stack_paths = allow_paths
+        expect(reported_from { expect(detecting.call).to eq(detected: 0, updated: 6) }).to eq([])
       end
 
       # hardening-1-0-rc2/REQ-109

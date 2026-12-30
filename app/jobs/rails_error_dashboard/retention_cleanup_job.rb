@@ -66,9 +66,7 @@ module RailsErrorDashboard
         end
       end
       ErrorComment.where(error_log_id: ids).in_batches(of: 1000).delete_all
-      CascadePattern.where(parent_error_id: ids)
-                    .or(CascadePattern.where(child_error_id: ids))
-                    .in_batches(of: 1000).delete_all
+      delete_cascade_patterns_of(ids)
 
       deleted = 0
       # Locked by id first: a DELETE takes the groups as it scans them, and
@@ -76,10 +74,30 @@ module RailsErrorDashboard
       # A group counted on while this waited for it no longer matches an expiry
       # scope, and stays.
       scope.in_batches(of: 1000) do |batch|
-        ErrorLog.transaction { deleted += ErrorLog.where(id: batch.lock_by_id(true).pluck(:id)).delete_all }
+        ErrorLog.transaction do
+          held = batch.lock_by_id(true).pluck(:id)
+          # Again, for a pattern that detection stored while this waited for
+          # its groups: their foreign keys would refuse the delete. None can be
+          # stored now (Commands::UpsertCascadePattern locks its groups too).
+          delete_cascade_patterns_of(held)
+          deleted += ErrorLog.where(id: held).delete_all
+        end
       end
       deleted
     end
+
+    # Locked by id, the order cascade detection writes them in: a DELETE takes
+    # them as it scans them (hardening-1-0-rc2/REQ-110).
+    def self.delete_cascade_patterns_of(error_ids)
+      CascadePattern.where(parent_error_id: error_ids)
+                    .or(CascadePattern.where(child_error_id: error_ids))
+                    .in_batches(of: 1000) do |batch|
+        CascadePattern.transaction do
+          CascadePattern.where(id: batch.reorder(:id).lock.pluck(:id)).delete_all
+        end
+      end
+    end
+    private_class_method :delete_cascade_patterns_of
 
     # The occurrences occurrence retention deletes. After the job has expired
     # old errors, every row left here belongs to an error that is still live.
