@@ -290,7 +290,7 @@ The features guide's [Sensitive Data Filtering](../FEATURES.md#sensitive-data-fi
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | `enable_otel_export` | Boolean | `false` | Emit RED's operations as spans. Needs OpenTelemetry in the host app |
-| `otel_service_name` | String | `nil` | Falls back to `application_name`, then the `APPLICATION_NAME` variable, then the Rails app's module name |
+| `otel_service_name` | String | `nil` | Falls back to `application_name`, then the `APPLICATION_NAME` variable, then the Rails app's module name, then "Rails Application" |
 | `otel_spans` | Array | `[:capture, :breadcrumbs, :health, :notifications]` | Which kinds of span to emit |
 
 ### System Health Snapshot

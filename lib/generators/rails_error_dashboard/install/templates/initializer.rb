@@ -268,7 +268,7 @@ RailsErrorDashboard.configure do |config|
 
   # Multi-app mode: multiple Rails apps share this error database.
   # Each app is identified by its application_name.
-  # Auto-detected from Rails.application.class.module_parent_name if not set.
+  # If not set: APPLICATION_NAME, then the Rails app's module name, then "Rails Application".
   config.application_name = "<%= @application_name %>"
 <% end -%>
   # To disable: Set config.use_separate_database = false
@@ -601,7 +601,7 @@ RailsErrorDashboard.configure do |config|
   # is absent, every span call is a zero-overhead no-op.
   #
   # config.enable_otel_export = true
-  # config.otel_service_name = "my-app"  # Falls back to application_name, then APPLICATION_NAME, then the Rails app's module name
+  # config.otel_service_name = "my-app"  # Falls back to application_name, then APPLICATION_NAME, then the Rails app's module name, then "Rails Application"
   #
   # Per-span opt-out: pass any subset to disable individual span kinds
   # without code changes. Useful when e.g. notification dispatch is slow due

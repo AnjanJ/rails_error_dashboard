@@ -611,7 +611,7 @@ gem "opentelemetry-api"
 
 # config/initializers/rails_error_dashboard.rb
 config.enable_otel_export  = true
-config.otel_service_name   = "my-app"   # falls back to application_name, then APPLICATION_NAME, then the Rails app's module name
+config.otel_service_name   = "my-app"   # falls back to application_name, then APPLICATION_NAME, then the Rails app's module name, then "Rails Application"
 config.otel_spans          = [:capture, :breadcrumbs, :health, :notifications]  # all (default)
 # config.otel_spans        = [:capture]                                          # parent span only
 ```

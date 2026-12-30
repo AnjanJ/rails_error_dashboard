@@ -277,7 +277,7 @@ module RailsErrorDashboard
     # When OTel is absent OR enable_otel_export is false, all emit calls
     # are no-ops with zero overhead.
     attr_accessor :enable_otel_export                   # Master switch (default: false)
-    attr_accessor :otel_service_name                    # Falls back to application_name when nil
+    attr_accessor :otel_service_name                    # Falls back to application_name, then APPLICATION_NAME, then the Rails app's module name, then "Rails Application"
     attr_accessor :otel_spans                           # Array of enabled span kinds — see Integrations::Tracer::ALL_SPAN_KINDS
 
     # Dashboard UI appearance
