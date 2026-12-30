@@ -60,8 +60,9 @@ module RailsErrorDashboard
       CHUNK_SIZE = 100
 
       # How often a chunk is applied from the start when its groups change
-      # under it. The last attempt takes what it finds, waiting where it must:
-      # a deadlock is then possible, a chunk that never ends is not.
+      # under it, or the database ends it as deadlocked. The last attempt takes
+      # what it finds, waiting where it must: a deadlock is then possible, a
+      # chunk that never ends is not.
       CHUNK_ATTEMPTS = 5
 
       # What the chunk's read takes of a group, and what must still be so once
@@ -168,9 +169,21 @@ module RailsErrorDashboard
         begin
           attempt += 1
           @may_start_over = attempt < CHUNK_ATTEMPTS
+          @transient = nil
           apply_entries(ledger, application, again: attempt > 1)
         rescue GroupsChanged
           retry
+        rescue StandardError => e
+          # The database ended the whole chunk, so nothing of it is stored and it
+          # can be applied again: a drain at exit has no job that would, and the
+          # job gives up after three (hardening-1-0-rc2/REQ-153). Not inside a
+          # caller's transaction, which a deadlock on MySQL ended too.
+          retry if e.is_a?(ActiveRecord::Deadlocked) && @may_start_over && !ErrorLog.current_transaction.open?
+
+          # Reported once the chunk is given up, not for each time it was tried
+          # again, here or in write_transaction (hardening-1-0-rc2/REQ-130).
+          report_transient_failure(e) if e.equal?(@transient)
+          raise
         end
       end
 
@@ -181,7 +194,6 @@ module RailsErrorDashboard
         @known_groups = nil
         counted = 0
         failed = 0
-        transient = nil
         # What the chunk could not store if its groups can't be read or locked.
         @chunk_failed = @entries.size
         known, refusing = groups_to_hold(application, again: again)
@@ -211,7 +223,7 @@ module RailsErrorDashboard
             # the job retry the batch. The generic rescue below still keeps a
             # permanently malformed entry from poisoning its chunk.
             @chunk_failed = failed + 1
-            transient = e
+            @transient = e
             raise
           rescue => e
             # A corrupt (non-Hash) entry must not abort the whole batch — and the
@@ -233,7 +245,7 @@ module RailsErrorDashboard
           rescue EventCountWriteFailed, *Commands::LogError::RETRYABLE_STORE_ERRORS => e
             # As for a count: roll the chunk back and let the job retry it.
             @chunk_failed = failed + 1
-            transient = e
+            @transient = e
             raise
           end
 
@@ -255,11 +267,6 @@ module RailsErrorDashboard
         end
 
         { counted: counted, skipped: 0, failed: failed }
-      rescue StandardError => e
-        # Reported once the chunk is given up, not for each refusal
-        # write_transaction tried again after (hardening-1-0-rc2/REQ-130).
-        report_transient_failure(e) if e.equal?(transient)
-        raise
       end
 
       def report_transient_failure(error)
@@ -483,6 +490,9 @@ module RailsErrorDashboard
       # retention adds to buckets, and deleting a group deletes them, without
       # holding the group, so the group's lock doesn't keep them apart.
       def write_event_buckets
+        return if @bucket_counts.empty?
+
+        stored = EventCount.stored_among(@bucket_counts.keys) if bucket_table_usable?
         @bucket_counts.sort.each do |(error_log_id, bucket_at), n|
           # Three outcomes, three responses.
           #
@@ -501,24 +511,29 @@ module RailsErrorDashboard
           #                 turning a missing time bucket into a lost count,
           #                 which is strictly worse. Record it instead, so the
           #                 result can say the timing evidence is incomplete.
-          case accumulate_bucket(error_log_id, bucket_at, n)
+          case accumulate_bucket(error_log_id, bucket_at, n, stored&.include?([ error_log_id, bucket_at ]))
           when :written then next
           else @buckets_incomplete = true
           end
         end
       end
 
-      # One bucket write. Whether the rollup table is there is asked once for
-      # the flush, at its first bucket, not once a bucket: EventCount answers
-      # that from the database every time, so a flush of a thousand
-      # fingerprints asked more than a thousand times
+      # One bucket write. `stored` is EventCount.accumulate's.
+      def accumulate_bucket(error_log_id, bucket_at, count, stored)
+        return :unavailable unless bucket_table_usable?
+
+        EventCount.accumulate(error_log_id: error_log_id, bucket_at: bucket_at, count: count, table_checked: true, stored: stored)
+      end
+
+      # Whether the rollup table is there is asked once for the flush, at its
+      # first bucket, not once a bucket: EventCount answers that from the
+      # database every time, so a flush of a thousand fingerprints asked more
+      # than a thousand times
       # (hardening-1-0-rc2/REQ-98). A transient failure of that question
       # raises, and the caller aborts and replays the batch, as for a write.
-      def accumulate_bucket(error_log_id, bucket_at, count)
+      def bucket_table_usable?
         @bucket_table_usable = EventCount.table_exists? unless defined?(@bucket_table_usable)
-        return :unavailable unless @bucket_table_usable
-
-        EventCount.accumulate(error_log_id: error_log_id, bucket_at: bucket_at, count: count, table_checked: true)
+        @bucket_table_usable
       end
 
       def reconcile_entry_count(entry, application)

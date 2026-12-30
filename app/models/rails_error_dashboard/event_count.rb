@@ -60,6 +60,12 @@ module RailsErrorDashboard
     # repeatedly into the same hour) is a single statement, and the INSERT race
     # is resolved by retrying the UPDATE once.
     #
+    # Not on MySQL when the row isn't there: an UPDATE that finds none locks the
+    # gap where it would go. Two flushes can both hold that gap, and then each
+    # one's INSERT waits for the other (hardening-1-0-rc2/REQ-153). So there the
+    # row is looked for first, with a read that locks nothing. An upsert isn't
+    # enough: when the row is there, it locks the gap before it.
+    #
     # @return [Symbol] :written when the bucket landed, :unavailable when the
     #   rollup is permanently unusable (no table, bad args, an adapter that
     #   refuses the statement). A TRANSIENT failure raises instead.
@@ -76,12 +82,15 @@ module RailsErrorDashboard
     #   writing many buckets asks once and says so here, instead of having
     #   every write ask again (hardening-1-0-rc2/REQ-98). A table that goes
     #   away between the check and the write still ends in :unavailable.
-    def self.accumulate(error_log_id:, bucket_at:, count:, table_checked: false)
+    # @param stored [Boolean, nil] whether stored_among found the bucket. nil
+    #   has a write on MySQL look for itself.
+    def self.accumulate(error_log_id:, bucket_at:, count:, table_checked: false, stored: nil)
       return :unavailable unless error_log_id && count.to_i.positive?
       return :unavailable unless table_checked || table_exists?
 
       bucket = bucket_for(bucket_at)
-      return :written if add_to_bucket(error_log_id, bucket, count.to_i).positive?
+      stored = stored_among([ [ error_log_id, bucket ] ])&.any? if stored.nil?
+      return :written if stored != false && add_to_bucket(error_log_id, bucket, count.to_i).positive?
 
       begin
         # requires_new: a failed INSERT aborts its transaction on PostgreSQL,
@@ -119,6 +128,24 @@ module RailsErrorDashboard
         "EventCount.accumulate failed permanently: #{e.class} - #{e.message}"
       )
       :unavailable
+    end
+
+    # Which of the buckets have a row, for accumulate's `stored`: one read for a
+    # caller with many (hardening-1-0-rc2/REQ-98). Only MySQL needs to know, so
+    # nothing is asked elsewhere.
+    # @param keys [Array<Array(Integer, Time)>] error_log_id and a time in the bucket
+    # @return [Set<Array(Integer, Time)>, nil] those of the keys, or nil
+    def self.stored_among(keys)
+      return unless connection.adapter_name.match?(/mysql|trilogy/i)
+
+      buckets = keys.to_h { |key| [ key, [ key.first, bucket_for(key.last).to_i ] ] }
+      rows = where(error_log_id: keys.map(&:first).uniq, bucket_at: keys.map { |_id, at| bucket_for(at) }.uniq)
+               .pluck(:error_log_id, :bucket_at).to_set { |id, at| [ id, at.to_i ] }
+      keys.select { |key| rows.include?(buckets[key]) }.to_set
+    rescue *Commands::LogError::RETRYABLE_STORE_ERRORS
+      raise
+    rescue StandardError
+      nil # accumulate meets what is wrong again, and says so
     end
 
     # @return [Integer] rows updated: 0 when the bucket has no row yet
