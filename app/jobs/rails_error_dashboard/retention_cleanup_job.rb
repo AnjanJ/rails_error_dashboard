@@ -265,6 +265,10 @@ module RailsErrorDashboard
     # The number of occurrences the last #perform deleted.
     attr_reader :occurrences_deleted
 
+    # The number of hidden cascade patterns the last #perform deleted, without
+    # those that went with an error.
+    attr_reader :hidden_patterns_deleted
+
     # @return [Integer] number of errors deleted
     def perform
       config = RailsErrorDashboard.configuration
@@ -273,7 +277,7 @@ module RailsErrorDashboard
       # After the errors, so only live errors' occurrences are left to delete.
       # It runs whatever happened above: each pass has its own rescue.
       @occurrences_deleted = expire_occurrences(config.occurrence_retention_days)
-      delete_hidden_cascade_patterns
+      @hidden_patterns_deleted = delete_hidden_cascade_patterns
       deleted_count
     end
 
@@ -352,8 +356,10 @@ module RailsErrorDashboard
       if deleted > 0
         RailsErrorDashboard::Logger.info("Retention cleanup: deleted #{deleted} hidden cascade patterns")
       end
+      deleted
     rescue => e
       RailsErrorDashboard::Logger.error("Deleting hidden cascade patterns failed: #{e.class} - #{e.message}")
+      0
     end
 
     # Expire the storm batch ledger. Its only job is to make a replayed batch

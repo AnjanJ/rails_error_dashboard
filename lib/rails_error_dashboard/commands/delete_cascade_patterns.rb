@@ -20,14 +20,20 @@ module RailsErrorDashboard
       # both run it.
       #
       # @return [Integer] number of patterns deleted
-      def self.hidden
-        return 0 unless CascadePattern.table_exists?
+      def self.hidden = call(hidden_scope)
+
+      # Public because the retention_cleanup rake task previews the same
+      # selection before it asks for confirmation.
+      #
+      # @return [ActiveRecord::Relation] the patterns .hidden deletes
+      def self.hidden_scope
+        return CascadePattern.none unless CascadePattern.table_exists?
 
         hidden = CascadePattern.where("cascade_probability < ? OR cascade_probability IS NULL",
                                       Queries::ErrorCascades::DEFAULT_MIN_PROBABILITY)
         # Retention may run before the host has migrated.
         hidden = hidden.or(CascadePattern.where(counted_until: nil)) if CascadePattern.counts_parents?
-        call(hidden.where("last_detected_at < ?", HIDDEN_FOR.ago))
+        hidden.where("last_detected_at < ?", HIDDEN_FOR.ago)
       end
 
       # @param scope [ActiveRecord::Relation] the CascadePattern rows to delete

@@ -604,7 +604,7 @@ namespace :rails_error_dashboard do
     puts "\n" + "=" * 70 + "\n"
   end
 
-  desc "Run retention cleanup (delete errors not seen for retention_days, and old occurrences with occurrence_retention_days)"
+  desc "Run retention cleanup (delete errors not seen for retention_days, old occurrences with occurrence_retention_days, and hidden cascade patterns)"
   task retention_cleanup: :environment do
     config = RailsErrorDashboard.configuration
     job_class = RailsErrorDashboard::RetentionCleanupJob
@@ -615,15 +615,21 @@ namespace :rails_error_dashboard do
 
     if config.retention_days.blank? && config.occurrence_retention_days.blank?
       puts "\n  retention_days is not configured (set it in your initializer)"
-      puts "\n" + "=" * 80 + "\n"
-      next
     end
 
     # The job's own selections, so the numbers shown are the numbers deleted.
+    # It finishes the claimed errors first, so an expired one of them is counted
+    # there, and what goes with either isn't counted again.
+    claimed = job_class.claimed_scope
+    claimed_count = claimed.count
+    going = claimed
+
     count = 0
     if config.retention_days.present?
       cutoff = config.retention_days.days.ago
-      count = job_class.expired_scope(cutoff).count
+      expired = job_class.expired_scope(cutoff)
+      count = expired.where.not(id: claimed.select(:id)).count
+      going = claimed.or(expired)
 
       puts "\n  Retention policy: #{config.retention_days} days"
       puts "  Cutoff date: #{cutoff.strftime('%Y-%m-%d %H:%M:%S')}"
@@ -633,10 +639,8 @@ namespace :rails_error_dashboard do
     occurrence_count = 0
     if config.occurrence_retention_days.present?
       occurrence_cutoff = config.occurrence_retention_days.days.ago
-      occurrences = job_class.expired_occurrences(occurrence_cutoff)
-      # An expiring error's occurrences go with it, so they aren't counted twice.
-      occurrences = occurrences.where.not(error_log_id: job_class.expired_scope(cutoff).select(:id)) if cutoff
-      occurrence_count = occurrences.count
+      occurrence_count = job_class.expired_occurrences(occurrence_cutoff)
+        .where.not(error_log_id: going.select(:id)).count
 
       puts "\n  Occurrence retention: #{config.occurrence_retention_days} days, for errors still live"
       puts "  Cutoff date: #{occurrence_cutoff.strftime('%Y-%m-%d %H:%M:%S')}"
@@ -644,8 +648,16 @@ namespace :rails_error_dashboard do
       puts "  Their events stay in the dashboard's counts"
     end
 
-    if count.zero? && occurrence_count.zero?
-      if config.occurrence_retention_days.present?
+    # Whatever the two settings are (hardening-1-0-rc2/REQ-114, REQ-133).
+    pattern_count = RailsErrorDashboard::Commands::DeleteCascadePatterns.hidden_scope
+      .where.not(parent_error_id: going.select(:id))
+      .where.not(child_error_id: going.select(:id)).count
+
+    puts "\n  Unfinished deletes to finish: #{claimed_count}"
+    puts "  Hidden cascade patterns to delete: #{pattern_count}"
+
+    if [ count, occurrence_count, claimed_count, pattern_count ].all?(&:zero?)
+      if config.occurrence_retention_days.present? || config.retention_days.blank?
         puts "\n  Nothing to delete"
       else
         puts "\n  No errors unseen for more than #{config.retention_days} days"
@@ -670,8 +682,9 @@ namespace :rails_error_dashboard do
     elapsed = (Time.current - start_time).round(2)
 
     puts "\n  Retention cleanup complete!"
-    puts "  Deleted: #{deleted} errors" if config.retention_days.present?
+    puts "  Deleted: #{deleted} errors" if config.retention_days.present? || claimed_count.positive?
     puts "  Deleted: #{job.occurrences_deleted} occurrences" if config.occurrence_retention_days.present?
+    puts "  Deleted: #{job.hidden_patterns_deleted} hidden cascade patterns" if pattern_count.positive?
     puts "  Time elapsed: #{elapsed} seconds"
 
     puts "\n" + "=" * 80 + "\n"
