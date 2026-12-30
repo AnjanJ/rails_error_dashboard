@@ -129,7 +129,7 @@ echo "✅ All versions passed!"
 
 An example that counts "today" from an hour ago fails only in the first hour of the UTC
 day. `bin/time-of-day-test` runs the suite in a process whose clock starts at a chosen
-time, on macOS and SQLite only:
+time, on macOS only:
 
 ```bash
 brew install libfaketime   # once; the script refuses to run without it
@@ -141,6 +141,10 @@ bin/with-ruby bin/time-of-day-test --format progress
 # One start, one file; everything after the starts goes to rspec
 bin/with-ruby bin/time-of-day-test --at 00:00:30 spec/queries/dashboard_stats_spec.rb
 bin/with-ruby bin/time-of-day-test --at "2026-02-28 23:59:59" --seed 9501
+
+# On PostgreSQL or MySQL, on a server of its own under the same clock
+bin/with-ruby bin/time-of-day-test --database postgresql --at 00:00:30
+bin/with-ruby bin/time-of-day-test --database mysql --at 00:00:30
 ```
 
 The clock keeps running from the start, and an example's own `travel_to` still works.
@@ -149,8 +153,14 @@ ahead and one at each start, and checks that each has the right clock and that
 `Thread#join(0.1)` takes 0.1 s there. libfaketime alone fails that when its clock is
 ahead: the wait lasts until the real clock catches up. The script compiles a small hook
 for it (`cc`, from the Xcode command line tools). It exits 1 when a run failed and 2 when
-nothing was run. PostgreSQL and MySQL are refused, because the server's own clock isn't
-faked.
+a suite wasn't run.
+
+`--database postgresql` needs `initdb`, `postgres` and `psql` on the `PATH`, and
+`--database mysql` needs `mysqld`, `mysql` and `mysql_tzinfo_to_sql`. For each start the
+script makes a new data directory, starts the server on a free port of 127.0.0.1 with the
+suite's clock, checks that SQL `now()` is within a second of `Time.now`, runs the suite,
+then stops the server and deletes its data. The machine's own servers aren't touched. They
+keep the real clock, so a `DATABASE_URL` that names one is refused.
 
 ---
 

@@ -8,30 +8,38 @@
 # at 00:00:30, at 00:59:59 and at 23:59:59 on the last day of the year. The
 # clock keeps running, and an example's own travel_to still works.
 #
-# macOS and SQLite only. libfaketime comes from Homebrew and is never
-# installed here. A database server keeps its own clock, so its now() would
-# disagree with Ruby's.
+# With --database it starts a PostgreSQL or MySQL server of its own under the
+# same clock, so SQL now() and Ruby agree, and stops it afterwards. A server
+# that is already running keeps the real clock, so it is refused.
+#
+# macOS only. libfaketime and the servers come from Homebrew and are never
+# installed here.
 
 require "io/wait"
 require "rbconfig"
+require "socket"
 require "tmpdir"
 
 USAGE = <<~TEXT
-  usage: bin/with-ruby bin/time-of-day-test [--at START]... [rspec arguments]
+  usage: bin/with-ruby bin/time-of-day-test [--database NAME] [--at START]... [rspec arguments]
 
   START is "HH:MM:SS" (today) or "YYYY-MM-DD HH:MM:SS", both UTC. Without --at
   the suite runs three times: at 00:00:30 and 00:59:59 today, and at 23:59:59
-  on December 31. Everything after the starts goes to rspec.
+  on December 31. NAME is sqlite (the default), postgresql or mysql; the last
+  two start a server of their own under the same clock and stop it afterwards.
+  Everything after these options goes to rspec.
 
     bin/with-ruby bin/time-of-day-test --format progress
     bin/with-ruby bin/time-of-day-test --at 00:00:30 spec/queries
+    bin/with-ruby bin/time-of-day-test --database postgresql --at 23:59:59
 
-  Exit status: 0 every run passed, 1 a run failed, 2 nothing was run.
+  Exit status: 0 every run passed, 1 a run failed, 2 a suite wasn't run.
 TEXT
 
 ROOT = File.expand_path("..", __dir__)
 DAY = 86_400
 PROBE_LIMIT = 10 # seconds; the probe takes well under one
+SERVER_LEAD = 10 # seconds a server's clock starts before the suite's start
 
 # libfaketime 0.9.14 has no macOS hook for pthread_cond_timedwait. Ruby makes a
 # timed wait (Thread#join(0.1), Queue#pop(timeout: 1)) an absolute deadline read
@@ -68,6 +76,21 @@ PROBE = <<~RUBY
   puts started.to_i, waits.min, Time.now - started
 RUBY
 
+# Runs the client command it is given with the server's clock query, then with
+# its sleep query. Prints how far the server's clock is from this process's
+# (0 when it falls between the two readings around it) and how long the
+# server's sleep of 0.1 s took.
+SERVER_PROBE = <<~RUBY
+  clock, sleep, *client = ARGV
+  query = ->(sql) { IO.popen([ *client, sql ], &:read).tap { exit 1 unless $?.success? } }
+  before = Time.now.to_f
+  server = Float(query.(clock))
+  after = Time.now.to_f
+  started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+  query.(sleep)
+  puts server - server.clamp(before, after), Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+RUBY
+
 def refuse(message)
   warn message
   exit 2
@@ -83,35 +106,210 @@ rescue ArgumentError
   nil
 end
 
-# DYLD_* is set for Ruby itself: /usr/bin/env and /bin/sh, which a script's
-# first line goes through, drop it on macOS.
-def faked(start, libraries)
-  { "TZ" => "UTC", "FAKETIME" => start.strftime("@%F %T"), "FAKETIME_SHARED" => nil,
+# Every process gets the same offset from the real clock, so a server, the suite
+# and any process they start agree. ("@START" would give each its own clock,
+# counted from its own start.)
+#
+# DYLD_* is set for the program itself: /usr/bin/env and /bin/sh, which a
+# script's first line and pg_ctl go through, drop it on macOS.
+def faked(offset, libraries)
+  { "TZ" => "UTC", "FAKETIME" => format("%+.6f", offset), "FAKETIME_SHARED" => nil,
     "DYLD_INSERT_LIBRARIES" => libraries.join(":"), "DYLD_FORCE_FLAT_NAMESPACE" => "1" }
+end
+
+# What a probe printed, as numbers, or nil when it hung.
+def run_probe(environment, *arguments)
+  reader, writer = IO.pipe
+  pid = Process.spawn(environment, RbConfig.ruby, "-e", *arguments, out: writer)
+  writer.close
+  finished = reader.wait_readable(PROBE_LIMIT)
+  Process.kill(:KILL, pid) unless finished
+  Process.wait(pid)
+  reader.read.split.map(&:to_f) if finished
+ensure
+  reader&.close
 end
 
 # Whether a process started at `start` has that clock, running, and waits 0.1 s
 # for 0.1 s.
 def probe(name, start, libraries)
-  reader, writer = IO.pipe
-  pid = Process.spawn(faked(start, libraries), RbConfig.ruby, "-e", PROBE, out: writer)
-  writer.close
-  finished = reader.wait_readable(PROBE_LIMIT)
-  Process.kill(:KILL, pid) unless finished
-  Process.wait(pid)
-  clock, wait, moved = reader.read.split.map(&:to_f)
+  printed = run_probe(faked(start - Time.now, libraries), PROBE)
+  clock, wait, moved = printed
 
   problem =
-    if !finished then "hung, killed after #{PROBE_LIMIT} s"
+    if printed.nil? then "hung, killed after #{PROBE_LIMIT} s"
     elsif moved.nil? then "the probe failed"
-    elsif !(clock - start.to_i).between?(0, 60) then "its clock said #{Time.at(clock).utc}"
+    elsif !(clock - start.to_i).between?(-1, 60) then "its clock said #{Time.at(clock).utc}"
     elsif moved < 0.2 then "its clock stands still"
     elsif !wait.between?(0.09, 1) then "Thread#join(0.1) took #{wait.round(3)} s"
     end
   puts "Probe, #{name} (#{start.strftime("%F %T")}): #{problem || "Thread#join(0.1) took #{wait.round(3)} s"}"
   problem.nil?
-ensure
-  reader&.close
+end
+
+# A database server of this script's own: a new data directory, a free port on
+# 127.0.0.1, and no part in the machine's own servers.
+class Server
+  START_LIMIT = 60 # seconds, also for stopping
+
+  def self.missing
+    self::PROGRAMS.reject { |name| ENV["PATH"].to_s.split(":").any? { |dir| File.executable?(File.join(dir, name)) } }
+  end
+
+  def initialize(dir)
+    @dir = dir
+    @log = File.join(dir, "server.log")
+    @port = TCPServer.open("127.0.0.1", 0) { |socket| socket.addr[1] }
+    create_data
+  end
+
+  # In a process group of its own, so Ctrl-C reaches the suite and not the
+  # server under it.
+  def start(environment)
+    @pid = Process.spawn(environment.merge("LC_ALL" => "C"), *command, %i[out err] => [ @log, "a" ], pgroup: true)
+    deadline = now + START_LIMIT
+    until system(*client, "SELECT 1", %i[out err] => File::NULL)
+      fail_with("stopped while starting") if exited?
+      fail_with("didn't start in #{START_LIMIT} s") if now > deadline
+      sleep 0.1
+    end
+    create_database
+  end
+
+  def stop
+    return unless @pid
+
+    Process.kill(self.class::STOP, @pid)
+    deadline = now + START_LIMIT
+    sleep 0.1 until exited? || now > deadline
+    return if exited?
+
+    Process.kill(:KILL, @pid)
+    Process.wait(@pid)
+  end
+
+  # Whether SQL's clock is this offset's, within a second, and the server's own
+  # timed waits last as long as they should.
+  def probe(environment)
+    printed = run_probe(environment, SERVER_PROBE, self.class::CLOCK, self.class::SLEEP, *client)
+    apart, slept = printed
+
+    problem =
+      if printed.nil? then "hung, killed after #{PROBE_LIMIT} s"
+      elsif slept.nil? then "the probe failed"
+      elsif apart.abs > 1 then "SQL now() is #{apart.round(3)} s from Time.now"
+      elsif !slept.between?(0.09, 2) then "a sleep of 0.1 s took #{slept.round(3)} s"
+      end
+    puts "Probe, #{self.class::NAME}: #{problem || "SQL now() is #{apart.abs.round(3)} s from Time.now, " \
+                                                   "a sleep of 0.1 s took #{slept.round(3)} s"}"
+    problem.nil?
+  end
+
+  private
+
+  def data = File.join(@dir, "data")
+
+  def now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+
+  def exited?
+    @exited ||= !Process.wait(@pid, Process::WNOHANG).nil?
+  end
+
+  def run(*command, **options)
+    system(*command, out: [ @log, "a" ], err: [ @log, "a" ], **options) || fail_with("#{command.first} failed")
+  end
+
+  def fail_with(problem)
+    refuse "The #{self.class::NAME} server #{problem}:\n#{File.read(@log).lines.last(15).join}"
+  end
+end
+
+class PostgreSQL < Server
+  NAME = "PostgreSQL"
+  PROGRAMS = %w[initdb postgres psql].freeze
+  STOP = :INT # a fast shutdown: open connections don't hold it up
+  CLOCK = "SELECT extract(epoch FROM now())"
+  SLEEP = "SELECT pg_sleep(0.1)"
+
+  def url = "postgres://postgres@127.0.0.1:#{@port}/red_test?pool=10"
+
+  private
+
+  def create_data
+    run("initdb", "--pgdata", data, "--username", "postgres", "--auth", "trust", "--encoding", "UTF8",
+        "--locale", "C", "--no-sync")
+  end
+
+  # postgres itself, not pg_ctl, which starts it through /bin/sh.
+  def command
+    [ "postgres", "-D", data, "-p", @port.to_s, "-c", "listen_addresses=127.0.0.1", "-c", "unix_socket_directories=" ]
+  end
+
+  def client
+    [ "psql", "--no-psqlrc", "-h", "127.0.0.1", "-p", @port.to_s, "-U", "postgres", "-d", "postgres", "-Atc" ]
+  end
+
+  def create_database
+    run(*client, "CREATE DATABASE red_test")
+  end
+end
+
+class MySQL < Server
+  NAME = "MySQL"
+  PROGRAMS = %w[mysqld mysql mysql_tzinfo_to_sql].freeze
+  STOP = :TERM
+  CLOCK = "SELECT unix_timestamp(now(6))"
+  SLEEP = "SELECT sleep(0.1)"
+
+  def url = "trilogy://root@127.0.0.1:#{@port}/red_test?pool=10"
+
+  private
+
+  def create_data
+    run("mysqld", "--no-defaults", "--initialize-insecure", "--datadir=#{data}")
+  end
+
+  def command
+    [ "mysqld", "--no-defaults", "--datadir=#{data}", "--bind-address=127.0.0.1", "--port=#{@port}",
+      "--socket=#{File.join(@dir, "my.sock")}", "--pid-file=#{File.join(@dir, "my.pid")}", "--mysqlx=OFF" ]
+  end
+
+  def client(database = "mysql")
+    [ "mysql", "--no-defaults", "-h", "127.0.0.1", "-P", @port.to_s, "-u", "root", "-D", database, "-N", "-B", "-e" ]
+  end
+
+  # groupdate needs the time zone tables.
+  def create_database
+    run(*client, "CREATE DATABASE red_test CHARACTER SET utf8mb4")
+    zones = File.join(@dir, "zones.sql")
+    system("mysql_tzinfo_to_sql", "/usr/share/zoneinfo", out: zones, err: [ @log, "a" ]) || fail_with("has no time zones")
+    run(*client[0..-2], in: zones)
+  end
+end
+
+DATABASES = { "sqlite" => nil, "postgresql" => PostgreSQL, "mysql" => MySQL }.freeze
+
+def run_suite(environment)
+  system(environment, RbConfig.ruby, "-S", "bundle", "exec", "rspec", *ARGV, chdir: ROOT)
+end
+
+# The suite on a server whose clock reaches `start` when the suite starts.
+def run_on_server(type, start, libraries)
+  Dir.mktmpdir("time-of-day-db") do |dir|
+    server = type.new(dir)
+    offset = start - Time.now - SERVER_LEAD
+    environment = faked(offset, libraries)
+    begin
+      server.start(environment)
+      refuse "The server's clock can't be trusted. This suite wasn't run." unless server.probe(environment)
+      early = start - (Time.now + offset)
+      refuse "The server took more than #{SERVER_LEAD} s to start. This suite wasn't run." if early.negative?
+      sleep early
+      run_suite(environment.merge("DATABASE_URL" => server.url))
+    ensure
+      server.stop
+    end
+  end
 end
 
 $stdout.sync = true
@@ -122,16 +320,27 @@ if %w[-h --help].include?(ARGV.first)
 end
 
 starts = []
-while ARGV.first == "--at"
-  ARGV.shift
+database = "sqlite"
+while %w[--at --database].include?(ARGV.first)
+  option = ARGV.shift
   text = ARGV.shift
+  if option == "--database"
+    database = text
+    refuse "--database takes #{DATABASES.keys.join(", ")}, not #{text.inspect}" unless DATABASES.key?(database)
+    next
+  end
   starts << (parse_start(text) || refuse("--at takes \"HH:MM:SS\" or \"YYYY-MM-DD HH:MM:SS\" (UTC), not #{text.inspect}"))
 end
 starts = [ "00:00:30", "00:59:59", "#{Time.now.utc.year}-12-31 23:59:59" ].map { |text| parse_start(text) } if starts.empty?
 
-database = ENV["DATABASE_URL"].to_s
-unless database.empty? || database.start_with?("sqlite3:")
-  refuse "SQLite only: a database server keeps its own clock, so its now() would disagree with Ruby's. Unset DATABASE_URL."
+type = DATABASES[database]
+url = ENV["DATABASE_URL"].to_s
+unless url.empty? || (type.nil? && url.start_with?("sqlite3:"))
+  refuse "DATABASE_URL names a server whose clock isn't faked, so its now() would disagree with Ruby's. " \
+         "Unset it; --database postgresql or --database mysql starts one whose clock is."
+end
+if type && type.missing.any?
+  refuse "--database #{database} needs #{type.missing.join(", ")} on the PATH. No suite was run."
 end
 
 library = ENV["LIBFAKETIME"] ||
@@ -142,6 +351,7 @@ unless library && File.exist?(library)
 end
 refuse "macOS only: the hook for timed waits is a macOS one." unless RbConfig::CONFIG["host_os"].include?("darwin")
 
+puts "Database: #{database}"
 puts "Starts: #{starts.map { |start| start.strftime("%F %T") }.join(", ")} UTC"
 
 passed = Dir.mktmpdir("time-of-day-test") do |dir|
@@ -159,7 +369,7 @@ passed = Dir.mktmpdir("time-of-day-test") do |dir|
 
   results = starts.map do |start|
     puts "", "=== The suite, starting at #{start.strftime("%F %T")} UTC"
-    system(faked(start, libraries), RbConfig.ruby, "-S", "bundle", "exec", "rspec", *ARGV, chdir: ROOT)
+    type ? run_on_server(type, start, libraries) : run_suite(faked(start - Time.now, libraries))
   end
 
   puts ""
