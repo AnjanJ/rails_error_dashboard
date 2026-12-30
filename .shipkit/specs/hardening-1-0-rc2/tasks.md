@@ -1366,7 +1366,7 @@ Rules for these tasks, on top of the ones above:
     Agreed 2026-12-27 ("yes to all", item 5); due before 1.0.0.
 
     Chosen 2026-12-29: keep resolving fresh; a scheduled run on main each day → REQ-123.
-- [ ] **T95** Find every example that fails at some time of day, and fix each → REQ-106
+- [x] **T95** Find every example that fails at some time of day, and fix each → REQ-106
   - Files: to be found
   - Test: run the suite in a process whose clock starts at 00:00:30 UTC, at 00:59:59 UTC and at 23:59:59
     UTC (libfaketime or the like, so the clock still runs and examples' own time travel still works; not
@@ -1376,6 +1376,7 @@ Rules for these tasks, on top of the ones above:
   - Done when: the suite passes at each of those times
     Agreed 2026-12-27 ("yes to all", item 5); due before 1.0.0. Moved before rc.3 2026-12-30 ("yes to
     all"): libfaketime from Homebrew, loaded with DYLD_INSERT_LIBRARIES into mise's Ruby on macOS.
+    Done 2026-12-30 on SQLite: 8,413 examples, 0 failures at 00:00:30, 00:59:59 and 2026-12-31 23:59:59 UTC, and at 23:56:30 and 00:56:30 (crossing midnight and 01:00 mid-suite); seeds 9501-9505. Control: with #407's two noon travels removed, 2 failures at 00:00:30 and 23:59:59, 0 at noon. The first run hung on libfaketime (no macOS hook for pthread_cond_timedwait when the faked clock is ahead); a 20-line hook fixed it. PostgreSQL and MySQL: T134. The harness: T135.
 
 - [x] **T96** A stub of a model's columns leaves nothing behind → REQ-107
   - Files: spec/support/column_stubs.rb, spec/integration/column_stub_cleanup_spec.rb, and the eleven spec
@@ -1771,6 +1772,21 @@ and chaos on the combined branch before a push.
   - Test: the docs spec rejects the old phrases (fails before)
   - After: T115b
   - Done when: the docs and i18n specs → 0 failures
+
+- [ ] **T135** The time-of-day harness is a script in the repo → REQ-106
+  - Files: bin/time-of-day-test (from T95's wrapper and pthread_cond_timedwait hook), a spec for it, the testing guide
+  - Test: the script refuses to run when libfaketime is missing; its probe proves `Thread#join(0.1)` takes 0.1 s at a
+    start ahead of and behind the real clock before the suite starts; the #407 control (two noon travels removed)
+    fails at 00:00:30 and passes at noon
+  - After: none
+  - Done when: `bin/time-of-day-test` reproduces T95's three SQLite runs → 0 failures
+- [ ] **T134** The suite at those times on PostgreSQL and MySQL, with the database server's clock faked too → REQ-106
+  - Files: bin/time-of-day-test, to be found
+  - Test: a PostgreSQL and a MySQL server of their own (never the machine's running services), started under the
+    same faked clock as Ruby, so SQL now() and Ruby agree (proved first); the suite at 00:00:30, 00:59:59 and
+    23:59:59 UTC on each; every example that fails is fixed at its cause
+  - After: T135, batch 1 of the third round (the machine's load)
+  - Done when: the suite passes at each time on PostgreSQL and MySQL
 
 ## After the gate
 Release steps, not tasks: each needs the maintainer's yes.
