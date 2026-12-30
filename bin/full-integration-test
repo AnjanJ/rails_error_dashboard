@@ -474,6 +474,37 @@ test_shared_db() {
 }
 
 # ---------------------------------------------------------------------------
+# Turn async_logging on in the app's initializer, or say why not and return 1.
+#
+# In Ruby: `sed -i ''` is BSD only. GNU sed failed on it, nothing looked, and
+# on CI this app ran sync from the start (hardening-1-0-rc2/REQ-144).
+# ---------------------------------------------------------------------------
+turn_async_logging_on() {
+  ruby -e '
+    path = ARGV.fetch(0)
+    text = File.read(path)
+    text.sub!(/^(\s*config\.async_logging = )false$/) { "#{$1}true" } or
+      abort "no `config.async_logging = false` line in #{path}"
+    File.write(path, text)
+  ' "$1/config/initializers/rails_error_dashboard.rb"
+}
+
+# ---------------------------------------------------------------------------
+# Ask the booted app whether async_logging is on: the log then shows what the
+# tests ran against. Returns 1, with the app's output shown, when it is not.
+# ---------------------------------------------------------------------------
+check_async_logging() {
+  local output
+  output=$(cd "$1" && bin/rails runner 'puts "async_logging: #{RailsErrorDashboard.configuration.async_logging.inspect}"' 2>&1)
+  if ! grep -qx "async_logging: true" <<< "$output"; then
+    log_error "The app does not run with async_logging on:"
+    echo "$output" | tail -30
+    return 1
+  fi
+  log_success "The app runs with async_logging: true"
+}
+
+# ---------------------------------------------------------------------------
 # Test App 2: Separate DB
 # ---------------------------------------------------------------------------
 test_separate_db() {
@@ -544,8 +575,11 @@ YAML
 Rails.application.config.active_job.queue_adapter = :inline
 RUBY
 
-  # Patch initializer for async
-  sed -i '' 's/config.async_logging = false/config.async_logging = true/' "$app_dir/config/initializers/rails_error_dashboard.rb"
+  if ! turn_async_logging_on "$app_dir"; then
+    log_error "Separate DB: async_logging could not be turned on"
+    echo "0:1:ERR" >> "$RESULTS_FILE"
+    return 1
+  fi
 
   # Migrate both databases
   log_step "Migrating primary database..."
@@ -554,6 +588,10 @@ RUBY
   log_step "Migrating error_dashboard database..."
   (cd "$app_dir" && bin/rails db:migrate:error_dashboard 2>&1 | tail -3)
 
+  if ! check_async_logging "$app_dir"; then
+    echo "0:1:ERR" >> "$RESULTS_FILE"
+    return 1
+  fi
   log_success "Gem installed and configured (separate DB + async)"
 
   inject_test_fixtures "$app_dir"
