@@ -57,4 +57,52 @@ RSpec.describe "The dashboard with a cache store that raises", type: :request do
 
     expect(RailsErrorDashboard::Services::ErrorBroadcaster.column_visibility(nil)).to include(platform: true)
   end
+
+  # <% cache %> goes to the store through Rails. Production caches fragments,
+  # this suite's environment doesn't.
+  describe "with fragment caching on" do
+    around do |example|
+      base = ActionController::Base
+      caching, configured = base.perform_caching, base.cache_store
+      base.perform_caching = true
+      example.run
+    ensure
+      base.perform_caching = caching
+      base.cache_store = configured
+    end
+
+    def error_page
+      get "/error_dashboard/errors/#{error.id}"
+      expect(response).to have_http_status(:ok)
+      Nokogiri::HTML(response.body)
+    end
+
+    it "answers the error page, with its cached parts" do
+      ActionController::Base.cache_store = store
+
+      page = error_page
+      expect(page.at_css("#section-error-info").text).to include("CacheDownError")
+      expect(page.at_css("#section-request-context")).to be_present
+    end
+
+    it "answers the error page when only the writes fail" do
+      full = ActiveSupport::Cache::MemoryStore.new
+      allow(full).to receive(:write).and_raise(Errno::EPIPE)
+      ActionController::Base.cache_store = full
+
+      expect(error_page.at_css("#section-error-info").text).to include("CacheDownError")
+      expect(full).to have_received(:write).at_least(:once)
+    end
+
+    it "still reads a fragment from a store that works" do
+      ActionController::Base.cache_store = working = ActiveSupport::Cache::MemoryStore.new
+      allow(working).to receive(:write).and_call_original
+
+      first = error_page.at_css("#section-error-info").to_html
+      writes = working.instance_variable_get(:@data).size
+      expect(writes).to be_positive
+      expect(error_page.at_css("#section-error-info").to_html).to eq(first)
+      expect(working).to have_received(:write).exactly(writes).times
+    end
+  end
 end

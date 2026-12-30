@@ -29,18 +29,23 @@ module RailsErrorDashboard
 
       # @return [Object, nil] the cached value; nil when there is none or the store raised
       def self.read(key)
-        Rails.cache.read(key)
-      rescue => e
-        log_miss("read", e)
-        nil
+        guard("read") { Rails.cache.read(key) }
       end
 
       # @return [Boolean] false when the store raised
       def self.write(key, value, **options)
-        Rails.cache.write(key, value, **options)
+        guard("write", false) { Rails.cache.write(key, value, **options) }
+      end
+
+      # One call to the store, for a caller that reaches it another way (Rails'
+      # fragment caching). The block must do nothing but that call: any error in
+      # it is taken for the store's.
+      # @return [Object] the block's value, or on_error when it raised
+      def self.guard(operation, on_error = nil)
+        yield
       rescue => e
-        log_miss("write", e)
-        false
+        log_miss(operation, e)
+        on_error
       end
 
       def self.log_miss(operation, error)

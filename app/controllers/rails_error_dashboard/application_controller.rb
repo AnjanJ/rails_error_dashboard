@@ -146,6 +146,17 @@ module RailsErrorDashboard
       redirect_to target, status: :see_other
     end
 
+    # The two calls <% cache %> makes. A store that raises is a miss here too:
+    # the fragment is rendered and the page answers (hardening-1-0-rc2/REQ-138).
+    # Public, as Rails' own are: the view calls them.
+    def read_fragment(key, options = nil)
+      Services::DashboardCache.guard("fragment read") { super }
+    end
+
+    def write_fragment(key, content, options = nil)
+      Services::DashboardCache.guard("fragment write", content) { super }
+    end
+
     DEFAULT_PER_PAGE = 25
     MAX_PER_PAGE = 100
 

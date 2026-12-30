@@ -207,6 +207,7 @@ RSpec.describe "RED's own cache keys in a capture's breadcrumbs", type: :request
       uses = Dir[root.join("{lib,app}/**/*.{rb,erb}")].select { |path| File.read(path).match?(/^(?!\s*#).*(Rails\.cache|DashboardCache\.|<% cache(_if)?\b)/) }
 
       expect(uses.map { |path| Pathname(path).relative_path_from(root).to_s }).to match_array(%w[
+        app/controllers/rails_error_dashboard/application_controller.rb
         app/controllers/rails_error_dashboard/errors_controller.rb
         app/helpers/rails_error_dashboard/application_helper.rb
         app/helpers/rails_error_dashboard/backtrace_helper.rb
