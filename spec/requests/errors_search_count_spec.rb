@@ -61,7 +61,7 @@ RSpec.describe "Error list search count", :search_matches, type: :request do
       get next_link["href"]
 
       expect(rows).to eq([ 1_001 ])
-      expect(range_text).to eq("Showing 1001–1001 of 1,000+ errors")
+      expect(range_text).to eq("Showing 1,001–1,001 of 1,000+ errors")
       expect(next_link).to be_nil
     end
 
@@ -183,5 +183,48 @@ RSpec.describe "Error list search count", :search_matches, type: :request do
     end
   ensure
     RailsErrorDashboard.configuration.dashboard_locale = "en"
+  end
+
+  # The total had its separator while the range beside it and the unresolved
+  # count next to it read "1201–1225" and "1234".
+  describe "with 1,234 errors" do
+    before { create_search_matches(1_234, application: application) }
+
+    def unresolved
+      summary = page_html.css("main strong").find { |strong| strong["style"].to_s.include?("--status-critical") }
+      pill = page_html.at_css("a.filter-pill[href*='unresolved=1'] span")
+      [ summary.text, pill.text, response.body[/var unresolvedLabel = (.*);/, 1] ]
+    end
+
+    it "separates thousands in the pager's range and total (hardening-1-0-rc2/REQ-117)" do
+      list(page: 49)
+      expect(rows).to eq((1_201..1_225).to_a)
+      expect(range_text).to eq("Showing 1,201–1,225 of 1,234 errors")
+
+      list(page: 40)
+      expect(range_text).to eq("Showing 976–1,000 of 1,234 errors")
+    end
+
+    it "separates thousands wherever it shows the unresolved count (hardening-1-0-rc2/REQ-117)" do
+      list
+
+      expect(unresolved).to eq([ "1,234", "1,234", '"1,234"' ])
+    end
+
+    # The separator is the host's, as wherever the dashboard writes one: RED
+    # leaves I18n.locale alone, and ships no number format of its own.
+    it "uses the separator of the host's locale (hardening-1-0-rc2/REQ-117)" do
+      original = I18n.backend
+      I18n.backend = I18n::Backend::Chain.new(I18n::Backend::Simple.new, original)
+      I18n.backend.store_translations(:de, number: { format: { delimiter: "." } })
+
+      I18n.with_locale(:de) { list(page: 49) }
+
+      expect(total).to eq("1.234")
+      expect(range_text).to eq("Showing 1.201–1.225 of 1.234 errors")
+      expect(unresolved).to eq([ "1.234", "1.234", '"1.234"' ])
+    ensure
+      I18n.backend = original
+    end
   end
 end
