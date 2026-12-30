@@ -1777,7 +1777,7 @@ maintainer with options before more code (as agreed).
 
 ## Decision: Cascade probability is a running share of the parent's occurrences   (→ REQ-124, REQ-114)
 
-**Chosen by the maintainer 2026-12-30 ("yes to all", option 1). Two points below wait for their choice.**
+**Chosen by the maintainer 2026-12-30 ("yes to all", option 1). Superseded in part the same evening: N gets its own column and runs record `counted_until` (see "Decisions of 2026-12-30 (evening)").**
 
 **Context.** Probability = (times the child followed the parent) / (all the parent's stored occurrences).
 The top counts pairs, the bottom parents; the top grows by 1 a run for a known pattern while a new one gets
@@ -1832,8 +1832,60 @@ Open, for the maintainer (2026-12-30):
 windows by more than 0.01, or if detection at 20,000 occurrences an hour gets more than twice as slow.
 **Fired-if.** manual
 
+## Decisions of 2026-12-30 (evening): the second research round   (→ REQ-112, REQ-121, REQ-124, REQ-129, REQ-130, REQ-131, REQ-133 to REQ-142)
+
+**Chosen by the maintainer 2026-12-30, every recommendation, after research into the alternatives. The full
+records, with every alternative, measurement and reversal condition, are in `.shipkit/research/rc3-round2/` (one file per area); each
+summary below gives the choice, the main case against and when to reverse it.**
+
+- **Cascades (`cascades.md`).** Two columns (`parent_occurrences`, `counted_until`) in one migration; F, N, p and
+  `counted_until` written together; runs judge parents up to now − 5 min, a known pattern from its own
+  `counted_until`; NULL `counted_until` marks rc.2's rows (hidden, restarted, deleted after 30 days by T103 (a));
+  the chance rule of REQ-131; `upsert_all` per chunk; documented schedule hourly with `lookback_hours: 24`; the
+  card shows "F of N". Rejected: N = F/p, latest run only, a fixed recount, a decaying share (later, on N), an
+  hourly tally table, computing on page load (24–26 s on MySQL). Against: a migration in rc.3; the chance rule
+  delays cascades onto frequent children (~33 sightings at 50/h). Reverse if a stored share differs from a direct
+  count by over 0.01, detection at 20,000/h with lookback 1 is slower than before, or a host reports a real cascade
+  the rule kept out.
+- **Deletes (`deletes.md`).** Claim the groups (`error_hash = 'deleting:<id>'`, committed), delete dependents
+  unlocked, then lock and delete stragglers and groups; retention finishes claims left by a crash. Rejected: all
+  under the lock, an unlocked first pass, a status column (keeps the identity slot), ON DELETE CASCADE (migration,
+  wait still linear), deferred constraints (PostgreSQL only). Against: a won't-fix group recurring mid-delete comes
+  back open; a crash leaves a visible part-deleted group. Reverse if a capture waits over 100 ms on a claim of
+  1,000 groups on PostgreSQL, or a claimed group is ever found by a capture or a flush. Occurrence retention locks
+  the occurrences it deletes (reverse if it deadlocks); occurrence and context in one transaction (reverse if a
+  PostgreSQL capture gets over 0.5 ms slower at the median); a failed batch delete returns the real count and
+  dispatches once for what went (reverse if a plugin needs all-or-nothing); BatchMuteErrors one transaction per row
+  in id order; long text per REQ-141 (reverse when a migration window makes `muted_reason` text).
+- **SQLite (`sqlite.md`).** An opt-in `ErrorLogsRecord.write_transaction` used by every RED write; on SQLite before
+  Rails 8, timeout 0 inside, sleep in Ruby, retry from the start, restore the host's `busy_timeout`; one deadline
+  per capture. Rejected: per-site retry (`fc98ae5d`, 2 of 6 sites, the stall stays), BEGIN IMMEDIATE from RED (the
+  host's writes failed), a re-run inside `ErrorLogsRecord.transaction` (re-runs host blocks), documenting Rails 8
+  only. Against: a new writer must use it (a spec lists RED's transactions); 9 of 1,600 captures still timed out at
+  debug level. Reverse if RED drops Rails 7.2 (delete it) or a 7.2 run shows a failed host write or a stall over 1 s
+  starting in it. On Rails 8 the capture's wait for SQLite's lock stays the host's; `capture_connection_timeout` is
+  documented as bounding the wait for a connection. RED supports Rails 7.2 through 1.x unless the maintainer says
+  otherwise.
+- **Applications (`applications.md`).** One lookup by name with T110's create, no `Rails.cache`, for every caller;
+  LogError's fallback goes. The crash import keeps a file on a retryable store error up to 7 days, stops at the first
+  connection error, holds a lock per file. A cache helper treats a cache error as a miss on the pages (REQ-138).
+  Against: a sync first-ever capture meeting a transient database error is lost (the worker still retries).
+  Reverse if the lookup is over 10% of a capture's time on a real host, or captures are reported lost to it.
+- **Breadcrumbs (`breadcrumbs.md`).** `BreadcrumbCollector.without_trail { }` around RED's entry points and
+  `with_trail { }` around host code RED calls; replaces T113's key pattern and T117's transaction flag and
+  overrides (the table filter stays); materialize a host's unused BEGIN first; REQ-139's harvest fix. Against: a new
+  entry point that forgets the scope leaks. Reverse if host activity goes missing because of the scope.
+- **Chaos ports (`misc.md`).** `rails server -p 0`, port read from Puma's log, servers stopped by their own pids,
+  per-run files under `mktemp -d`, in both scripts. Reverse (add a lock) if a timed check fails only in overlap.
+- **Separators (`misc.md`).** `red.number.delimiter` in the 11 locales, `red_number`, and RED's backend formatting
+  an Integer `%{count}`; always grouped from 1,000. Reverse if RED takes on rails-i18n.
+- **Wording (`misc.md`).** "Often follows" for cascades; a docs spec rejects the old phrases.
+
+Superseded by these: the running share's N = F/p and its two open points (the record above), the "only
+application" rule and the create-after-failure (REQ-112 below), and the held REQ-130 fix `fc98ae5d`.
+
 ### Smaller changes for rc.3 (one obvious way each)
-- **REQ-112 (T112), chosen 2026-12-29.** When the application lookup fails with anything but a connection
+- **Superseded 2026-12-30 (evening) by one lookup without the cache.** **REQ-112 (T112), chosen 2026-12-29.** When the application lookup fails with anything but a connection
   timeout, `LogError` reads the application by name, falls back to `Application.first` only when it is the
   only application, and otherwise gives the capture up with its failure line.
 - **REQ-121 (T113).** The breadcrumb subscriber leaves out RED's own cache keys (`error_dashboard/`), as it
@@ -1853,14 +1905,14 @@ windows by more than 0.01, or if detection at 20,000 occurrences an hour gets mo
 - **REQ-125 (T116), chosen 2026-12-30.** A flush that gives an environment-less group the entry's
   environment, when an open group holds the identity that makes, does it in a savepoint and on
   `RecordNotUnique` counts on the group holding it, as T114 does for a reopen (REQ-122).
-- **REQ-112 follow-up (T112), chosen 2026-12-30.** When the lookup fails and no application is stored at
+- **Superseded 2026-12-30 (evening).** **REQ-112 follow-up (T112), chosen 2026-12-30.** When the lookup fails and no application is stored at
   all, the capture creates its application once under its real name, through
   `FindOrCreateApplication`'s race-safe create (T110); it gives up only if that create fails.
 - **REQ-126 (T122), chosen 2026-12-30.** `BatchDeleteErrors` retries once on `Deadlocked`, the way a capture
   does (T108 (a)), and returns `success: false` only when the retry fails.
-- **REQ-127 (T119).** `delete_with_dependents` locks its groups by id before it deletes their dependents.
+- **Superseded 2026-12-30 (evening) by the claim (REQ-133).** **REQ-127 (T119).** `delete_with_dependents` locks its groups by id before it deletes their dependents.
 - **REQ-128 (T118).** `MuteError` writes the comment and the group in one transaction (`requires_new: true`).
-- **REQ-121 amendment (T117).** The breadcrumb subscriber leaves out the transaction statements of RED's own
+- **Superseded 2026-12-30 (evening) by the trail scope.** **REQ-121 amendment (T117).** The breadcrumb subscriber leaves out the transaction statements of RED's own
   writes.
 - **REQ-129, REQ-114 amendment, REQ-130 (T120).** The card's wording follows the guides (eleven locales);
   `ADVANCED_ERROR_GROUPING.md` says detection reads an hour at a time; the rake task deletes hidden patterns

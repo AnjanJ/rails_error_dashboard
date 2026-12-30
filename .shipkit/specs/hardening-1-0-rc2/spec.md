@@ -792,6 +792,84 @@ below, were added 2026-12-30 with the maintainer's yes ("yes to all", 2026-12-30
   reads, then writes, can get `SQLITE_BUSY` when a capture took the write lock in between. To be reproduced
   first; if it can't happen, the reason is written in T120.
 
+Requirements REQ-131 to REQ-142, and the amendments of 2026-12-30 (evening) below, come from a second round of
+research the maintainer asked for before any of the round's fixes were built ("verify these are the best possible
+long term solutions"; reports in `.shipkit/research/rc3-round2/`). The maintainer chose every recommendation the same day and moved
+1.0.0-rc.3 until all of them are done ("we can push the date of rc3 release and never will put something out
+which we know isnt working as expected"). rc.3 now adds one migration (REQ-124).
+
+- **REQ-124 amended.** The probability shall be F/N with N, the parent occurrences judged, stored in its own
+  column, and each pattern shall record up to when it is counted (`counted_until`), so that a rerun, an
+  overlapping run or a lookback longer than the interval counts no parent occurrence twice. A run shall judge
+  only parents at least 5 minutes old. A pattern with no `counted_until` was written by rc.2: it shall not be shown,
+  and detection shall start it again. Before the migration has run, detection shall do nothing but log one line.
+
+  Research (`.shipkit/research/rc3-round2/cascades.md`): recovering N as F/p can't tell an rc.2 row, a rerun or an overlap apart; a rerun
+  after one chunk gave F 6 where 3 is right. With 2 minutes' late storage a 60 s cut gave 0.983, a 5 min cut 1.0.
+- **REQ-131.** A new cascade pair shall be stored only when seen at least 3 times and more often than chance
+  would give: F > e + 5·sqrt(e·(1−q)), q = 1 − exp(−(the child's occurrences in the lookback) · 60 / lookback
+  seconds), e = N·q.
+
+  Research: with independent random errors and one real cascade, 421 of 20 groups' pairs showed at 50% or more
+  without it, 1 with it; 65,182 of 65,791 stored pairs at 20,000/h without it.
+- **REQ-133.** A delete of groups shall never leave a group that survives without its occurrences or comments, and
+  a capture shall not wait on the delete for longer than one short claim, whatever the group's size. A group is
+  claimed (its `error_hash` set to `deleting:<id>` under its lock, then committed) before its dependents go; a
+  recurrence during the delete opens a new group. Retention shall finish a claimed group left by a crash, whatever
+  `retention_days` is.
+
+  Research (`.shipkit/research/rc3-round2/deletes.md`), longest capture wait on PostgreSQL at 200,000 occurrences: 1,430 ms all under the
+  lock, 91 ms with an unlocked first pass (which strips survivors), 24 ms with the claim.
+- **REQ-134.** A capture whose INSERT a group being deleted refuses shall try once more, and be stored.
+- **REQ-135.** Occurrence retention shall add each deleted occurrence's event to its bucket exactly once, and shall
+  leave no bucket for a group that a delete removes, when runs or a delete overlap.
+
+  Research: two runs at once counted one event twice, permanently (PostgreSQL, MySQL).
+- **REQ-136.** An occurrence's stored context shall never outlive its occurrence: both are written in one
+  transaction (the context in a savepoint, so its failure never costs the occurrence).
+- **REQ-130 amended.** Every write transaction of RED's on SQLite before Rails 8 shall run through one method that
+  never waits inside SQLite while holding Ruby's lock: a refusal is retried from the start after a short sleep,
+  within `capture_connection_timeout` in a request and 5 s in a job; never after the block finished or inside a
+  caller's transaction; the host's busy timeout is put back.
+
+  Research (`.shipkit/research/rc3-round2/sqlite.md`), Rails 7.2.4, four capture processes: 1,704 of 2,400 captures lost before, 0 of 6,000
+  after; a host thread doing I/O in its transaction stalled the process ~5.2 s in 7 of 10 rounds, 0 after.
+- **REQ-112 amended again.** A capture's application shall be looked up by name in the database, with no
+  `Rails.cache`, by one path every caller uses (capture, async job, storm flush, crash import, diagnostic dump).
+
+  Research (`.shipkit/research/rc3-round2/applications.md`): a cache hit already ran one query; the cached id was never checked against the
+  name, so a shared cache or a reset filed B under A; a raising store lost captures (file store not writable,
+  Solid Cache without its table) and stored 0 of 10 storm counts. This reverses the "only application" rule
+  (2026-12-29) and the create-after-failure (`71526b1d`).
+- **REQ-137.** A crash file the database couldn't take because of a retryable store error shall be kept for the
+  next boot, up to 7 days; an import shall stop at the first connection error; two processes shall import one
+  file once.
+- **REQ-138.** A dashboard page shall not fail because `Rails.cache` raises: a cache error is a miss there.
+
+  Reproduced: GET errors/analytics 500; the rate limiter fails every page with rate limiting on.
+- **REQ-121 amended again.** While RED's own code runs (a capture, RED's jobs, the dashboard, the rate limiter, the
+  user count), no breadcrumb shall be collected; host code that RED calls (plugins, callbacks, `dashboard_actor`,
+  `custom_fingerprint`) shall still be recorded.
+
+  Research (`.shipkit/research/rc3-round2/breadcrumbs.md`): Solid Cache's SQL put a RED crumb on every sync capture's own trail; a
+  notification through Solid Queue put 6 on the next trail; the user count put 4.
+- **REQ-139.** A capture reported inside a host transaction shall keep on its trail what the host did between the
+  report and the commit.
+- **REQ-140.** Two chaos runs at once, in two checkouts, shall both pass, and neither shall stop a process the other
+  started (`bin/pre-release-test` and `bin/full-integration-test`).
+- **REQ-141.** A dashboard form shall not answer 500 for text longer than its column holds, on any adapter: each
+  field is limited in the form, the dashboard answers with a message naming the field and its limit, names are
+  cut at 255, references and URLs are refused, and on MySQL `muted_reason` keeps what the column holds while the
+  comment keeps the whole reason.
+- **REQ-142.** Every count the dashboard, its flash messages and its emails show shall use the thousands separator
+  of the dashboard's locale (`dashboard_locale`), never the host's, for every number of 1,000 or more.
+
+  Research (`.shipkit/research/rc3-round2/misc.md`): 147 raw counts in 32 files and 72 interpolated ones; `number_with_delimiter` follows
+  the host's locale and calls the host's I18n backend.
+- **REQ-129 amended.** RED shall describe a cascade as one error often following another everywhere it says so:
+  the generator's initializer template, the guides, locale strings and code comments; only Ruby's exception cause
+  is called a cause.
+
 ## Spikes (they decide requirements; no product code)
 - **S1, host conditions.** Which mechanism stores a capture through a host rollback, through prevented
   writes and past a starved pool, on SQLite, PostgreSQL and MySQL, under Rails 7.2, 8.0 and 8.1; what it
