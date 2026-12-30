@@ -233,6 +233,107 @@ RSpec.describe RailsErrorDashboard::Services::ErrorHashGenerator, ".identities" 
     end
   end
 
+  # Grouping itself, through each capture path: spec/integration/symlink_grouping_spec.rb
+  describe "a text frame's real path (hardening-1-0-rc2/REQ-143)" do
+    around do |example|
+      Dir.mktmpdir("red-v2-") do |tmp|
+        @root = File.realpath(tmp)
+        example.run
+      end
+    end
+
+    before do
+      allow(Rails).to receive(:root).and_return(Pathname.new(@root))
+      described_class.send(:real_paths).clear
+      described_class.send(:root_prefixes) # its own realpath call, before any count
+    end
+
+    def text(*lines) = ArgumentError.new("boom").tap { _1.set_backtrace(lines) }
+    def frame(*lines) = described_class.send(:app_frame_v2, text(*lines))
+
+    def link(target, name)
+      FileUtils.mkdir_p([ File.join(@root, File.dirname(target)), File.join(@root, File.dirname(name)) ])
+      FileUtils.touch(File.join(@root, target))
+      File.symlink(File.join(@root, target), File.join(@root, name))
+    end
+
+    it "is looked up once, whether or not the path exists" do
+      link("shared/a.rb", "packs/a.rb")
+      allow(File).to receive(:realpath).and_call_original
+
+      3.times do
+        expect(frame("#{@root}/packs/a.rb:1:in 'x'")).to eq("shared/a.rb#x")
+        expect(frame("#{@root}/gone/b.rb:1:in 'x'")).to eq("gone/b.rb#x")
+        described_class.send(:first_kept_frame, text("#{@root}/packs/a.rb:1:in 'x'"))
+      end
+
+      expect(File).to have_received(:realpath).twice
+    end
+
+    it "is found for a path relative to Rails.root, wherever the process has moved to" do
+      link("shared/a.rb", "packs/a.rb")
+
+      Dir.chdir("/") { expect(frame("packs/a.rb:1:in 'x'")).to eq("shared/a.rb#x") }
+    end
+
+    it "decides whether the frame is a gem's, as a live frame's does" do
+      link("vendor/bundle/gems/foo-1/foo.rb", "packs/foo.rb")
+
+      expect(frame("#{@root}/packs/foo.rb:1:in 'x'", "#{@root}/app/a.rb:2:in 'y'")).to eq("app/a.rb#y")
+    end
+
+    # ActionView evaluates a template under the path it was found by, so a live
+    # frame has that path and no real one.
+    it "is not used for a compiled template, whose live frame has none" do
+      views = File.join(@root, "packs/views")
+      FileUtils.mkdir_p([ File.join(@root, "shared/views/orders"), File.dirname(views) ])
+      File.write(File.join(@root, "shared/views/orders/show.html.erb"), "<%= nil.name %>")
+      File.symlink(File.join(@root, "shared/views"), views)
+      error = capture { ActionView::Base.with_empty_template_cache.with_view_paths([ views ], {}).render(template: "orders/show") }
+
+      expect(described_class.send(:app_frame_v2, error)).to eq("packs/views/orders/show.html.erb")
+      expect(frame(*error.backtrace)).to eq("packs/views/orders/show.html.erb")
+    end
+
+    [ Errno::EACCES, Errno::ELOOP, ArgumentError, RuntimeError ].each do |failure|
+      it "falls back to the path as written when realpath raises #{failure}" do
+        link("shared/a.rb", "packs/a.rb")
+        allow(File).to receive(:realpath).and_raise(failure)
+
+        expect(frame("#{@root}/packs/a.rb:1:in 'x'")).to eq("packs/a.rb#x")
+        expect(File).to have_received(:realpath).once
+      end
+    end
+
+    it "leaves an absurdly long path, or one with a NUL, as it is" do
+      long = "/#{"x" * 5_000}.rb"
+
+      expect(frame("#{long}:1:in 'x'")).to eq("#{long}#x")
+      expect(frame("/a\0b.rb:1:in 'x'")).to eq("/ab.rb#x")
+      expect(described_class.send(:real_paths).keys).not_to include(long)
+    end
+
+    it "keeps a bounded number of paths, dropping the oldest, from many threads at once" do
+      limit = 50
+      stub_const("#{described_class}::REAL_PATHS_LIMIT", limit)
+
+      errors = 8.times.map { |t|
+        Thread.new do
+          100.times { |i| described_class.v2_identity(text("/nowhere/#{t}/#{i}.rb:1:in 'x'")) }
+          nil
+        rescue => e
+          e
+        end
+      }.map(&:value)
+
+      expect(errors.compact).to be_empty
+      expect(described_class.send(:real_paths).size).to eq(limit)
+      frame("/nowhere/newest.rb:1:in 'x'")
+      expect(described_class.send(:real_paths).size).to eq(limit)
+      expect(described_class.send(:real_paths).keys.last).to eq("/nowhere/newest.rb")
+    end
+  end
+
   describe "an app under a folder named gems/ (hardening-1-0-rc2/REQ-82)" do
     around do |example|
       Dir.mktmpdir("red-v2-") do |tmp|

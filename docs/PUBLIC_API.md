@@ -194,6 +194,7 @@ ISSUE_WEBHOOK_SECRET
 NOTE  # rake task input
 PAGERDUTY_INTEGRATION_KEY
 PERIOD  # rake task input
+PWD  # set by the shell: the directory the app was started from
 RED_BOT_TOKEN
 RED_LLM_API_KEY
 RED_LLM_MODEL
