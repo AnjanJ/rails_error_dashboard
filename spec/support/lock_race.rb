@@ -12,29 +12,42 @@ module LockRace
   # `pausing_after`, starts `second` on another, and lets `first` go on once
   # `second` waits for a lock (or has finished). Returns both results.
   def between(first, second, pausing_after:)
+    follower = nil
+    led = while_paused(first, after: pausing_after) do
+      follower = connected(&second)
+      wait_until("the second writer never met the first") { !follower.alive? || waiting >= 1 }
+    end
+    [ led, finish(follower) ]
+  ensure
+    follower&.kill&.join
+  end
+
+  # Runs `writer` on its own connection until it has run the nth statement
+  # matching `after`, runs the block here while it stands still, and lets it go
+  # on. Returns the writer's result.
+  def while_paused(writer, after:, nth: 1)
     paused = Queue.new
     go = Queue.new
     leader = nil
+    seen = 0
     subscription = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
       # A refused statement holds nothing.
-      next if payload[:exception] || Thread.current != leader || leader[:lock_race_paused]
-      next unless payload[:sql].match?(pausing_after)
+      next if payload[:exception] || Thread.current != leader || !payload[:sql].match?(after)
+      next unless (seen += 1) == nth
 
-      leader[:lock_race_paused] = true
       paused << true
       go.pop(timeout: WAIT)
     end
 
-    leader = connected { Thread.pass until leader; first.call }
-    raise "the first writer never ran #{pausing_after.inspect}" unless paused.pop(timeout: WAIT)
+    leader = connected { Thread.pass until leader; writer.call }
+    raise "the first writer never ran #{after.inspect}" unless paused.pop(timeout: WAIT)
 
-    follower = connected(&second)
-    wait_until("the second writer never met the first") { !follower.alive? || waiting >= 1 }
+    yield
     go << true
-    [ leader, follower ].map { |thread| finish(thread) }
+    finish(leader)
   ensure
     ActiveSupport::Notifications.unsubscribe(subscription) if subscription
-    [ leader, follower ].compact.each(&:kill).each(&:join)
+    leader&.kill&.join
   end
 
   # Runs the writers while this connection holds the row `held`: the first
@@ -74,9 +87,21 @@ module LockRace
 
   # Connections waiting for a lock in this database. PostgreSQL shows a
   # transaction the activity as it first read it, so that is let go first.
+  # MySQL shows every reader one copy, and makes a new one only when nobody has
+  # read it for a tenth of a second.
   def waiting
-    RailsErrorDashboard::ErrorLog.connection.execute("SELECT pg_stat_clear_snapshot()")
-    RailsErrorDashboard::ErrorLog.connection.select_value(<<~SQL).to_i
+    connection = RailsErrorDashboard::ErrorLog.connection
+    if connection.adapter_name.match?(/mysql|trilogy/i)
+      sleep 0.15
+      return connection.select_value(<<~SQL).to_i
+        SELECT COUNT(*) FROM information_schema.innodb_trx trx
+        JOIN information_schema.processlist process ON process.id = trx.trx_mysql_thread_id
+        WHERE process.db = DATABASE() AND trx.trx_state = 'LOCK WAIT'
+      SQL
+    end
+
+    connection.execute("SELECT pg_stat_clear_snapshot()")
+    connection.select_value(<<~SQL).to_i
       SELECT COUNT(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'
     SQL
   end

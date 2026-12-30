@@ -6,7 +6,8 @@ module RailsErrorDashboard
   # for retention_days, then the occurrences of the errors still live that are
   # older than occurrence_retention_days, and, whatever both are, the cascade
   # patterns the error page doesn't show. Uses batch deletion (in_batches +
-  # delete_all) for performance on large tables.
+  # delete_all) for performance on large tables. Whatever the two are set to, it
+  # also finishes the deletes a stopped process left half done.
   #
   # Schedule this job daily via your preferred scheduler (SolidQueue, Sidekiq, cron).
   #
@@ -36,28 +37,41 @@ module RailsErrorDashboard
       )
     end
 
-    # Deletes error logs and everything that references them: dependents first,
-    # all in batches. Occurrences, comments and cascade patterns hold foreign
-    # keys to the log, so deleting the logs first fails, and one unbounded
-    # DELETE would lock the table. Public because rails_error_dashboard:cleanup_resolved
-    # deletes the same way.
+    # What a claimed group's error_hash starts with; its id is the rest. No
+    # capture or storm flush looks for such a hash: theirs are hex digests.
+    CLAIM_PREFIX = "deleting:"
+
+    # The groups a delete has claimed. Between runs, those are the ones left by
+    # a process that stopped half way.
+    def self.claimed_scope
+      ErrorLog.where("error_hash LIKE ?", "#{CLAIM_PREFIX}%")
+    end
+
+    # Deletes error logs and everything that references them, 1,000 logs at a
+    # time. Occurrences, comments and cascade patterns hold foreign keys to the
+    # log, so they go first, in batches: one group can have hundreds of
+    # thousands of occurrences, and one unbounded DELETE would lock the table.
+    # Public because rails_error_dashboard:cleanup_resolved deletes the same way.
+    #
+    # A capture waits for its group's lock, so the groups can't be held for all
+    # of that. Nor can their dependents go before anything is decided: a group
+    # that recurred meanwhile would no longer be expired, and would stay, with
+    # its occurrences and comments gone. So the groups are claimed first
+    # (hardening-1-0-rc2/REQ-133). From then on they are going, and an error
+    # that recurs opens a new group. A claim whose process dies is finished by
+    # the next retention run.
     #
     # @param scope [ActiveRecord::Relation] the ErrorLog rows to delete
     # @return [Integer] number of error logs deleted
     def self.delete_with_dependents(scope)
-      # The bulk of it, a batch at a time and with no group locked: a capture
-      # waits for its group's lock, and one group can have hundreds of
-      # thousands of occurrences.
-      delete_dependents_of(scope.select(:id))
-
       deleted = 0
-      # Locked by id first: a DELETE takes the groups as it scans them, and
-      # deadlocked with a storm flush of the same ones (hardening-1-0-rc2/REQ-110).
-      # A group counted on while this waited for it no longer matches an expiry
-      # scope, and stays.
       scope.in_batches(of: 1000) do |batch|
+        claimed = claim(batch)
+        next if claimed.empty?
+
+        delete_dependents_of(claimed)
         ErrorLog.transaction do
-          held = batch.lock_by_id(true).pluck(:id)
+          held = ErrorLog.where(id: claimed).lock_by_id(true).pluck(:id)
           # Again, for what was stored since: an occurrence, a comment or a
           # cascade pattern, whose foreign key would refuse the delete
           # (hardening-1-0-rc2/REQ-127). None can be stored now: each needs a
@@ -69,9 +83,31 @@ module RailsErrorDashboard
       deleted
     end
 
+    # Takes the groups out of the reach of every capture and storm flush, which
+    # find a group by its error_hash, and frees its place in the unique index
+    # for the group a recurrence opens. Only while it writes that does a capture
+    # wait.
+    #
+    # Locked by id first: an UPDATE takes the groups as it scans them, and
+    # deadlocked with a storm flush of the same ones (hardening-1-0-rc2/REQ-110).
+    # A group counted on while this waited for it no longer matches an expiry
+    # scope, and isn't claimed.
+    #
+    # @return [Array<Integer>] the ids of the groups claimed
+    def self.claim(batch)
+      # || is a logical OR on MySQL
+      hash = ErrorLog.connection.adapter_name.match?(/mysql|trilogy/i) ? "CONCAT(?, id)" : "? || id"
+      ErrorLog.transaction do
+        batch.lock_by_id(true).pluck(:id).tap do |held|
+          ErrorLog.where(id: held).update_all([ "error_hash = #{hash}", CLAIM_PREFIX ]) if held.any?
+        end
+      end
+    end
+    private_class_method :claim
+
     # Everything that references the errors, 1,000 rows at a time.
     #
-    # @param error_ids [ActiveRecord::Relation, Array<Integer>]
+    # @param error_ids [Array<Integer>]
     def self.delete_dependents_of(error_ids)
       # Each occurrence's stored context. Named here for the same reason as the
       # event counts below: delete_all fires no :dependent callback.
@@ -170,7 +206,8 @@ module RailsErrorDashboard
     # @return [Integer] number of errors deleted
     def perform
       config = RailsErrorDashboard.configuration
-      deleted_count = config.retention_days.present? ? expire_errors(config.retention_days) : 0
+      deleted_count = finish_claimed_errors
+      deleted_count += expire_errors(config.retention_days) if config.retention_days.present?
       # After the errors, so only live errors' occurrences are left to delete.
       # It runs whatever happened above: each pass has its own rescue.
       @occurrences_deleted = expire_occurrences(config.occurrence_retention_days)
@@ -179,6 +216,20 @@ module RailsErrorDashboard
     end
 
     private
+
+    # Own rescue, like every pass: a claim that can't be finished must not keep
+    # the rest from expiring.
+    def finish_claimed_errors
+      deleted_count = self.class.delete_with_dependents(self.class.claimed_scope)
+      if deleted_count > 0
+        Services::AnalyticsCacheManager.clear
+        RailsErrorDashboard::Logger.info("Retention cleanup: finished deleting #{deleted_count} errors")
+      end
+      deleted_count
+    rescue => e
+      RailsErrorDashboard::Logger.error("Retention cleanup of unfinished deletes failed: #{e.class} - #{e.message}")
+      0
+    end
 
     def expire_errors(retention_days)
       cutoff = retention_days.days.ago

@@ -120,23 +120,43 @@ RSpec.describe "Writers of several groups, beside a storm flush", :non_transacti
       end
     end
 
+    def pair(parent, child)
+      RailsErrorDashboard::Commands::UpsertCascadePattern.call(
+        [ { parent_error_id: parent.id, child_error_id: child.id, frequency: 3, parent_occurrences: 3,
+            total_delay_seconds: 3.0, counted_from: nil } ], counted_until: 5.minutes.ago
+      )
+    end
+
     { "the later group is the parent" => :itself, "the later group is the child" => :reverse }.each do |name, direction|
       it "stores a pair beside a delete of its groups, and both finish, when #{name} (hardening-1-0-rc2/REQ-110)" do
         groups = seeded_groups
         parent, child = [ groups.last, groups.first ].public_send(direction)
         deleting = -> { RailsErrorDashboard::Commands::BatchDeleteErrors.call(groups.map(&:id)) }
-        pairing = lambda do
-          RailsErrorDashboard::Commands::UpsertCascadePattern.call(
-            [ { parent_error_id: parent.id, child_error_id: child.id, frequency: 3, parent_occurrences: 3,
-                total_delay_seconds: 3.0, counted_from: nil } ], counted_until: 5.minutes.ago
-          )
-        end
 
-        deleted, paired = LockRace.behind(groups.second, deleting, pairing)
+        deleted, paired = LockRace.behind(groups.second, deleting, -> { pair(parent, child) })
 
         expect(deleted).to include(success: true, count: 3, errors: [])
-        # Its groups were gone by the time it had them.
-        expect(paired).to eq(created: 0, updated: 0)
+        # It waited for the delete's claim. Then it stored the pair, which went
+        # with its groups, or, if the delete was quicker, found the groups gone.
+        expect(paired).to include(updated: 0)
+        expect(paired[:created]).to be_between(0, 1)
+        expect([ logs.count, patterns.count ]).to eq([ 0, 0 ])
+      end
+
+      it "stores no pair of groups that go while it waits for them, when #{name} (hardening-1-0-rc2/REQ-110)" do
+        groups = seeded_groups
+        parent, child = [ groups.last, groups.first ].public_send(direction)
+        paired = nil
+
+        # Locked twice: for the claim, and to delete them.
+        deleted = LockRace.while_paused(-> { RailsErrorDashboard::Commands::BatchDeleteErrors.call(groups.map(&:id)) },
+                                        after: /\ASELECT .*"#{logs.table_name}".* FOR UPDATE/, nth: 2) do
+          paired = LockRace.connected { pair(parent, child) }
+          LockRace.wait_until("the pair never waited") { LockRace.waiting >= 1 }
+        end
+
+        expect(deleted).to include(success: true, count: 3, errors: [])
+        expect(LockRace.finish(paired)).to eq(created: 0, updated: 0)
         expect([ logs.count, patterns.count ]).to eq([ 0, 0 ])
       end
     end

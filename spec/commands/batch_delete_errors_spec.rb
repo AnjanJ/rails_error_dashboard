@@ -86,18 +86,19 @@ RSpec.describe RailsErrorDashboard::Commands::BatchDeleteErrors, "deleting in ba
     expect(dispatched.first.last).to match_array(ids)
   end
 
-  # The dependents go first, then the groups. What is stored on a group in
-  # between held a foreign key to it, and the delete of the group failed.
+  # The groups are claimed first: under a lock that is let go at once, each
+  # takes a hash no capture or flush looks for. Then their dependents go, with
+  # no group locked, and last the groups, with what was stored on them since.
   describe "while something is stored on the groups it deletes", :non_transactional do
     self.use_transactional_tests = false
 
     let(:retention) { RailsErrorDashboard::RetentionCleanupJob }
     let(:error) { ArgumentError.new("raced").tap { |raised| raised.set_backtrace([ "#{Rails.root}/app/models/order.rb:3:in 'load'" ]) } }
+    let(:claim) { /\AUPDATE .*deleting:/ }
+    let(:lock) { /\ASELECT .*[`"]#{logs.table_name}[`"].* FOR UPDATE/ }
 
     before do
-      unless logs.connection.adapter_name.downcase == "postgresql"
-        skip "PostgreSQL only: the interleaving is read from pg_stat_activity"
-      end
+      skip "PostgreSQL and MySQL: SQLite has one writer at a time" if logs.connection.adapter_name.match?(/sqlite/i)
       RailsErrorDashboard.reset_configuration!
       RailsErrorDashboard.configuration.async_logging = false
       RailsErrorDashboard.configuration.enable_storm_protection = false
@@ -114,21 +115,114 @@ RSpec.describe RailsErrorDashboard::Commands::BatchDeleteErrors, "deleting in ba
       :refused
     end
 
-    def delete_from(model) = /\ADELETE FROM "#{model.table_name}"/
+    def delete_from(model) = /\ADELETE FROM [`"]#{model.table_name}[`"]/
 
     def nothing_left(*ids)
       expect(logs.where(id: ids)).to be_empty
       expect(dependents_of(ids).values.uniq).to eq([ 0 ])
     end
 
+    # A captured error with one of everything, last seen 60 days ago.
+    def expired_group(status)
+      group = capture
+      RailsErrorDashboard::ErrorOccurrenceContext.create!(error_log: group, error_occurrence: group.error_occurrences.first,
+                                                          system_health: "{}", created_at: Time.current)
+      comment_on(group)
+      group.update_columns(status: status, resolved: status == "resolved", occurred_at: 60.days.ago, last_seen_at: 60.days.ago)
+      group
+    end
+
+    def deleting_expired = -> { retention.delete_with_dependents(retention.expired_scope(30.days.ago)) }
+
+    # An expired group that recurred after its occurrences and comment were
+    # deleted was counted on again, and stayed, without them.
+    %w[resolved wont_fix].each do |status|
+      it "gives a #{status} error that recurs while retention deletes it a new group (hardening-1-0-rc2/REQ-133)" do
+        group = expired_group(status)
+        captured = nil
+
+        deleted = LockRace.while_paused(deleting_expired, after: delete_from(RailsErrorDashboard::ErrorComment)) do
+          # Finishes while the delete stands still.
+          captured = LockRace.elsewhere { capture }
+        end
+
+        expect(captured).to have_attributes(occurrence_count: 1, status: "new")
+        expect(captured.id).not_to eq(group.id)
+        expect(deleted).to eq(1)
+        nothing_left(group.id)
+        expect(dependents_of([ captured.id ])).to include(occurrences: 1)
+      end
+
+      it "keeps a #{status} error that recurred before retention had it, with all that is stored on it (hardening-1-0-rc2/REQ-133)" do
+        group = expired_group(status)
+        stored = group.error_hash
+
+        captured, deleted = LockRace.between(-> { capture }, deleting_expired,
+                                             pausing_after: /\AUPDATE [`"]#{logs.table_name}[`"]/)
+
+        expect(captured).to have_attributes(id: group.id, occurrence_count: 2, error_hash: stored)
+        expect(deleted).to eq(0)
+        expect(logs.find(group.id).error_hash).to eq(stored)
+        expect(dependents_of([ group.id ])).to include(occurrences: 2, contexts: 1, comments: 1)
+      end
+    end
+
+    it "gives a capture that waits for the claim a new group (hardening-1-0-rc2/REQ-133)" do
+      group = capture
+
+      deleted, captured = LockRace.between(-> { described_class.call([ group.id ]) }, -> { capture }, pausing_after: claim)
+
+      expect(captured).to have_attributes(occurrence_count: 1)
+      expect(captured.id).not_to eq(group.id)
+      expect(deleted).to include(success: true, count: 1, errors: [])
+      nothing_left(group.id)
+    end
+
+    # A capture waits for its group's lock, and one group's occurrences can
+    # take seconds to delete.
+    it "lets a capture through while it deletes the occurrences (hardening-1-0-rc2/REQ-133)" do
+      group = capture
+      captured = nil
+
+      deleted = LockRace.while_paused(-> { described_class.call([ group.id ]) },
+                                      after: delete_from(RailsErrorDashboard::ErrorOccurrence)) do
+        captured = LockRace.elsewhere { capture }
+      end
+
+      expect(captured).to have_attributes(occurrence_count: 1)
+      expect(captured.id).not_to eq(group.id)
+      expect(deleted).to include(success: true, count: 1, errors: [])
+      nothing_left(group.id)
+    end
+
+    it "gives a storm flush that waits for the claim a new group (hardening-1-0-rc2/REQ-133)" do
+      now = Time.current.iso8601
+      entry = { "error_class" => "StormError", "message" => "raced", "first_app_frame" => "app/models/order.rb",
+                "controller_name" => "orders", "action_name" => "show", "count" => 7,
+                "first_seen_at" => now, "last_seen_at" => now, "opaque_identity" => "a" * 64 }
+      flush = ->(batch) { RailsErrorDashboard::Commands::FlushStormCounts.call(entries: [ entry ], batch_id: batch) }
+      flush.call("first")
+      group = logs.sole
+
+      deleted, flushed = LockRace.between(-> { described_class.call([ group.id ]) }, -> { flush.call("second") }, pausing_after: claim)
+
+      expect(flushed).to include(success: true, reconciled: 7, failed: 0)
+      expect(deleted).to include(success: true, count: 1, errors: [])
+      expect(logs.sole).to have_attributes(error_hash: group.error_hash, occurrence_count: 7)
+      expect(logs.sole.id).not_to eq(group.id)
+      nothing_left(group.id)
+    end
+
+    # One that counted on the group before the claim stores its occurrence
+    # after it.
     it "deletes the occurrence a capture adds after the others went (hardening-1-0-rc2/REQ-127)" do
       group = capture
 
-      deleted, captured = LockRace.between(-> { described_class.call([ group.id ]) }, -> { capture },
-                                           pausing_after: delete_from(RailsErrorDashboard::ErrorOccurrence))
+      deleted = LockRace.while_paused(-> { described_class.call([ group.id ]) },
+                                      after: delete_from(RailsErrorDashboard::ErrorOccurrence)) do
+        LockRace.elsewhere { RailsErrorDashboard::ErrorOccurrence.create!(error_log_id: group.id, occurred_at: Time.current) }
+      end
 
-      # Counted on the group before the group went.
-      expect(captured).to have_attributes(id: group.id, occurrence_count: 2)
       expect(deleted).to include(success: true, count: 1, errors: [])
       nothing_left(group.id)
     end
@@ -147,9 +241,8 @@ RSpec.describe RailsErrorDashboard::Commands::BatchDeleteErrors, "deleting in ba
     it "deletes an expired error that is commented on meanwhile (hardening-1-0-rc2/REQ-127)" do
       group = error_with_dependents
       group.update_columns(occurred_at: 60.days.ago, last_seen_at: 60.days.ago)
-      expired = retention.expired_scope(30.days.ago)
 
-      deleted, commented = LockRace.between(-> { retention.delete_with_dependents(expired) }, -> { comment_on(group) },
+      deleted, commented = LockRace.between(deleting_expired, -> { comment_on(group) },
                                             pausing_after: delete_from(RailsErrorDashboard::ErrorComment))
 
       expect(commented).to eq(group)
@@ -157,45 +250,73 @@ RSpec.describe RailsErrorDashboard::Commands::BatchDeleteErrors, "deleting in ba
       nothing_left(group.id)
     end
 
-    # The second look at the comments, by the ids it holds, is the last: from
-    # there on nothing may be stored on the group.
-    it "keeps a comment out once it holds the group (hardening-1-0-rc2/REQ-127)" do
+    # Locked twice: for the claim, and to delete it. From there on nothing may
+    # be stored on the group.
+    it "keeps a comment out once it holds the group to delete it (hardening-1-0-rc2/REQ-127)" do
       group = error_with_dependents
-      last_look = /\ASELECT (?!.*IN \(SELECT).*FROM "#{RailsErrorDashboard::ErrorComment.table_name}"/
+      comment = nil
 
-      deleted, commented = LockRace.between(-> { described_class.call([ group.id ]) }, -> { comment_on(group) },
-                                            pausing_after: last_look)
+      deleted = LockRace.while_paused(-> { described_class.call([ group.id ]) }, after: lock, nth: 2) do
+        comment = LockRace.connected { comment_on(group) }
+        LockRace.wait_until("the comment never waited") { LockRace.waiting >= 1 }
+      end
 
-      expect(commented).to eq(:refused)
+      expect(LockRace.finish(comment)).to eq(:refused)
       expect(deleted).to include(success: true, count: 1, errors: [])
       nothing_left(group.id)
     end
+  end
 
-    # A capture waits for its group's lock. One group's occurrences can take
-    # seconds to delete, so most of them go before the group is held.
-    it "lets a capture through while it deletes the occurrences (hardening-1-0-rc2/REQ-127)" do
-      group = capture
-      deleting = Queue.new
-      go = Queue.new
-      gate = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
-        next unless Thread.current[:deleting] && payload[:sql].match?(delete_from(RailsErrorDashboard::ErrorOccurrence))
+  # A process that dies between the claim and the end of the delete.
+  describe "after a delete that stopped half way" do
+    let(:retention) { RailsErrorDashboard::RetentionCleanupJob }
+    let(:config) { RailsErrorDashboard.configuration }
 
-        Thread.current[:deleting] = false
-        deleting << true
-        go.pop(timeout: LockRace::WAIT)
+    after { RailsErrorDashboard.reset_configuration! }
+
+    def left_behind
+      error_with_dependents.tap do |group|
+        allow(retention).to receive(:delete_dependents_of).and_raise(SignalException, "KILL")
+        expect { described_class.call([ group.id ]) }.to raise_error(SignalException)
+        allow(retention).to receive(:delete_dependents_of).and_call_original
+        expect(logs.find(group.id).error_hash).to eq("deleting:#{group.id}")
       end
-      delete = LockRace.connected { Thread.current[:deleting] = true; described_class.call([ group.id ]) }
-      deleting.pop(timeout: LockRace::WAIT) || raise("the delete never reached the occurrences")
+    end
 
-      # Finishes while the delete stands still.
-      expect(LockRace.elsewhere { capture }).to have_attributes(id: group.id, occurrence_count: 2)
-      go << true
-      expect(LockRace.finish(delete)).to include(success: true, count: 1, errors: [])
-      nothing_left(group.id)
-    ensure
-      ActiveSupport::Notifications.unsubscribe(gate) if gate
-      go << true
-      delete&.join(LockRace::WAIT)
+    [ nil, 90 ].each do |days|
+      it "is finished by the retention job, with retention_days #{days.inspect} (hardening-1-0-rc2/REQ-133)" do
+        config.retention_days = days
+        live = error_with_dependents
+        group = left_behind
+        allow(RailsErrorDashboard::Services::AnalyticsCacheManager).to receive(:clear)
+
+        expect(retention.new.perform).to eq(1)
+
+        expect(logs.ids).to eq([ live.id ])
+        expect(dependents_of([ group.id ]).values.uniq).to eq([ 0 ])
+        expect(dependents_of([ live.id ])).to include(occurrences: 1, comments: 1)
+        expect(RailsErrorDashboard::Services::AnalyticsCacheManager).to have_received(:clear)
+      end
+    end
+
+    it "is finished by deleting the error again (hardening-1-0-rc2/REQ-133)" do
+      group = left_behind
+
+      expect(described_class.call([ group.id ])).to include(success: true, count: 1)
+      expect(logs.exists?(group.id)).to be(false)
+    end
+
+    it "doesn't keep retention from expiring errors when it can't be finished (hardening-1-0-rc2/REQ-133)" do
+      config.retention_days = 90
+      left_behind
+      expired = create(:error_log, occurred_at: 100.days.ago, last_seen_at: 100.days.ago)
+      allow(retention).to receive(:claimed_scope).and_raise(ActiveRecord::StatementInvalid, "boom")
+      allow(RailsErrorDashboard::Logger).to receive(:error)
+
+      expect(retention.new.perform).to eq(1)
+
+      expect(logs.exists?(expired.id)).to be(false)
+      expect(RailsErrorDashboard::Logger).to have_received(:error).with(/unfinished deletes failed: ActiveRecord::StatementInvalid/)
     end
   end
 
