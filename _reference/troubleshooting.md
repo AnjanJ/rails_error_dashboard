@@ -899,7 +899,7 @@ Set it on that command only, never in the runtime environment: while it is set, 
 
 3. **Check file permissions** — the process needs write permission to the crash capture path.
 
-4. **Look at what is left in the directory** (from 1.0.0-rc.3) — a `red_crash_*.json` file that is still there after a boot is one the database couldn't take: it is tried again on each boot until it is 7 days old. A `.json.failed` file is one RED gave up on. To import it again, remove `.failed` from its name and restart. The log says which failure it was, in a `Capture failure in Services::CrashCapture.import!` line.
+4. **Look at what is left in the directory** (from 1.0.0-rc.3) — a `red_crash_*.json` file that is still there after a boot is one the database couldn't take: it is tried again on each boot until it is 7 days old. A `.json.failed` file is one RED gave up on, at the first refusal if the file was already over 7 days old. Its contents are as they were written. To import it again, remove `.failed` from its name and restart. The log says which failure it was, in a `Capture failure in Services::CrashCapture.import!` line.
 
 ---
 

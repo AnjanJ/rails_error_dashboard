@@ -124,6 +124,20 @@ RSpec.describe RailsErrorDashboard::Services::CrashCapture, "importing crash fil
     expect(lines).to contain_exactly([ kept, ActiveRecord::StatementInvalid ], [ set_aside, ActiveRecord::StatementInvalid ])
   end
 
+  # The database may have been down for longer than that, or the app stopped.
+  [ ActiveRecord::StatementInvalid, ActiveRecord::ConnectionNotEstablished ].each do |refusal|
+    it "sets aside, as written, a file already over 7 days old when #{refusal} first refuses it (hardening-1-0-rc2/REQ-137)" do
+      crash_file(1, age: 7 * day + 600)
+      written = [ File.binread(path(1)), File.mtime(path(1)) ]
+      allow(RailsErrorDashboard::Application).to receive(:find_by).and_raise(refusal, "refused")
+
+      import
+
+      expect(files).to eq([ "red_crash_1.json.failed" ])
+      expect([ File.binread("#{path(1)}.failed"), File.mtime("#{path(1)}.failed") ]).to eq(written)
+    end
+  end
+
   it "imports a file older than 7 days that the database takes (hardening-1-0-rc2/REQ-137)" do
     crash_file(1, age: 30 * day)
 
