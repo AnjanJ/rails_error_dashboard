@@ -75,7 +75,7 @@ RSpec.describe "Dashboard locale isolation", type: :request do
     # path no locale was found, and the pager was always in English
     # (hardening-1-0-rc2/REQ-148).
     [ "gems [eu]", "gems {eu}" ].each do |name|
-      it "renders pagination in the configured locale with Pagy installed in #{name}" do
+      it "renders pagination in the configured locale with Pagy installed in #{name} (hardening-1-0-rc2/REQ-151)" do
         resolved = RailsErrorDashboard::ErrorsController.resolved_pagy_locales
         Dir.mktmpdir do |parent|
           locales = Pathname(parent).join(name)

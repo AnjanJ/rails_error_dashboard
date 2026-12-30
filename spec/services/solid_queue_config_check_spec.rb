@@ -67,7 +67,7 @@ RSpec.describe RailsErrorDashboard::Services::SolidQueueConfigCheck do
 
   describe ".app_environments" do
     # To a glob "[eu]" and "{eu}" are patterns: such an app had no environments,
-    # so its queue config was never checked (hardening-1-0-rc2/REQ-148).
+    # so its queue config was never checked (hardening-1-0-rc2/REQ-151).
     [ "app", "app [eu]", "app {eu}" ].each do |name|
       it "lists the environments of an app in #{name}" do
         Dir.mktmpdir do |dir|

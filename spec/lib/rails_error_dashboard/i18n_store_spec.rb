@@ -268,7 +268,7 @@ RSpec.describe RailsErrorDashboard::I18nStore do
   # The gem can be installed under a directory that is a pattern to a glob. No
   # locale loaded then, and every label came from its key, in every language
   # (hardening-1-0-rc2/REQ-148).
-  describe "loading from a directory whose name has a glob's characters" do
+  describe "loading from a directory whose name has a glob's characters (hardening-1-0-rc2/REQ-151)" do
     [ "locales [eu]", "locales {eu}" ].each do |name|
       it "loads the locales in #{name}" do
         Dir.mktmpdir do |parent| # mktmpdir drops such characters from its own name

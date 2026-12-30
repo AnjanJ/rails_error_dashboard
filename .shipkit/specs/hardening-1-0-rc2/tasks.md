@@ -1720,7 +1720,7 @@ and chaos on the combined branch before a push.
   - Test: 1,500 ids failing after the first 1,000 return count 1,000 and one plugin event (fails before: 0)
   - After: T123
   - Done when: the specs on SQLite and PostgreSQL → 0 failures
-- [ ] **T126** One write transaction for SQLite before Rails 8 (replaces the held `fc98ae5d`) → REQ-130
+- [x] **T126** One write transaction for SQLite before Rails 8 (replaces the held `fc98ae5d`) → REQ-130
   - Files: error_logs_record.rb, every RED write transaction, the guides, their specs
   - Test: the held branch's sqlite_busy specs and load probes on Rails 7.2 and 8.1; a spec listing RED's
     `.transaction` calls; the host's busy timeout put back
@@ -1751,7 +1751,7 @@ and chaos on the combined branch before a push.
     stays; the deferred capture keeps the host's statements; T113's and T117's specs pass on the new mechanism
   - After: none
   - Done when: the breadcrumb and capture specs on SQLite and PostgreSQL → 0 failures
-- [ ] **T131** Dashboard pages treat a cache error as a miss → REQ-138
+- [x] **T131** Dashboard pages treat a cache error as a miss → REQ-138
   - Files: a cache helper, analytics_stats.rb, dashboard_stats.rb, rate_limiter.rb, the live-update cache calls, their specs
   - Test: a raising store: analytics answers 200, pages answer with rate limiting on (fail before)
   - After: T130 (rate limiter)
@@ -1761,7 +1761,7 @@ and chaos on the combined branch before a push.
   - Test: each field over its limit on PostgreSQL, SQLite and MySQL answers with the message (fails before)
   - After: T129
   - Done when: the specs on SQLite, PostgreSQL and MySQL → 0 failures
-- [ ] **T121b** (T121 widened) RED's own number format everywhere → REQ-142, REQ-117
+- [x] **T121b** (T121 widened) RED's own number format everywhere → REQ-142, REQ-117
   - Files: the eleven locales, i18n_store.rb, the private backend, helpers, views, the pager helper, their specs
   - Test: 1,234 on each listed page in English, German and French; `%{id}` stays raw; plural forms unchanged; a
     static spec rejects number_with_delimiter in views
@@ -1814,16 +1814,31 @@ and chaos on the combined branch before a push.
   - Test: real Puma and a fake provider: one request, first words before the provider finishes (2 requests and no streaming on 7.2 before)
   - After: none
   - Done when: the specs on Rails 7.2, 8.0, 8.1 with SQLite, PostgreSQL and MySQL → 0 failures, and CI's 7.2 rows green
-- [ ] **T143** RED boots without Active Job → REQ-150
+- [x] **T143** RED boots without Active Job → REQ-150
   - Files: app/jobs/rails_error_dashboard/, lib/rails_error_dashboard/engine.rb, the job callers, a boot spec
   - Test: a `rails new --minimal` app (no active_job/railtie) boots in production and development with RED installed, and a
     capture is stored sync (fails today); the async setting is refused or ignored with one log line
   - After: T137 (application_job.rb)
   - Done when: the boot spec and chaos's API app → 0 failures
+- [x] **T144** Runtime paths are never read as glob patterns → REQ-151
+  - Files: crash_capture.rb, install_generator.rb, i18n_store.rb, solid_queue_config_check.rb, application_controller.rb (Pagy locales), their specs
+  - Test: each reader under a directory named `[eu]` and `{eu}` finds its files (fails before); an installer re-run copies nothing twice
+  - After: T140
+  - Done when: the touched specs on SQLite, PostgreSQL and MySQL → 0 failures
+- [x] **T145** Concurrent storm flushes of one episode both count → REQ-152
+  - Files: flush_storm_counts.rb, the storm event model, their specs
+  - Test: two flushes at once lose no episode count on PostgreSQL and MySQL (fails before)
+  - After: T126
+  - Done when: the specs on SQLite, PostgreSQL and MySQL, Rails 7.2 and 8.1 → 0 failures
+- [x] **T146** Storm flushes opening new groups don't deadlock on MySQL → REQ-153
+  - Files: event_count.rb (accumulate), its specs
+  - Test: 200 flushes on 4 connections that open their groups together: no refusal on MySQL (70 before)
+  - After: T145
+  - Done when: the specs on SQLite, PostgreSQL and MySQL, Rails 7.2 and 8.1 → 0 failures
 - Reworks of held branches, before they land (done 2026-12-31, all landed on fix/rc3-known-defects): T132 (REQ-141 amended: no form limit on links, the column's limit,
   the NUL byte, the issue number and the dump note); T130 (the two lambdas wrapped); T128 (the two name chains,
   the atomic crash write moves to T140); T115b (upgrade-note line, REQ-131 note); REQ-137's note in the guide.
-- [ ] **T135** The time-of-day harness is a script in the repo → REQ-106
+- [x] **T135** The time-of-day harness is a script in the repo → REQ-106
   - Files: bin/time-of-day-test (from T95's wrapper and pthread_cond_timedwait hook), a spec for it, the testing guide
   - Test: the script refuses to run when libfaketime is missing; its probe proves `Thread#join(0.1)` takes 0.1 s at a
     start ahead of and behind the real clock before the suite starts; the #407 control (two noon travels removed)

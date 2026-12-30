@@ -557,7 +557,7 @@ RSpec.describe RailsErrorDashboard::Generators::InstallGenerator, type: :generat
 
   # To a glob these characters are a pattern: a second install saw none of the
   # first one's migrations and copied them all again (hardening-1-0-rc2/REQ-148).
-  describe "migrations in a directory whose name has a glob's characters" do
+  describe "migrations in a directory whose name has a glob's characters (hardening-1-0-rc2/REQ-151)" do
     [ "app [eu]", "app {eu}" ].each do |name|
       context "in #{name}" do
         let(:destination_root) { File.expand_path("../../tmp/generator_test/#{name}", __dir__) }

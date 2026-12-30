@@ -909,6 +909,21 @@ which we know isnt working as expected"). rc.3 now adds one migration (REQ-124).
 
   Found 2026-12-31 by T139, while building its probe app: production boot fails at
   `app/jobs/rails_error_dashboard/application_job.rb:2` (uninitialized constant `RailsErrorDashboard::ActiveJob`).
+- **REQ-151.** A path RED reads files from (the crash directory, the app's migrations and locales, the queue
+  configuration, Pagy's locales) shall be read whatever characters its directory names hold.
+
+  Found 2026-12-31 by T140: `Dir.glob(File.join(dir, ...))` read `[ ] { } * ? \` in the directory as a pattern;
+  crashes in `[eu]` were never imported, an installer re-run copied the migrations again, a gem there loaded no
+  locales, and the pager stayed in English.
+- **REQ-152.** Two storm flushes of one episode at the same time shall both be counted, on every database.
+
+  Found 2026-12-31 by T126, by reading: `FlushStormCounts#upsert_storm_event` reads, adds and saves the episode's
+  counts without a row lock.
+- **REQ-153.** Storm flushes that open new groups at the same time shall not deadlock on MySQL, and no flush's
+  counts shall be lost to a refusal.
+
+  Found 2026-12-31 by T145's runs: 70 of 200 flushes on 4 connections refused on MySQL (Rails 7.2), 0 on PostgreSQL,
+  all on the INSERT in `EventCount.accumulate`; one flush was refused 5 times running, and the job gives up after 3.
 - **REQ-148 amended (names).** A crash file, kept or set aside, shall never be overwritten by a later one: two crashes
   of processes with the same pid (pid 1 in a container, every restart) leave two files.
 

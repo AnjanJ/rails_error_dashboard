@@ -118,7 +118,7 @@ RSpec.describe RailsErrorDashboard::Services::CrashCapture, "crash files" do
   end
 
   # To a glob these characters are a pattern, and to it "[eu]" is one letter.
-  describe "in a directory whose name has a glob's characters" do
+  describe "in a directory whose name has a glob's characters (hardening-1-0-rc2/REQ-151)" do
     [ "crashes [eu]", "crashes {eu}", "crashes *", "crashes ?", "crashes \\eu" ].each do |name|
       it "imports from #{name}, and from it only (hardening-1-0-rc2/REQ-148)" do
         config.crash_capture_path = make_dir(name)
