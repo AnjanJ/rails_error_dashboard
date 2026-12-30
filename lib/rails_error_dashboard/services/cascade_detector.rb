@@ -63,10 +63,22 @@ module RailsErrorDashboard
         @judged_from = @judged_until - @lookback
         read_known_patterns
         tally_occurrences
-        store_patterns
+        stored = store_patterns
+        delete_hidden_patterns
+        stored
       end
 
       private
+
+      # The patterns this stores are bounded here too, since the gem schedules
+      # neither this job nor retention (hardening-1-0-rc2/REQ-114). A failure
+      # is logged, not raised: what was detected is stored by now, and the next
+      # run deletes them.
+      def delete_hidden_patterns
+        Commands::DeleteCascadePatterns.hidden
+      rescue => e
+        RailsErrorDashboard::Logger.error("Deleting hidden cascade patterns failed: #{e.class} - #{e.message}")
+      end
 
       # How far each known pattern is counted: parent => child => that time, as
       # stored. A pattern without one was written by rc.2 and is not known: it

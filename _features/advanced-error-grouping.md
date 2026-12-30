@@ -264,7 +264,7 @@ outage for example, can still be stored as cascades.
 
 - **70% and up**: Red badge on the error page. Its footnote calls these strong cascades, together with a frequency of 3 or more
 - **50% to 70%**: Yellow badge
-- **Below 50%**: Not shown: `error_cascades` leaves them out by default (`min_probability: 0.5`)
+- **Below 50%**: Not shown: `error_cascades` leaves them out by default (`min_probability: 0.5`). Deleted once not detected for 30 days
 
 ### Scheduling
 
@@ -426,7 +426,7 @@ Periodically:
 ### Cascade Detection
 - **Background Job**: Runs when your scheduler runs `CascadeDetectionJob`, never in a request
 - **Memory**: Reads the lookback one hour at a time, each hour with the 60 seconds after it, as one (error, time) pair for every occurrence. Across the whole lookback it keeps two numbers for each pair of errors it finds: a count and a total delay
-- **Cleanup**: Retention cleanup deletes a cascade when it deletes either of its errors; nothing else expires them
+- **Cleanup**: Retention cleanup deletes a cascade when it deletes either of its errors. A cascade the page doesn't show, below 50% or last counted by 1.0.0-rc.2 or earlier, is deleted once it hasn't been detected for 30 days, at the end of each detection and by retention cleanup, even with `retention_days = nil`. Cascades at 50% and up are kept as long as their errors
 
 ## Troubleshooting
 

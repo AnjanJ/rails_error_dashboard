@@ -213,6 +213,22 @@ RSpec.describe "Writers of several groups, beside a storm flush", :non_transacti
     end
   end
 
+  # hardening-1-0-rc2/REQ-114: detection and retention both delete the hidden
+  # cascade patterns, and may do so at once.
+  it "deletes the hidden cascade patterns twice at once, and both finish (hardening-1-0-rc2/REQ-110)" do
+    groups = seeded_groups
+    hidden = groups.each_cons(2).to_a.push([ groups.last, groups.first ]).map do |parent, child|
+      create(:cascade_pattern, parent_error: parent, child_error: child, cascade_probability: 0.1, last_detected_at: 31.days.ago)
+    end
+    hidden.first(2).each { |pattern| rewrite(pattern) }
+    deleting = -> { RailsErrorDashboard::Commands::DeleteCascadePatterns.hidden }
+
+    counts = LockRace.behind(hidden.second, deleting, -> { scanning_the_table(&deleting) })
+
+    expect(counts).to eq([ 3, 0 ])
+    expect(RailsErrorDashboard::CascadePattern.count).to eq(0)
+  end
+
   # A flush the queue delivered after the events' own retention: both add to
   # the same old buckets.
   it "adds to the buckets that occurrence retention is adding to, and both finish" do

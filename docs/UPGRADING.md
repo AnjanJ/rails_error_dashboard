@@ -161,8 +161,8 @@ Nothing in [docs/PUBLIC_API.md](PUBLIC_API.md) is removed.
 - **A cascade's probability is a share** (from 1.0.0-rc.3). It is how many of the earlier error's occurrences
   the later one followed, from 0% to 100%, and the error page shows both numbers. Before, a cascade that
   happened every time fell to 52% and then 36% over three hourly runs, and one could show over 100%. Those
-  figures can't be converted: cascades detected before the upgrade are hidden, and each comes back once
-  detection finds its pair again. A pair is stored only when it is seen more often than chance would give.
+  figures can't be converted: cascades detected before the upgrade are hidden, each comes back once
+  detection finds its pair again, and the rest are deleted after 30 days. A pair is stored only when it is seen more often than chance would give.
   Schedule `RailsErrorDashboard::CascadeDetectionJob` hourly with `lookback_hours: 24`; its default is now
   24, and overlapping windows no longer count twice. Until `db:migrate` has run, detection logs one line
   and does nothing. In `error_cascades`, each cascade gains `parent_occurrences`. See

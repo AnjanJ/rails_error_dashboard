@@ -12,11 +12,15 @@ module RailsErrorDashboard
     #   cascades[:parents]  # Errors that cause this one
     #   cascades[:children] # Errors this one causes
     class ErrorCascades
-      def self.call(error_id:, min_probability: 0.5)
+      # The lowest probability the error page shows. Patterns below it are
+      # deleted once they are no longer detected (Commands::DeleteCascadePatterns).
+      DEFAULT_MIN_PROBABILITY = 0.5
+
+      def self.call(error_id:, min_probability: DEFAULT_MIN_PROBABILITY)
         new(error_id, min_probability: min_probability).find_cascades
       end
 
-      def initialize(error_id, min_probability: 0.5)
+      def initialize(error_id, min_probability: DEFAULT_MIN_PROBABILITY)
         @error_id = error_id
         @min_probability = min_probability.to_f
       end

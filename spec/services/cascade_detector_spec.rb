@@ -402,6 +402,63 @@ RSpec.describe RailsErrorDashboard::Services::CascadeDetector do
     end
   end
 
+  # hardening-1-0-rc2/REQ-114. Retention isn't scheduled by the gem, so the job
+  # that stores patterns deletes the hidden ones too.
+  describe "the hidden patterns it deletes when it has finished" do
+    let(:patterns) { RailsErrorDashboard::CascadePattern }
+    let!(:hidden) { create(:cascade_pattern, cascade_probability: 0.1, last_detected_at: 31.days.ago) }
+
+    def detected_pair
+      parent = create(:error_log, error_type: "CleanupParent")
+      child = create(:error_log, error_type: "CleanupChild")
+      3.times do |index|
+        at = (10 + index * 10).minutes.ago
+        create(:error_occurrence, error_log: parent, occurred_at: at)
+        create(:error_occurrence, error_log: child, occurred_at: at + 5.seconds)
+      end
+      [ parent, child ]
+    end
+
+    it "deletes them when it found a pair, and when it found none (hardening-1-0-rc2/REQ-114)" do
+      expect(described_class.call(lookback_hours: 1)).to eq(detected: 0, updated: 0)
+      expect(patterns.exists?(hidden.id)).to be(false)
+
+      another = create(:cascade_pattern, cascade_probability: nil, last_detected_at: 31.days.ago)
+      detected_pair
+      expect(described_class.call(lookback_hours: 1)).to eq(detected: 1, updated: 0)
+      expect(patterns.exists?(another.id)).to be(false)
+    end
+
+    it "keeps a hidden pattern this run detected again (hardening-1-0-rc2/REQ-114)" do
+      parent, child = detected_pair
+      # Hidden before and after.
+      again = create(:cascade_pattern, parent_error: parent, child_error: child, frequency: 3, parent_occurrences: 97,
+                                       cascade_probability: 0.03, counted_until: 1.day.ago, last_detected_at: 31.days.ago)
+
+      expect(described_class.call(lookback_hours: 1)).to eq(detected: 0, updated: 1)
+
+      expect(again.reload).to have_attributes(frequency: 6, parent_occurrences: 100)
+    end
+
+    it "returns what it detected when the delete fails, and logs it (hardening-1-0-rc2/REQ-114)" do
+      detected_pair
+      failed = false
+      allow(patterns).to receive(:where).and_wrap_original do |original, *args|
+        if args.first.to_s.include?("cascade_probability")
+          failed = true
+          raise ActiveRecord::StatementInvalid, "delete refused"
+        end
+        original.call(*args)
+      end
+      allow(RailsErrorDashboard::Logger).to receive(:error)
+
+      expect(described_class.call(lookback_hours: 1)).to eq(detected: 1, updated: 0)
+
+      expect(failed).to be(true)
+      expect(RailsErrorDashboard::Logger).to have_received(:error).with(/hidden cascade patterns.*delete refused/i)
+    end
+  end
+
   # hardening-1-0-rc2/REQ-115. The window was read whole, and every delay of
   # every pair kept to be averaged at the end.
   describe "reading the window a slice at a time" do

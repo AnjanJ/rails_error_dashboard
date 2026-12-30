@@ -457,6 +457,7 @@ These are the statements, and why each stays:
 | The window's errors with a breadcrumb of the kind the page shows, 500 at a time | `Queries::DeprecationWarnings#aggregated_deprecations`, `Queries::NplusOneSummary#aggregated_patterns`, `Queries::CacheHealthSummary#aggregated_entries`, `Queries::ActionCableSummary#aggregated_channels`, `Queries::ActiveStorageSummary#aggregated_services`, `Queries::LlmHealthSummary#aggregated_models` | A page's memory stays at one batch, and its counts cover every error with such a breadcrumb |
 | The window's errors with job queue counts, or connection pool counts, in their system health, 500 at a time | `Queries::JobHealthSummary#aggregated_entries`, `Queries::DatabaseHealthSummary#aggregated_entries` | The same |
 | The rows retention deletes, 1,000 at a time | `RetentionCleanupJob.delete_with_dependents`, `.delete_old_occurrences`, and its other cleanups | The job's memory stays at one batch |
+| The cascade patterns the error page doesn't show, deleted 1,000 at a time by detection and by retention | `Commands::DeleteCascadePatterns.call` | The same |
 | The rows the backfills and the encoding scrub update, 1,000 at a time | `Commands::BackfillResolvedAt#call`, `Commands::BackfillEnvironments#call`, `Commands::ScrubInvalidEncoding#scrub_model` | The same |
 | The stored baselines and the event counts of 50 error types at a time | `Services::BaselineCalculator#stored_baselines`, `#events_by_pair` | The job's memory stays at one slice of the types |
 | The occurrences cascade detection looks through, an hour at a time | `Services::CascadeDetector#each_slice` | The job's memory stays at one hour of occurrences |
@@ -487,6 +488,7 @@ Prosopite.allow_stack_paths = [
   "rails_error_dashboard/queries/llm_health_summary",
   "jobs/rails_error_dashboard/retention_cleanup_job",
   "rails_error_dashboard/commands/upsert_cascade_pattern",
+  "rails_error_dashboard/commands/delete_cascade_patterns",
   "rails_error_dashboard/commands/backfill_resolved_at",
   "rails_error_dashboard/commands/backfill_environments",
   "rails_error_dashboard/commands/scrub_invalid_encoding",

@@ -152,6 +152,7 @@ require "rails_error_dashboard/commands/add_error_comment"  # Used internally by
 require "rails_error_dashboard/commands/find_or_increment_error"
 require "rails_error_dashboard/commands/find_or_create_application"
 require "rails_error_dashboard/commands/upsert_cascade_pattern"
+require "rails_error_dashboard/commands/delete_cascade_patterns"
 require "rails_error_dashboard/commands/upsert_baseline"
 require "rails_error_dashboard/commands/flush_swallowed_exceptions"
 require "rails_error_dashboard/commands/flush_rack_attack_events"

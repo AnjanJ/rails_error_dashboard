@@ -277,6 +277,14 @@ RSpec.describe "The share a cascade pattern stores" do
       expect(child.error_cascades[:parents]).to match([ include(error: parent, frequency: 3, parent_occurrences: 3) ])
     end
 
+    it "is deleted once it hasn't been found for 30 days (hardening-1-0-rc2/REQ-114)" do
+      run(start + 29.days - 1)
+      expect(patterns.count).to eq(1)
+
+      run(start + 29.days + 1)
+      expect(patterns.count).to eq(0)
+    end
+
     it "is left as it is while the pair isn't found (hardening-1-0-rc2/REQ-124)" do
       occur(parent, every(300, 3, from: start + 60))
 

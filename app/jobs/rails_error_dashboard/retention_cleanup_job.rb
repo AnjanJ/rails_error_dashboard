@@ -4,7 +4,8 @@ module RailsErrorDashboard
   # Background job to enforce the retention_days and occurrence_retention_days
   # configuration. Deletes error logs (and their associated records) not seen
   # for retention_days, then the occurrences of the errors still live that are
-  # older than occurrence_retention_days. Uses batch deletion (in_batches +
+  # older than occurrence_retention_days, and, whatever both are, the cascade
+  # patterns the error page doesn't show. Uses batch deletion (in_batches +
   # delete_all) for performance on large tables.
   #
   # Schedule this job daily via your preferred scheduler (SolidQueue, Sidekiq, cron).
@@ -86,16 +87,10 @@ module RailsErrorDashboard
       deleted
     end
 
-    # Locked by id, the order cascade detection writes them in: a DELETE takes
-    # them as it scans them (hardening-1-0-rc2/REQ-110).
     def self.delete_cascade_patterns_of(error_ids)
-      CascadePattern.where(parent_error_id: error_ids)
-                    .or(CascadePattern.where(child_error_id: error_ids))
-                    .in_batches(of: 1000) do |batch|
-        CascadePattern.transaction do
-          CascadePattern.where(id: batch.reorder(:id).lock.pluck(:id)).delete_all
-        end
-      end
+      Commands::DeleteCascadePatterns.call(
+        CascadePattern.where(parent_error_id: error_ids).or(CascadePattern.where(child_error_id: error_ids))
+      )
     end
     private_class_method :delete_cascade_patterns_of
 
@@ -169,6 +164,7 @@ module RailsErrorDashboard
       # After the errors, so only live errors' occurrences are left to delete.
       # It runs whatever happened above: each pass has its own rescue.
       @occurrences_deleted = expire_occurrences(config.occurrence_retention_days)
+      delete_hidden_cascade_patterns
       deleted_count
     end
 
@@ -223,6 +219,18 @@ module RailsErrorDashboard
     rescue => e
       RailsErrorDashboard::Logger.error("Occurrence retention failed: #{e.class} - #{e.message}")
       0
+    end
+
+    # The cascade patterns the error page doesn't show, whatever retention_days
+    # is: nil keeps errors, and these aren't errors. Detection deletes them too,
+    # but not on a host that has stopped running it (hardening-1-0-rc2/REQ-114).
+    def delete_hidden_cascade_patterns
+      deleted = Commands::DeleteCascadePatterns.hidden
+      if deleted > 0
+        RailsErrorDashboard::Logger.info("Retention cleanup: deleted #{deleted} hidden cascade patterns")
+      end
+    rescue => e
+      RailsErrorDashboard::Logger.error("Deleting hidden cascade patterns failed: #{e.class} - #{e.message}")
     end
 
     # Expire the storm batch ledger. Its only job is to make a replayed batch

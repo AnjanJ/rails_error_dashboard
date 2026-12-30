@@ -441,7 +441,7 @@ module RailsErrorDashboard
     # Find cascade patterns (what causes this error, what this error causes)
     # @param min_probability [Float] Minimum cascade probability (0.0-1.0), default 0.5
     # @return [Hash] {parents: Array, children: Array} of cascade patterns
-    def error_cascades(min_probability: 0.5)
+    def error_cascades(min_probability: Queries::ErrorCascades::DEFAULT_MIN_PROBABILITY)
       return { parents: [], children: [] } unless persisted?
       return { parents: [], children: [] } unless RailsErrorDashboard.configuration.enable_error_cascades
       return { parents: [], children: [] } unless defined?(Queries::ErrorCascades)

@@ -60,6 +60,7 @@ RSpec.describe "The guide for a host that runs Prosopite or Bullet" do
       Queries::DatabaseHealthSummary#aggregated_entries
       RetentionCleanupJob.delete_with_dependents
       RetentionCleanupJob.delete_old_occurrences
+      Commands::DeleteCascadePatterns.call
       Commands::BackfillResolvedAt#call
       Commands::BackfillEnvironments#call
       Commands::ScrubInvalidEncoding#scrub_model
@@ -81,7 +82,7 @@ RSpec.describe "The guide for a host that runs Prosopite or Bullet" do
       allowed = Dir[root.join("{lib,app}/**/*.rb")].select { |file| file.match?(pattern) }
                                                   .map { |file| Pathname(file).relative_path_from(root).to_s }
 
-      expect(allow_paths.size).to eq(21)
+      expect(allow_paths.size).to eq(22)
       expect(allowed).to match_array(named_methods.map(&source_of).uniq)
     end
 
@@ -310,6 +311,24 @@ RSpec.describe "The guide for a host that runs Prosopite or Bullet" do
         RailsErrorDashboard::CascadePattern.update_all(counted_until: 66.minutes.ago)
         Prosopite.allow_stack_paths = allow_paths
         expect(reported_from { expect(detecting.call).to eq(detected: 0, updated: 6) }).to eq([])
+      end
+
+      # hardening-1-0-rc2/REQ-114
+      it "deletes the hidden cascade patterns 1,000 at a time, and reports nothing once the guide's paths are allowed" do
+        ids = Array.new(46) { |index| create(:error_log, application: application, error_type: "HiddenPair#{index}").id }
+        old = 40.days.ago
+        rows = ids.permutation(2).first(2_000).map do |parent_id, child_id|
+          { parent_error_id: parent_id, child_error_id: child_id, frequency: 3, cascade_probability: 0.1,
+            last_detected_at: old, created_at: old, updated_at: old }
+        end
+        deleting = -> { expect(RailsErrorDashboard::Commands::DeleteCascadePatterns.hidden).to eq(2_000) }
+
+        RailsErrorDashboard::CascadePattern.insert_all(rows)
+        expect(reported_from(&deleting)).to eq(%w[rails_error_dashboard/commands/delete_cascade_patterns])
+
+        RailsErrorDashboard::CascadePattern.insert_all(rows)
+        Prosopite.allow_stack_paths = allow_paths
+        expect(reported_from(&deleting)).to eq([])
       end
 
       # hardening-1-0-rc2/REQ-109
