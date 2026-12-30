@@ -190,8 +190,10 @@ The "Co-occurring Errors" card shows up to 5 errors:
 ### What It Does
 
 Records pairs of errors where one often follows the other within 60 seconds:
-- **Parents** ("Triggered By" on the error page): errors that this error tends to follow
-- **Children** ("Triggers"): errors that tend to follow this error
+- **Parents** ("Came Before" on the error page): errors that this error tends to follow
+- **Children** ("Came After"): errors that tend to follow this error
+
+A cascade is a sequence in time, not a cause: two errors that share a cause follow each other too.
 
 ### How It Works
 
@@ -272,7 +274,7 @@ With cron, once a day:
 
 ### UI Display
 
-The "Error Cascades" card has up to two tables, "Triggered By" (parents) and "Triggers" (children). Each row shows:
+The "Error Cascades" card has up to two tables, "Came Before" (parents) and "Came After" (children). Each row shows:
 - Error type and message
 - Cascade probability percentage (red at 70% and up, yellow below)
 - Frequency
@@ -326,7 +328,7 @@ Fuzzy matching compares errors from the same platform only. This cannot be confi
 
 **Solution**: Use cascade detection:
 1. View the final error users see
-2. Check "Error Cascades" → "Triggered By"
+2. Check "Error Cascades" → "Came Before"
 3. Follow the chain back through each parent's own page
 4. Check whether fixing the first error stops the rest
 
@@ -400,7 +402,7 @@ Periodically:
 
 ### Cascade Detection
 - **Background Job**: Runs when your scheduler runs `CascadeDetectionJob`, never in a request
-- **Memory**: Loads one (error, time) pair for every occurrence in the lookback
+- **Memory**: Reads the lookback one hour at a time, each hour with the 60 seconds after it, as one (error, time) pair for every occurrence. Across the whole lookback it keeps two numbers for each pair of errors it finds: a count and a total delay
 - **Cleanup**: Retention cleanup deletes a cascade when it deletes either of its errors; nothing else expires them
 
 ## Troubleshooting

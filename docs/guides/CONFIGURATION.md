@@ -904,7 +904,7 @@ See [Advanced Error Grouping Guide](../features/ADVANCED_ERROR_GROUPING.md) for 
 
 ### Error Cascades
 
-Identify parent→child error relationships (error A causes error B).
+Find errors that often follow another within 60 seconds (parent→child): a sequence in time, not a cause.
 
 ```ruby
 RailsErrorDashboard.configure do |config|
