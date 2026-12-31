@@ -471,6 +471,10 @@ module RailsErrorDashboard
       def new_record_attributes
         attrs = @attributes.reject { |key, _| key.to_s.start_with?("_") }
         attrs = attrs.reverse_merge(resolved: false)
+        # The hash the group was looked up by, whatever the caller's attributes
+        # hold: under another, the next capture wouldn't find it
+        # (hardening-1-0-rc2/REQ-174).
+        attrs[:error_hash] = @error_hash if @error_hash.present?
 
         # The GROUP's occurred_at is clamped into the matching window, even
         # when the EVENT is older. A new row's last_seen_at is now, so the

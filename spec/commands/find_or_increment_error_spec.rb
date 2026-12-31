@@ -39,6 +39,26 @@ RSpec.describe RailsErrorDashboard::Commands::FindOrIncrementError do
       end
     end
 
+    # A group was looked up by the hash given and stored under the attributes',
+    # or under one ErrorLog's callback made, so the next call didn't find it.
+    context "when the attributes have no error_hash, or another one (hardening-1-0-rc2/REQ-174)" do
+      it "stores the hash it is given, and counts the next one on that group" do
+        attributes = base_attributes.except(:error_hash)
+        first = described_class.call(error_hash, attributes)
+        second = described_class.call(error_hash, attributes)
+
+        expect(first.reload).to have_attributes(error_hash: error_hash, occurrence_count: 2)
+        expect(second.id).to eq(first.id)
+        expect(attributes).not_to have_key(:error_hash)
+      end
+
+      it "stores the hash it is given over another in the attributes" do
+        row = described_class.call(error_hash, base_attributes.merge(error_hash: "another"))
+
+        expect(row.reload.error_hash).to eq(error_hash)
+      end
+    end
+
     context "when an unresolved match exists within 24h" do
       let!(:existing) do
         RailsErrorDashboard::ErrorLog.create!(
