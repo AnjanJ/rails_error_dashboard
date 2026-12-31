@@ -50,6 +50,30 @@ RSpec.describe "What the guides say about the limits accepted for 1.0" do
     expect(note).to include("keep their full path", "(from 1.0.0-rc.3)", "happens once", "Grouping is not affected")
   end
 
+  # A capture can take two groups in an order it can't choose
+  # (FindOrIncrementError#call), so no page may promise there are no deadlocks.
+  it "promises nowhere that RED can't deadlock, or that a write locks one row (hardening-1-0-rc2/REQ-173)" do
+    pages = Dir[root.join("{docs,_getting_started,_guides,_features,_reference}/**/*.md"), root.join("README.md")]
+    promise = /
+      prevents?\ deadlocks | (no|zero|never|without)\ deadlocks? | deadlock\ count\ \(should\ be\ 0\) |
+      locks?\ (a\ |one\ )?single\ (error\ )?row | never\ block\ each\ other
+    /xi
+
+    expect(pages.size).to be > 60
+    expect(pages.flat_map { |page| File.readlines(page).grep(promise).map { |line| "#{page.delete_prefix("#{root}/")}: #{line.strip}" } }).to eq([])
+  end
+
+  it "says how a capture can deadlock and what RED does then, in the multi-app guide (hardening-1-0-rc2/REQ-173)" do
+    page = "docs/MULTI_APP_PERFORMANCE.md"
+    detection = section.call(page, "### Deadlock Detection")
+
+    expect(detection).to include("A capture can hold two error groups, in an order it can't choose")
+    expect(detection).to include("in one order, by id", "tried again for up to #{limit}")
+    [ detection, section.call(page, "### Problem: Deadlocks") ].each do |text|
+      expect(text).to include("(TROUBLESHOOTING.md#a-deadlock-on-mysql)")
+    end
+  end
+
   describe "SQLite before Rails 8" do
     writers = section.call("docs/guides/DATABASE_OPTIMIZATION.md", "#### Several writers at once")
 

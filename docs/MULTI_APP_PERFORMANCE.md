@@ -14,11 +14,11 @@ Multi-app support is designed for high-concurrency scenarios with multiple Rails
 
 ### Key Design Decisions
 
-1. **Row-Level Locking**: Uses pessimistic locking scoped to `(application_id, error_hash)` - apps never block each other
+1. **Row-Level Locking**: A capture locks the rows of its own error, found by `(application_id, error_hash)`, not the table. Captures of the same error take turns. On MySQL a lock can also cover the gap beside a row, so captures of two new errors can wait for each other
 2. **Application Lookups by Name**: each capture finds its application by name, one query on a unique index. `Rails.cache` isn't used, so an error is recorded under the right application whatever state your cache is in
 3. **Composite Indexes**: Optimized indexes on `[application_id, occurred_at]` and `[application_id, resolved]`
 4. **Per-App Deduplication**: Error hashes include application_id to track same errors independently across apps
-5. **One Row per Write**: each write locks a single error row. Two processes creating the same new error at once are stopped by a unique index on the error group (PostgreSQL and SQLite) and a retry on `RecordNotUnique`
+5. **One Group per Error**: two processes creating the same new error at once are stopped by a unique index on the error group (on MySQL from 1.0.0-rc.2) and a retry on `RecordNotUnique`
 
 ## Database Performance
 
@@ -139,13 +139,17 @@ SELECT deadlocks FROM pg_stat_database
 WHERE datname = current_database();
 ```
 
-**Target**: Zero deadlocks
+**Target**: a count that stays low. A few are possible, and RED recovers from most of them:
+- A capture can hold two error groups, in an order it can't choose: it reopens one, for example, and
+  counts on another. It can then deadlock with another write that needs the same two.
+- RED's other writers of several groups (storm flushes, deletes, cascade detection) lock them in one
+  order, by id, so they wait for each other in turn.
+- A capture the database ends as a deadlock is tried again for up to `capture_connection_timeout` (0.1 s)
+  after the first one. PostgreSQL looks for a deadlock only after `deadlock_timeout` (1 s), so there it is
+  usually tried again once. RED's jobs are also retried by the queue.
 
-Our design prevents deadlocks by:
-- Applications table is READ-ONLY after setup
-- Error writes lock single row only
-- A unique index on the error group (PostgreSQL and SQLite) plus a retry on `RecordNotUnique`
-  stops duplicate groups
+[A Deadlock on MySQL](TROUBLESHOOTING.md#a-deadlock-on-mysql) says when a capture or a batch delete can
+still fail, and what to do.
 
 ## Rails Application Monitoring
 
@@ -244,7 +248,7 @@ end
 
 **Targets**:
 - Sequential: 5-10ms per write
-- Concurrent: No deadlocks, similar per-write time
+- Concurrent: similar per-write time
 - Should see occurrence_count increments (not duplicates)
 
 ## Production Monitoring
@@ -267,7 +271,7 @@ end
 
 4. **Database Metrics**
    - Lock wait time
-   - Deadlock count (should be 0)
+   - Deadlock count (should stay low; look into a rise)
    - Index scan ratio (vs sequential scans)
 
 ### New Relic / APM Integration
@@ -341,7 +345,7 @@ Use this checklist to verify multi-app performance:
 - [ ] `pg_stat_statements` enabled (PostgreSQL)
 - [ ] Index scan ratio > 95%
 - [ ] Cache hit ratio > 99%
-- [ ] Zero deadlocks in production
+- [ ] Deadlock count is low and not rising
 
 ### Rails Application Layer
 
@@ -407,10 +411,13 @@ Rails.cache.read("test") # Should return "value"
 grep "deadlock detected" /var/log/postgresql/postgresql-*.log
 ```
 
+On MySQL, `SHOW ENGINE INNODB STATUS` shows the latest one.
+
 **Solutions**:
-1. Verify `FindOrIncrementError#find_unresolved` uses `.lock`
-2. Check for custom queries that bypass row-level locking
-3. Review transaction isolation level (should be READ COMMITTED)
+1. A few that name RED's tables are expected under load, and RED tries again: see
+   [A Deadlock on MySQL](TROUBLESHOOTING.md#a-deadlock-on-mysql)
+2. Check for queries of your own that write to several of RED's error rows; lock them in order of `id`
+3. Look for long transactions that hold RED's rows
 
 ### Problem: Ungranted Locks
 
