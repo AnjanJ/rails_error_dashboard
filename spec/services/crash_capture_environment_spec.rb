@@ -107,7 +107,7 @@ RSpec.describe RailsErrorDashboard::Services::CrashCapture, "a crash's environme
   end
 
   it "is left out while the column isn't migrated (hardening-1-0-rc2/REQ-176)" do
-    allow(logs).to receive(:column_names).and_return(logs.column_names - [ "environment" ])
+    stub_column_names(logs, without: %w[environment])
     crash_in("uat")
     import_in("uat")
 
