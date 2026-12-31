@@ -466,6 +466,14 @@ counts, and an error in such a file starts a new group whenever the directory's 
 
 `custom_fingerprint` replaces the default recipe, as it did in 1.0.0-rc.1.
 
+A crash that `enable_crash_capture` imports on the next boot has a recipe of its own: its class, its
+message with changing values (such as IDs, timestamps and numbers of four or more digits) replaced, and
+its first three frames outside gems and Ruby's library, each as its path and method name without the
+line number. An engine's frame keeps the engine's name (from 1.0.0-rc.3), so its `app/models/invoice.rb`
+isn't your app's. A crash that finds no group under its fingerprint looks for one under the form used
+before 1.0.0-rc.3 and moves it to the current one, unless your app has a file of the name that form gave
+the engine's. `custom_fingerprint` isn't called for a crash.
+
 A row your own code inserts with `ErrorLog.create!` and no `error_hash` is grouped by an older rule, which
 reads each path from its last `app/` on, so an engine's `app/models/invoice.rb` counts as your app's file
 of that name.
