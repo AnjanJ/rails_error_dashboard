@@ -1836,57 +1836,57 @@ and chaos on the combined branch before a push.
   - Test: 200 flushes on 4 connections that open their groups together: no refusal on MySQL (70 before)
   - After: T145
   - Done when: the specs on SQLite, PostgreSQL and MySQL, Rails 7.2 and 8.1 → 0 failures
-- [ ] **T147** Frames under a release directory are relative to it (option 2) → REQ-147, REQ-154
+- [x] **T147** Frames under a release directory are relative to it (option 2) → REQ-147, REQ-154
   - Files: error_hash_generator.rb, backtrace_processor.rb, the frame readers (View Source, repository links, categories), crash_capture.rb, the async job's arguments, their specs, docs
   - Test: the research's six-error repro on releases/<ts>, releases/<n> and app-<sha>: 0 new groups on a later deploy (5 before); a fixed-path live hash unchanged; engine lib/ crashes keep their group; a job queued on one release and stored on the next keeps the old release's paths
   - After: T141
   - Done when: the specs on SQLite, PostgreSQL and MySQL → 0 failures, and chaos
-- [ ] **T148** A capture survives two deadlocks during a delete on MySQL → REQ-155
+- [x] **T148** A capture survives two deadlocks during a delete on MySQL → REQ-155
   - Files: log_error.rb, find_or_increment_error.rb, their specs
   - Test: measure at a realistic delete rate, then the 25 s stress loses 0 captures on MySQL (1-10 before)
   - After: T123
   - Done when: the specs on all three → 0 failures
-- [ ] **T149** A backdated capture finds its group → REQ-156
+- [x] **T149** A backdated capture finds its group → REQ-156
   - Files: find_or_increment_error.rb (window_for_attributes), its spec
   - Test: a backdated capture joins its group on PostgreSQL (lost before)
   - After: none
   - Done when: the specs on all three → 0 failures
-- [ ] **T150** A partial batch delete says how many went → REQ-157
+- [x] **T150** A partial batch delete says how many went → REQ-157
   - Files: errors_controller.rb, the eleven locales, its spec
   - Test: the flash names the count after a failure part way (fails before)
   - After: T125
   - Done when: the specs on all three → 0 failures
-- [ ] **T151** expire_errors reports a partial failure → REQ-158
+- [x] **T151** expire_errors reports a partial failure → REQ-158
   - Files: retention_cleanup_job.rb, its spec
   - Test: after a failure past the first batch it returns the count and clears the cache (fails before)
   - After: T125
   - Done when: the specs on all three → 0 failures
-- [ ] **T152** Claims a retention run finishes count as the delete's → REQ-159
+- [x] **T152** Claims a retention run finishes count as the delete's → REQ-159
   - Files: batch_delete_errors.rb, retention_cleanup_job.rb, their specs
   - Test: a delete whose claim retention finishes counts and announces all its groups (fails before)
   - After: T123
   - Done when: the specs on all three → 0 failures
-- [ ] **T153** The release timeline and webhooks ignore claimed groups → REQ-160
+- [x] **T153** The release timeline and webhooks ignore claimed groups → REQ-160
   - Files: the release timeline query, the webhook payload builder, their specs
   - Test: a claimed group adds no new error to the timeline and no deleting: hash to a payload (fails before)
   - After: T123
   - Done when: the specs on all three → 0 failures
-- [ ] **T154** A connection lost mid-query keeps the crash file → REQ-161
+- [x] **T154** A connection lost mid-query keeps the crash file → REQ-161
   - Files: crash_capture.rb, its spec
   - Test: ConnectionFailed during an import keeps the file and stops (fails before)
   - After: T140
   - Done when: the specs on all three → 0 failures
-- [ ] **T155** Crash files are 0600 → REQ-162
+- [x] **T155** Crash files are 0600 → REQ-162
   - Files: crash_capture.rb, the guides, its spec
   - Test: a written crash file is mode 0600 (0644 before); the guide's shared-directory note
   - After: T140
   - Done when: the specs on SQLite → 0 failures
-- [ ] **T156** A capture's cache reads are bounded → REQ-163
+- [x] **T156** A capture's cache reads are bounded → REQ-163
   - Files: the live-update cache calls, dashboard_cache.rb, their specs
   - Test: with a store that hangs, a sync capture with live updates on waits at most the bound (4 s before)
   - After: T131
   - Done when: the specs on all three → 0 failures
-- [ ] **T157** The upgrade notes name the 7.2 job change → REQ-164
+- [x] **T157** The upgrade notes name the 7.2 job change → REQ-164
   - Files: docs/UPGRADING.md and its Jekyll copy, a docs spec
   - Test: the note is there (fails before)
   - After: T137
@@ -1896,17 +1896,17 @@ and chaos on the combined branch before a push.
   - Test: T126's load harness at 0.1, 0.25, 0.5 and 1 s, and the immediate-mode recipe; options with host-visible cost
   - After: T126
   - Done when: the maintainer has chosen
-- [ ] **T159** Chat and issue text formats counts → REQ-166
+- [x] **T159** Chat and issue text formats counts → REQ-166
   - Files: the channel message builders, the issue comment builder, their specs
   - Test: 1,234 in each human-readable text, the raw field unchanged (fails before)
   - After: T121b
   - Done when: the specs on all three → 0 failures
-- [ ] **T160** The retention task previews everything it prunes → REQ-167
+- [x] **T160** The retention task previews everything it prunes → REQ-167
   - Files: lib/tasks/error_dashboard.rake, its spec, the docs
   - Test: every pruned table is counted in the preview, and the job runs after a yes even when only those have rows (fails before)
   - After: T120
   - Done when: the specs on all three → 0 failures
-- [ ] **T161** A crash file that can't be deleted is imported once → REQ-168
+- [x] **T161** A crash file that can't be deleted is imported once → REQ-168
   - Files: crash_capture.rb, its spec, the guides
   - Test: three boots with an undeletable crash file give occurrence_count 1 (3 before)
   - After: T155
@@ -1916,6 +1916,11 @@ and chaos on the combined branch before a push.
   - Test: a capture's wait with a pubsub that sleeps 1 s or refuses; options with cost and risk
   - After: T156
   - Done when: the maintainer has chosen
+- [x] **T163** Live updates pause after a failed publish, and never loop → REQ-169 amended, REQ-170
+  - Files: error_broadcaster.rb, the capture's broadcast call, REAL_TIME_UPDATES.md and its copy, their specs
+  - Test: a refused publish sets the 60 s pause (it doesn't today); a Solid Cable writer failure stores 1 occurrence, not 601
+  - After: T156
+  - Done when: the specs on SQLite, PostgreSQL and MySQL → 0 failures
 - Reworks of held branches, before they land (done 2026-12-31, all landed on fix/rc3-known-defects): T132 (REQ-141 amended: no form limit on links, the column's limit,
   the NUL byte, the issue number and the dump note); T130 (the two lambdas wrapped); T128 (the two name chains,
   the atomic crash write moves to T140); T115b (upgrade-note line, REQ-131 note); REQ-137's note in the guide.

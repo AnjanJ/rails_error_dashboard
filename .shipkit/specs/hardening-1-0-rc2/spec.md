@@ -960,6 +960,11 @@ which we know isnt working as expected"). rc.3 now adds one migration (REQ-124).
   options brought to the maintainer.
 
   Found 2026-12-31 by T156, by reading: the broadcast runs on the capture thread.
+- **REQ-170.** A failure inside the cable adapter shall never be captured and broadcast in a loop.
+
+  Found 2026-12-31 by T162: with Solid Cable 4.1's writes failing while RED's database is up, one host error became
+  601 stored occurrences in 5 s with storm protection off (32, then a stop, with it on).
+- **REQ-169 amended.** After a failed or slow publish, live updates shall pause for 60 s, as the guide says.
 - **REQ-148 amended (names).** A crash file, kept or set aside, shall never be overwritten by a later one: two crashes
   of processes with the same pid (pid 1 in a container, every restart) leave two files.
 
