@@ -44,7 +44,7 @@
       <div class="col-md-4">
         <div class="card text-center">
           <div class="card-body">
-            <div class="display-6 text-info"><%= @errors_with_jobs %></div>
+            <div class="display-6 text-info"><%= red_number(@errors_with_jobs) %></div>
             <small class="text-muted"><%= red_t("red.health.job.stats.errors_with_jobs") %></small>
           </div>
         </div>
@@ -53,7 +53,7 @@
         <div class="card text-center">
           <div class="card-body">
             <% failed_color = @total_failed > 0 ? "danger" : "success" %>
-            <div class="display-6 text-<%= failed_color %>"><%= @total_failed %></div>
+            <div class="display-6 text-<%= failed_color %>"><%= red_number(@total_failed) %></div>
             <small class="text-muted"><%= red_t("red.health.job.stats.total_failed") %></small>
           </div>
         </div>
@@ -61,7 +61,7 @@
       <div class="col-md-4">
         <div class="card text-center">
           <div class="card-body">
-            <div class="display-6 text-secondary"><%= @adapters_detected.size %></div>
+            <div class="display-6 text-secondary"><%= red_number(@adapters_detected.size) %></div>
             <small class="text-muted"><%= red_t("red.health.job.stats.adapters_detected") %></small>
           </div>
         </div>
@@ -73,9 +73,9 @@
         <h5 class="mb-0">
           <i class="bi bi-cpu text-info me-2"></i>
           <%= red_t("red.health.job.table.title") %>
-          <span class="badge bg-info"><%= @errors_with_jobs %></span>
+          <span class="badge bg-info"><%= red_number(@errors_with_jobs) %></span>
         </h5>
-        <small class="text-muted"><%== @pagy.info_tag %></small>
+        <small class="text-muted"><%== red_pager_info(@pagy) %></small>
       </div>
       <div class="card-body p-0">
         <div class="table-responsive">
@@ -98,7 +98,7 @@
                   <td>
                     <% failed = entry[:failed] || entry[:errored] || 0 %>
                     <% if failed > 0 %>
-                      <span class="badge bg-danger"><%= failed %></span>
+                      <span class="badge bg-danger"><%= red_number(failed) %></span>
                     <% else %>
                       <span class="text-success">0</span>
                     <% end %>
@@ -106,22 +106,22 @@
                   <td>
                     <% case entry[:adapter] %>
                     <% when "sidekiq" %>
-                      <%= entry[:enqueued] %> <%= red_t("red.health.job.table.enqueued") %>
+                      <%= red_number(entry[:enqueued]) %> <%= red_t("red.health.job.table.enqueued") %>
                     <% when "solid_queue" %>
-                      <%= entry[:ready] %> <%= red_t("red.health.job.table.ready") %>
+                      <%= red_number(entry[:ready]) %> <%= red_t("red.health.job.table.ready") %>
                     <% when "good_job" %>
-                      <%= entry[:queued] %> <%= red_t("red.health.job.table.queued") %>
+                      <%= red_number(entry[:queued]) %> <%= red_t("red.health.job.table.queued") %>
                     <% end %>
                   </td>
                   <td>
                     <small class="text-muted">
                       <% case entry[:adapter] %>
                       <% when "sidekiq" %>
-                        <%= red_t("red.health.job.table.other_stats_sidekiq", dead: entry[:dead], retry: entry[:retry], workers: entry[:workers]) %>
+                        <%= red_t("red.health.job.table.other_stats_sidekiq", dead: red_number(entry[:dead]), retry: red_number(entry[:retry]), workers: red_number(entry[:workers])) %>
                       <% when "solid_queue" %>
-                        <%= red_t("red.health.job.table.other_stats_solid_queue", claimed: entry[:claimed], blocked: entry[:blocked], scheduled: entry[:scheduled]) %>
+                        <%= red_t("red.health.job.table.other_stats_solid_queue", claimed: red_number(entry[:claimed]), blocked: red_number(entry[:blocked]), scheduled: red_number(entry[:scheduled])) %>
                       <% when "good_job" %>
-                        <%= red_t("red.health.job.table.other_stats_good_job", finished: entry[:finished]) %>
+                        <%= red_t("red.health.job.table.other_stats_good_job", finished: red_number(entry[:finished])) %>
                       <% end %>
                     </small>
                   </td>

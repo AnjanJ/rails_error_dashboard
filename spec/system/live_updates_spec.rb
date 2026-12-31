@@ -87,7 +87,7 @@ RSpec.describe "Live updates in the browser", type: :system do
     row = find("tr", text: marker, wait: 10)
 
     # Only the layout's formatter sets data-showing-relative; the server
-    # renders a bare time_ago_in_words in the host app's locale.
+    # renders the same words in the configured language, without a click handler.
     expect(row).to have_css(".local-time-ago[data-showing-relative='true']")
 
     # A click inside a row also navigates to the error (the row handler on

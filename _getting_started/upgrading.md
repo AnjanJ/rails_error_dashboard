@@ -78,7 +78,7 @@ links to its full notes in the [CHANGELOG](https://github.com/AnjanJ/rails_error
 | [0.16.2](https://github.com/AnjanJ/rails_error_dashboard/blob/main/CHANGELOG.md#0162-2026-10-22) | No action. |
 | [0.17.0](https://github.com/AnjanJ/rails_error_dashboard/blob/main/CHANGELOG.md#0170-2026-10-29) | No migrations. Live updates stay off until you set `enable_live_updates = true`; a custom index view that subscribed to the old streams must render `red_live_updates_tags` instead, as in [Real-time updates](/rails_error_dashboard/docs/guides/real-time-updates/#upgrading-to-0170). API-only apps: RED no longer adds app-wide sessions or cookies, and the dashboard's cookie is `_rails_error_dashboard_session`. With `async_logging` and `custom_fingerprint` both on, custom-fingerprinted groups restart once. Messages over 10,000 characters and params over about 64 KB are cut, with a marker. |
 | [0.18.0](https://github.com/AnjanJ/rails_error_dashboard/blob/main/CHANGELOG.md#0180-2026-10-31) | No migrations. If you use `webhook_urls`, three event names change and every post gains fields: see [Webhook changes in 0.18.0](#webhook-changes-in-0180). Several things are deprecated, none of which stops your app booting: see [Deprecations in 0.18.0](#deprecations-in-0180). |
-| 1.0.0 | Needs Rails 7.2 and Ruby 3.3. See [0.x to 1.0](#0x-to-10). Run the installer and `db:migrate`, as in [The upgrade](#the-upgrade): three new migrations from 1.0.0-rc.2, listed in [The steps](#the-steps). On MySQL and MariaDB, code of yours that copies an error log's attributes into `insert_all` must leave out the new `group_identity` column, which MySQL refuses to write. Optional: a fresh install's `user_id` columns are `bigint` from 1.0.0-rc.2, and an existing install keeps its own; to store user IDs over 2,147,483,647 on PostgreSQL or MySQL, [widen `user_id` to bigint](#widen-user_id-to-bigint). |
+| 1.0.0 | Needs Rails 7.2 and Ruby 3.3. See [0.x to 1.0](#0x-to-10). Run the installer and `db:migrate`, as in [The upgrade](#the-upgrade): three new migrations from 1.0.0-rc.2 and one more from 1.0.0-rc.3, listed in [The steps](#the-steps). On MySQL and MariaDB, code of yours that copies an error log's attributes into `insert_all` must leave out the new `group_identity` column, which MySQL refuses to write. If you schedule `CascadeDetectionJob`, give it `lookback_hours: 24`, still hourly. Optional: a fresh install's `user_id` columns are `bigint` from 1.0.0-rc.2, and an existing install keeps its own; to store user IDs over 2,147,483,647 on PostgreSQL or MySQL, [widen `user_id` to bigint](#widen-user_id-to-bigint). |
 
 ## 0.x to 1.0
 
@@ -158,6 +158,64 @@ Nothing in [docs/PUBLIC_API.md](https://github.com/AnjanJ/rails_error_dashboard/
   twice, carried none, or spelled it `[Rails Error Dashboard]` now start with `[RailsErrorDashboard]`, once,
   and a deprecation warning starts `[RailsErrorDashboard] DEPRECATION:`. If a log filter or alert of yours
   matches the old spelling, change it.
+- **A cascade's probability is a share** (from 1.0.0-rc.3). It is how many of the earlier error's occurrences
+  the later one followed, from 0% to 100%, and the error page shows both numbers. Before, a cascade that
+  happened every time fell to 52% and then 36% over three hourly runs, and one could show over 100%. Those
+  figures can't be converted: cascades detected before the upgrade are hidden, each comes back once
+  detection finds its pair again, and the rest are deleted after 30 days. A pair is stored only when it is seen more often than chance would give.
+  Schedule `RailsErrorDashboard::CascadeDetectionJob` hourly with `lookback_hours: 24`; its default is now
+  24, and overlapping windows no longer count twice. A 1-hour lookback keeps out weaker cascades onto
+  frequent errors that a 24-hour lookback stores: when both errors happen 10 times an hour and the later
+  one follows 6 of those 10, only the 24-hour lookback stores the pair. Until `db:migrate` has run,
+  detection logs one line and does nothing. In `error_cascades`, each cascade gains `parent_occurrences`. See
+  [Error Cascades](/rails_error_dashboard/docs/features/advanced-error-grouping/#error-cascades).
+- **An app imports only its own crash files** (from 1.0.0-rc.3), when `enable_crash_capture` is on. Before, the
+  first app on a machine to boot imported every app's crashes from the temp directory. A crash file from before
+  1.0.0-rc.2 that is still in the temp directory doesn't say whose it is, so it is left there: boot the app
+  once on its old version first if it has just crashed. See
+  [Process Crash Capture](/rails_error_dashboard/docs/features/#process-crash-capture-v040).
+- **Only the user that wrote a crash file can read it** (from 1.0.0-rc.3), when `enable_crash_capture` is on.
+  Before, the umask decided, and usually every user of the machine could. A job worker that runs as another
+  user no longer imports the web server's crashes; the web server does, on its next boot. To let the worker
+  import them, see "Who can read them" under [Process Crash Capture](/rails_error_dashboard/docs/features/#process-crash-capture-v040).
+- **Code beside the app in a release directory keeps its groups across deploys** (from 1.0.0-rc.3). This
+  concerns an app whose `Rails.root` is below the directory each deploy creates, such as
+  `releases/20261230101010/apps/web` in a monorepo. An error raised in an engine, a path gem or a script
+  outside `apps/web` started a new group on every deploy; now its path is counted and stored from
+  `Rails.root`, as `../../engines/bill/lib/bill.rb`. The deploy that brings the upgrade starts those groups
+  once more, as every deploy did, and later ones don't. Nothing changes for an app deployed to the same
+  path every time. See [Grouping](https://github.com/AnjanJ/rails_error_dashboard/blob/main/docs/PUBLIC_API.md#grouping).
+- **Storm counts queued before the upgrade keep their full path** (from 1.0.0-rc.3). An error first
+  recorded by a storm flush now shows its file from `Rails.root`, as other errors do. A flush that the old
+  version had queued, and the new one runs, still shows the server's full path, such as
+  `/srv/shop/releases/20261230101010/app/models/cart.rb`. This happens once, for the jobs waiting in the
+  queue during that deploy. Grouping is not affected, and there is nothing to do.
+- **An engine's crash is no longer in the group of your app's file of the same name** (from 1.0.0-rc.3), when
+  `enable_crash_capture` is on. A crash in `engines/bill/app/models/invoice.rb` was counted as one in your
+  app's `app/models/invoice.rb` when both had the same class and message. So was one in the `lib/` file of an
+  engine beside the app, as in a monorepo. If your app has a file of that name, the engine's crash starts a
+  new group once, and the old group stays your app's. If your app has no file of that name, the engine's
+  crash keeps its group. Your app's own crashes keep theirs.
+- **A crash is stored under the environment that raised it** (from 1.0.0-rc.3), when `enable_crash_capture` is
+  on. Before, it was stored with none, so the environment filter didn't find it, and environments that share a
+  database shared its group. A crash seen in two environments now makes two groups. A group from before the
+  upgrade goes, with its count, to the environment that crashes that way first. A crash file from before the
+  upgrade names no environment: its crash gets the one of the process that imports it.
+- **An engine's lines in a backtrace name the engine** (from 1.0.0-rc.3). This concerns an engine or a path gem
+  outside `Rails.root`, as in a monorepo. Its `app/models/invoice.rb` was stored and shown as
+  `app/models/invoice.rb`, and View Source opened your app's file of that name if there was one. It is now
+  `../../engines/bill/app/models/invoice.rb`, and View Source and the repository link lead to the engine's
+  file. Grouping doesn't change. Errors stored before the upgrade keep their old lines. If you
+  set `config.root` to a symlink yourself, an engine's lines stay as they were: set it to the real path.
+- **On Rails 7.2, RED's own jobs reach the queue at once** (from 1.0.0-rc.3), as on 8.0 and 8.1. Rails 7.2
+  held a job enqueued inside a transaction until your commit with most queue adapters, Sidekiq's and Solid
+  Queue's among them, so a rollback dropped it. RED's jobs no longer follow `enqueue_after_transaction_commit`.
+  Your own jobs keep your setting. With `isolate_capture_writes` on, the default, there is nothing to do: a
+  capture inside your transaction waits for it to end, and enqueues its jobs then. With
+  `config.isolate_capture_writes = false`, a capture is written inside your transaction, and with a queue
+  outside that database (Redis, or Solid Queue in a database of its own) its notification job can run before
+  your transaction commits the error's row. The job then finds no error, sends nothing and isn't tried again.
+  Leave `isolate_capture_writes` on if you rely on those notifications.
 
 ### The steps
 
@@ -167,7 +225,8 @@ Nothing in [docs/PUBLIC_API.md](https://github.com/AnjanJ/rails_error_dashboard/
    migrations: one adds the two columns behind the unverified mark above; on PostgreSQL, one rebuilds the
    group-identity index if a failed build left it invalid or missing; on MySQL and MariaDB, one adds a
    `group_identity` column with a unique index. The last two merge duplicate error groups before they build
-   the index, and do nothing on other databases. To try a release candidate, name its version exactly as
+   the index, and do nothing on other databases. From 1.0.0-rc.3 it copies a fourth, which adds two columns
+   to the cascade patterns table on every database. To try a release candidate, name its version exactly as
    RubyGems lists it, because Bundler takes a prerelease only when the Gemfile names one.
 4. Run `bin/rails rails_error_dashboard:verify`, then deploy.
 

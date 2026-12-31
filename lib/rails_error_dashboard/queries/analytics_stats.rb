@@ -18,7 +18,7 @@ module RailsErrorDashboard
       def call
         # Cache analytics data for 5 minutes to reduce database load
         # Cache key includes the days parameter and the cache generation
-        Rails.cache.fetch(cache_key, expires_in: 5.minutes) do
+        Services::DashboardCache.fetch(cache_key, expires_in: 5.minutes) do
           {
             days: @days,
             error_stats: error_statistics,

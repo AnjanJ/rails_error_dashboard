@@ -42,7 +42,7 @@
             <li><%= red_t("red.errors.rack_attack_page.how_enabled_html", option: content_tag(:code, "enable_rack_attack_tracking = true")) %></li>
             <li><%= red_t("red.errors.rack_attack_page.how_installed") %></li>
             <li><%= red_t("red.errors.rack_attack_page.how_recorded") %></li>
-            <li><%= red_t("red.errors.rack_attack_page.how_buffered", seconds: RailsErrorDashboard.configuration.rack_attack_flush_interval) %></li>
+            <li><%= red_t("red.errors.rack_attack_page.how_buffered", seconds: red_number(RailsErrorDashboard.configuration.rack_attack_flush_interval)) %></li>
           </ul>
         </div>
       </div>
@@ -52,7 +52,7 @@
       <div class="col-md-3">
         <div class="card text-center">
           <div class="card-body">
-            <div class="display-6 text-warning"><%= @unique_rules %></div>
+            <div class="display-6 text-warning"><%= red_number(@unique_rules) %></div>
             <small class="text-muted"><%= red_t("red.errors.rack_attack_page.unique_rules") %></small>
           </div>
         </div>
@@ -60,7 +60,7 @@
       <div class="col-md-3">
         <div class="card text-center">
           <div class="card-body">
-            <div class="display-6 text-danger"><%= @total_events %></div>
+            <div class="display-6 text-danger"><%= red_number(@total_events) %></div>
             <small class="text-muted"><%= red_t("red.errors.rack_attack_page.total_events") %></small>
           </div>
         </div>
@@ -68,7 +68,7 @@
       <div class="col-md-3">
         <div class="card text-center">
           <div class="card-body">
-            <div class="display-6 text-info"><%= @unique_ips %></div>
+            <div class="display-6 text-info"><%= red_number(@unique_ips) %></div>
             <small class="text-muted"><%= red_t("red.errors.rack_attack_page.unique_ips") %></small>
           </div>
         </div>
@@ -76,7 +76,7 @@
       <div class="col-md-3">
         <div class="card text-center">
           <div class="card-body">
-            <div class="display-6 text-primary"><%= @ai_events %></div>
+            <div class="display-6 text-primary"><%= red_number(@ai_events) %></div>
             <small class="text-muted"><%= red_t("red.errors.rack_attack_page.ai_events") %></small>
           </div>
         </div>
@@ -99,9 +99,9 @@
         <h5 class="mb-0">
           <i class="bi bi-shield-exclamation text-warning me-2"></i>
           <%= red_t("red.errors.rack_attack_page.all_title") %>
-          <span class="badge bg-warning text-dark"><%= @unique_rules %></span>
+          <span class="badge bg-warning text-dark"><%= red_number(@unique_rules) %></span>
         </h5>
-        <small class="text-muted"><%== @pagy.info_tag %></small>
+        <small class="text-muted"><%== red_pager_info(@pagy) %></small>
       </div>
       <div class="card-body p-0">
         <div class="table-responsive">
@@ -132,8 +132,8 @@
                         literal and only the display goes through a key. %>
                     <span class="badge bg-<%= type_color %>"><%= red_t("red.errors.rack_attack_page.match_type.#{event[:match_type]}") %></span>
                   </td>
-                  <td><strong><%= event[:count] %></strong></td>
-                  <td><%= event[:unique_ips] %></td>
+                  <td><strong><%= red_number(event[:count]) %></strong></td>
+                  <td><%= red_number(event[:unique_ips]) %></td>
                   <td><code><%= event[:top_path] %></code></td>
                   <td>
                     <% if event[:top_agent].present? %>
@@ -142,7 +142,7 @@
                       <span class="badge <%= event[:ai_count].to_i.positive? ? "bg-primary" : "bg-light text-dark" %>"
                             title="<%= event[:top_agent] %>"><%= truncate(event[:top_agent], length: 22) %></span>
                       <% if event[:unique_agents].to_i > 1 %>
-                        <small class="text-muted">+<%= event[:unique_agents].to_i - 1 %></small>
+                        <small class="text-muted">+<%= red_number(event[:unique_agents].to_i - 1) %></small>
                       <% end %>
                     <% else %>
                       <span class="text-muted">&mdash;</span>

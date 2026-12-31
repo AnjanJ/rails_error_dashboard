@@ -25,7 +25,7 @@ module RailsErrorDashboard
 
       # Add recurrence comment
       comment = "**Reopened** — error recurred.\n\n"
-      comment += "- **Occurrences:** #{error.occurrence_count}\n"
+      comment += "- **Occurrences:** #{I18nStore.number(error.occurrence_count)}\n"
       comment += "- **Last seen:** #{error.last_seen_at&.utc&.strftime("%Y-%m-%d %H:%M:%S UTC")}"
       comment += "\n\n---\n*[RED](https://github.com/AnjanJ/rails_error_dashboard) (Rails Error Dashboard)*"
 

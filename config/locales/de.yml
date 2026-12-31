@@ -8,6 +8,19 @@
 # here that do not exist there — run bin/i18n-check after editing.
 de:
   red:
+    number:
+      delimiter: "."
+      decimal: ","
+      size:
+        bytes:
+          one: "%{count} Byte"
+          other: "%{count} Bytes"
+        kb: "%{value} KB"
+        mb: "%{value} MB"
+        gb: "%{value} GB"
+        tb: "%{value} TB"
+        pb: "%{value} PB"
+        eb: "%{value} EB"
     common:
       not_available: K. A.
       close: Schließen
@@ -131,6 +144,7 @@ de:
           errors_html:
             one: "%{value} Fehler"
             other: "%{value} Fehler"
+          capped_count: "%{count}+"
           unresolved_html: "%{value} offen"
           all_time: Gesamter Zeitraum
         spike:
@@ -402,8 +416,8 @@ de:
         bursts_title: Fehlerausbrüche
         bursts_window: "(Letzte %{days} Tage)"
         bursts_hint: Fehlerausbrüche sind schnelle Folgen, bei denen mehrere Fehler
-          innerhalb von Minuten auftreten. Dies kann auf Folgefehler oder Lastspitzen
-          hindeuten.
+          innerhalb von Minuten auftreten. Dies kann auf Fehler, die oft aufeinander
+          folgen, oder auf Lastspitzen hindeuten.
         column_start_time: Startzeit
         column_duration: Dauer
         column_error_count: Anzahl Fehler
@@ -422,7 +436,7 @@ de:
         recommendation_deploys: Kürzliche Deployments oder Konfigurationsänderungen
           um die Zeit der Ausbrüche
         recommendation_load: Lastspitzen oder Zugriffsmuster
-        recommendation_cascades: Folgefehler aus verwandten Fehlern
+        recommendation_cascades: Fehler, die oft aufeinander folgen
         recommendation_jobs: Fehlgeschlagene Hintergrund-Jobs oder Wiederholungsstürme
         empty: Keine Auftretensmuster oder Ausbrüche erkannt. Für eine Musteranalyse
           werden möglicherweise mehr Daten benötigt.
@@ -463,20 +477,23 @@ de:
         link: Verknüpfen
       cascades:
         title: Fehlerkaskaden
-        hint: Ursächliche Zusammenhänge zwischen Fehlern
-        triggered_by: Ausgelöst durch
-        triggered_by_hint: "(Fehler, die diesen verursachen)"
-        triggers: Löst aus
-        triggers_hint: "(Fehler, die durch diesen verursacht werden)"
+        hint: Ein Fehler folgte auf einen anderen innerhalb von %{window} Sekunden
+        came_before: Davor aufgetreten
+        came_before_hint: "(Fehler, auf die dieser folgte)"
+        came_after: Danach aufgetreten
+        came_after_hint: "(Fehler, die auf diesen folgten)"
         column_error_type: Fehlertyp
         column_message: Meldung
         column_probability: Wahrscheinlichkeit
         column_frequency: Häufigkeit
+        frequency_of: "%{followed} von %{occurrences}"
         column_avg_delay: Ø Abstand
         view: Ansehen
-        footnote: Kaskadenmuster zeigen ursächliche Zusammenhänge. Eine hohe Wahrscheinlichkeit
-          (≥%{probability} %) und Häufigkeit (≥%{frequency}) weisen auf starke Kaskaden
-          hin.
+        footnote: Eine Kaskade ist eine zeitliche Abfolge, keine Ursache. Die
+          Wahrscheinlichkeit gibt an, wie oft der spätere Fehler folgte, als
+          Anteil an den Vorkommen des früheren. Eine hohe Wahrscheinlichkeit
+          (≥%{probability} %) und Häufigkeit (≥%{frequency}) weisen auf starke
+          Kaskaden hin.
       llm_summary:
         title: LLM-Aufrufe
         hint: Aggregiert aus den Breadcrumbs der Anfrage
@@ -1060,6 +1077,13 @@ de:
       not_acceptable:
         title: "Dieses Format ist nicht verfügbar"
         message: "Das Dashboard kann das angeforderte Format nicht erzeugen."
+      internal_error:
+        title: "Etwas ist schiefgelaufen"
+        message: "Beim Anzeigen dieser Seite ist im Error Dashboard ein Problem aufgetreten. Ihre Anwendung ist nicht betroffen."
+      not_found:
+        title: "Der angeforderte Fehler wurde nicht gefunden"
+        message: "Er wurde möglicherweise gelöscht, oder die ID ist ungültig."
+      back: "Zurück zu den Fehlern"
     settings:
       title: Einstellungen
       version: v%{version}
@@ -1153,7 +1177,6 @@ de:
         days:
           one: "%{count} Tag"
           other: "%{count} Tage"
-        rails_app_name_unavailable: Name der Rails-Anwendung nicht verfügbar
         separate_db: 'Separate DB: %{name}'
         configured_but_not_found: Konfiguriert, aber nicht gefunden
         shared_db_primary: Gemeinsame DB (primary)
@@ -1213,7 +1236,7 @@ de:
           zurück)
         enable_similar_errors: Ähnliche Fehler anhand von Übereinstimmungen finden
         enable_co_occurring_errors: Fehler, die gemeinsam auftreten
-        enable_error_cascades: Fehlerketten von Eltern zu Kind
+        enable_error_cascades: Fehler, die oft aufeinander folgen
         enable_error_correlation: Analyse nach Version, Benutzer und Zeit
         enable_platform_comparison: iOS- und Android-Analyse im Vergleich
         enable_occurrence_patterns: Erkennung zyklischer Muster und Ausbrüche
@@ -1286,6 +1309,9 @@ de:
           one: "%{count} Fehler erfolgreich gelöscht"
           other: "%{count} Fehler erfolgreich gelöscht"
         failed: 'Stapelverarbeitung fehlgeschlagen: %{reason}'
+        deleted_before_failure:
+          one: 'Stapelverarbeitung nach dem Löschen von %{count} Fehler fehlgeschlagen: %{reason}'
+          other: 'Stapelverarbeitung nach dem Löschen von %{count} Fehlern fehlgeschlagen: %{reason}'
       issue:
         created: Issue erfolgreich erstellt
         linked: Issue erfolgreich verknüpft
@@ -1304,6 +1330,21 @@ de:
       open_duplicate:
         named: "Nichts geändert: Fehler #%{id} ist für dieselbe Gruppe bereits offen. Arbeiten Sie dort weiter."
         unknown: "Nichts geändert: Für dieselbe Gruppe ist bereits ein anderer Fehler offen."
+      text_too_long:
+        single: "%{field}: Der Text ist zu lang. Erlaubt sind höchstens %{limit} Zeichen. Es wurde nichts gespeichert."
+        with_lines: "%{field}: Der Text ist zu lang. Erlaubt sind höchstens %{limit} Zeichen, wobei ein Zeilenumbruch als zwei zählen kann. Es wurde nichts gespeichert."
+        fields:
+          assigned_to: "Zuständige Person"
+          comment: "Kommentar"
+          filter: "Filter"
+          issue_url: "Issue-URL"
+          name: "Name"
+          note: "Notiz"
+          reason: "Grund"
+          resolution_comment: "Notizen zur Behebung"
+          resolution_reference: "Referenz"
+          search: "Suche"
+      text_nul: "%{field}: Der Text enthält ein NUL-Zeichen (ein unsichtbares Nullbyte), das weder gespeichert noch gesucht werden kann. Es wurde nichts geändert. Entfernen Sie es und versuchen Sie es erneut."
       not_enabled: "%{feature} ist nicht aktiviert. Aktivieren Sie es in %{file}"
       not_enabled_plural: "%{feature} sind nicht aktiviert. Aktivieren Sie sie in
         %{file}"
@@ -1349,6 +1390,8 @@ de:
         already_linked: 'Der Fehler hat bereits ein verknüpftes Issue: %{url}'
         url_required: Die Issue-URL ist erforderlich
         url_invalid: Die Issue-URL muss mit http:// oder https:// beginnen
+        number_too_large: "Die Issue-Nummer ist zu groß. Die größte speicherbare Nummer ist %{limit}"
+        repo_too_long: "Der Repository-Name in der URL ist zu lang. Erlaubt sind höchstens %{limit} Zeichen"
       error_not_found: 'Fehler nicht gefunden: %{id}'
       batch_failed:
         mute:
@@ -1488,6 +1531,7 @@ de:
         dashboard: 'Dashboard: %{url}'
     time:
       ago: vor %{duration}
+      duration_separator: ", "
       formats:
         full: "%d. %B %Y %H:%M:%S"
         short: "%d.%m. %H:%M"

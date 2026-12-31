@@ -1,9 +1,38 @@
 module RailsErrorDashboard
-  class ApplicationJob < ActiveJob::Base
+  # On Active Job where the host loads it, else on JobWithoutQueue, which runs a job
+  # where it is enqueued (hardening-1-0-rc2/REQ-150).
+  class ApplicationJob < (defined?(::ActiveJob::Base) ? ::ActiveJob::Base : JobWithoutQueue)
     # Explicit, serialized locale for any job that renders user-facing text.
     # Jobs run outside the dashboard's around_action, so they must never read
     # the request-scoped locale directly — see Concerns::LocalizedJob for why.
     include Concerns::LocalizedJob
+
+    # A RED job goes to the queue when RED enqueues it, whatever the host's
+    # enqueue_after_transaction_commit (hardening-1-0-rc2/REQ-145). Held back
+    # to the host's commit, it is dropped by a rollback, perform_later calls it
+    # queued before the queue has seen it, and before Rails 8.1 a queue in the
+    # host's database writes its row after the scope below has closed.
+    #
+    # Rails 7.2 names the setting :never, and reads false as :default, which
+    # asks the adapter. 8.0 deprecates the name, and 8.1 reads it as true.
+    if defined?(::ActiveJob::Base)
+      self.enqueue_after_transaction_commit = ::ActiveJob.version < Gem::Version.new("8.0") ? :never : false
+    end
+
+    # A RED job is RED's own work, and leaves no breadcrumb on the thread that
+    # enqueues it or runs it (hardening-1-0-rc2/REQ-121): a queue kept in the
+    # host's database writes its rows on the host's connection, and :inline runs
+    # the job inside the host's request.
+    around_enqueue do |_job, enqueue|
+      Services::CaptureWriteGuard.send_host_begin
+      Services::BreadcrumbCollector.without_trail { enqueue.call }
+    end
+
+    # Not an around_perform: Active Job announces the job itself, which is a
+    # breadcrumb too, once those have ended.
+    def perform_now
+      Services::BreadcrumbCollector.without_trail { super }
+    end
 
     # CRITICAL: Ensure job failures don't break the app or spam error logs
     # Retry failed jobs with polynomial backoff, but limit attempts.

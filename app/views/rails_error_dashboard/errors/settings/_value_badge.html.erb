@@ -21,7 +21,7 @@
 %>
     <%# The unit is a plural key driven by the value, not an English word
         appended to a number — position and form both vary by locale. %>
-    <span class="badge bg-info fs-6"><%= unit ? red_tp("red.settings.units.#{unit}", count: value) : value %></span>
+    <span class="badge bg-info fs-6"><%= unit ? red_tp("red.settings.units.#{unit}", count: value) : red_number(value) %></span>
 <%
     else
 %>
@@ -32,7 +32,7 @@
   when :float
     if value.present?
 %>
-    <span class="badge bg-info fs-6"><%= unit ? red_tp("red.settings.units.#{unit}", count: value) : value %></span>
+    <span class="badge bg-info fs-6"><%= unit ? red_tp("red.settings.units.#{unit}", count: value) : red_number(value) %></span>
 <%
     else
 %>
@@ -118,17 +118,11 @@
     end
 
   when :application_name
-    # Show both configured and auto-detected application name
-    configured_value = value
-    auto_detected = defined?(Rails) ? Rails.application.class.module_parent_name : nil
-    effective_value = configured_value.presence || auto_detected
-    is_auto_detected = configured_value.blank? && auto_detected.present?
-
-    if effective_value.present?
+    # The name errors are filed under, and whether application_name set it
 %>
     <div>
-      <code class="fs-6"><%= effective_value %></code>
-      <% if is_auto_detected %>
+      <code class="fs-6"><%= RailsErrorDashboard.resolved_application_name %></code>
+      <% if value.blank? %>
         <small class="text-success d-block">
           <i class="bi bi-magic"></i> <%= red_t("red.settings.values.auto_detected") %>
         </small>
@@ -137,14 +131,6 @@
       <% end %>
     </div>
 <%
-    else
-%>
-    <div>
-      <span class="badge bg-secondary fs-6"><%= red_t("red.settings.values.not_set") %></span>
-      <small class="text-muted d-block"><%= red_t("red.settings.values.rails_app_name_unavailable") %></small>
-    </div>
-<%
-    end
 
   when :database_name
     # Show the active database connection name
@@ -230,7 +216,7 @@
     <div>
       <span class="badge <%= is_auto_detected ? 'bg-success' : 'bg-info' %> fs-6"><%# count drives the plural form; the delimited number is what gets displayed,
           so both are passed and the key interpolates %{formatted}. %>
-      <%= red_tp("red.settings.values.users", count: effective_value, formatted: number_with_delimiter(effective_value)) %></span>
+      <%= red_tp("red.settings.values.users", count: effective_value, formatted: red_number(effective_value)) %></span>
       <% if is_auto_detected %>
         <small class="text-success d-block">
           <i class="bi bi-magic"></i> <%= red_t("red.settings.values.auto_detected") %>

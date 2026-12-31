@@ -78,6 +78,21 @@ module RailsErrorDashboard
       end
       alias_method :t, :translate
 
+      # A number as +locale+ writes it: 1234 is "1,234" in English and "1.234"
+      # in German, 12.5 is "12.5" and "12,5". Anything else comes back as its
+      # own text. RED's format, never the host's: Rails' number helpers read
+      # the host's locale through the host's backend, and raise when that does.
+      #
+      # @param precision [Integer, nil] decimals to write, or as many as it has
+      # @return [String] never nil, never raises
+      def number(value, locale: DEFAULT_LOCALE, precision: nil)
+        return value.to_s unless value.is_a?(Numeric)
+
+        backend.format_number(locale, value, precision: precision)
+      rescue StandardError
+        value.to_s
+      end
+
       # Fetch a whole branch of the dictionary as a Hash, for callers that need
       # the tree rather than one leaf — the JS payload is the only one today.
       #
@@ -239,7 +254,7 @@ module RailsErrorDashboard
           # one bad file take the dictionary down with it.
           #
           # load_translations raises for anything it cannot read: a file
-          # deleted between Dir[] and the open (locale_files is memoized, so
+          # deleted between Dir.glob and the open (locale_files is memoized, so
           # the gap is real), a YAML syntax error, a permissions problem. A
           # single call loses every locale to the first failure, and the raise
           # escapes into whatever was rendering — which for RED is the error
@@ -269,7 +284,10 @@ module RailsErrorDashboard
       end
 
       def locale_files
-        Dir[File.join(locales_path, "*.yml")].sort
+        # base: takes the path as it is; in the pattern, a [ or { in it would
+        # be read as one (hardening-1-0-rc2/REQ-148).
+        dir = locales_path
+        Dir.glob("*.yml", base: dir).sort.map { |name| File.join(dir, name) }
       end
 
       def locales_path

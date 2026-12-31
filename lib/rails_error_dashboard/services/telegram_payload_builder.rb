@@ -45,7 +45,7 @@ module RailsErrorDashboard
           field(:application, NotificationHelpers.app_name(error_log), locale),
           *environment_line(error_log, locale),
           field(:platform, error_log.platform || unknown, locale),
-          field(:occurrences, error_log.occurrence_count.to_s, locale),
+          field(:occurrences, NotificationHelpers.number(error_log.occurrence_count, locale), locale),
           field(:controller, error_log.controller_name || not_available, locale),
           field(:action, error_log.action_name || not_available, locale),
           field(:first_seen, NotificationHelpers.format_datetime_or_na(error_log.first_seen_at, locale), locale),

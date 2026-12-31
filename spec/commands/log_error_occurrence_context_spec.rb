@@ -95,4 +95,52 @@ RSpec.describe "LogError keeps each occurrence's context" do
     expect(error_log.error_occurrences.count).to eq(1)
     expect(contexts.count).to eq(0)
   end
+
+  # On PostgreSQL a refused statement aborts the transaction it ran in, and the
+  # occurrence is in the same one.
+  it "still records the occurrence when the database refuses the context (hardening-1-0-rc2/REQ-136)" do
+    refused = 0
+    allow(contexts).to receive(:create!) do
+      contexts.connection.execute("INSERT INTO #{contexts.quoted_table_name} (id) VALUES (NULL)")
+    rescue ActiveRecord::StatementInvalid
+      refused += 1
+      raise
+    end
+
+    capture
+
+    expect(refused).to eq(1)
+    expect(error_log.error_occurrences.count).to eq(1)
+    expect(contexts.count).to eq(0)
+  end
+
+  it "records the occurrence once when the context ends as a deadlock (hardening-1-0-rc2/REQ-136)" do
+    allow(contexts).to receive(:create!).and_raise(ActiveRecord::Deadlocked, "deadlock detected")
+
+    capture
+
+    expect(error_log.error_occurrences.count).to eq(1)
+    expect(contexts.count).to eq(0)
+  end
+
+  it "writes the context in its occurrence's transaction, and trims after it (hardening-1-0-rc2/REQ-136)" do
+    config.occurrence_context_limit = 1
+    capture
+    statements = []
+    callback = ->(*, payload) { statements << payload[:sql] }
+
+    ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { capture }
+
+    written = statements.map do |sql|
+      case sql
+      when /\AINSERT INTO .*error_occurrences/ then :occurrence
+      when /\AINSERT INTO .*error_occurrence_contexts/ then :context
+      when /\ADELETE FROM .*error_occurrence_contexts/ then :trim
+      when /\A(COMMIT|RELEASE)/ then :commit
+      end
+    end.compact
+    # The context's savepoint, then the transaction (a savepoint here).
+    expect(written.drop(written.index(:occurrence))).to start_with(:occurrence, :context, :commit, :commit, :trim)
+    expect(contexts.sole.error_occurrence_id).to eq(error_log.error_occurrences.maximum(:id))
+  end
 end

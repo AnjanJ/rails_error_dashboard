@@ -42,6 +42,8 @@ RSpec.describe "JS date localization parity", type: :system do
       if (hr < 24) return hr === 1 ? '1 hour ago' : hr + ' hours ago';
       if (d < 30) return d === 1 ? '1 day ago' : d + ' days ago';
       if (mo < 12) return mo === 1 ? '1 month ago' : mo + ' months ago';
+      // It said "0 years ago" from 360 to 364 days; a year is the least it can say now.
+      yr = Math.max(yr, 1);
       return yr === 1 ? '1 year ago' : yr + ' years ago';
     }
   JS

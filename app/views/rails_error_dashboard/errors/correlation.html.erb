@@ -33,7 +33,7 @@
         <div class="row">
           <div class="col-md-4">
             <h6 class="text-muted"><%= red_t("red.analytics.correlation.trend_analysis.current_period") %></h6>
-            <div class="display-6"><%= @period_comparison[:current_period][:count] %></div>
+            <div class="display-6"><%= red_number(@period_comparison[:current_period][:count]) %></div>
             <small class="text-muted">
               <%= red_t("red.analytics.correlation.trend_analysis.period_range",
                          start: red_chart_date(@period_comparison[:current_period][:start]),
@@ -42,7 +42,7 @@
           </div>
           <div class="col-md-4">
             <h6 class="text-muted"><%= red_t("red.analytics.correlation.trend_analysis.previous_period") %></h6>
-            <div class="display-6"><%= @period_comparison[:previous_period][:count] %></div>
+            <div class="display-6"><%= red_number(@period_comparison[:previous_period][:count]) %></div>
             <small class="text-muted">
               <%= red_t("red.analytics.correlation.trend_analysis.period_range",
                          start: red_chart_date(@period_comparison[:previous_period][:start]),
@@ -52,11 +52,11 @@
           <div class="col-md-4">
             <h6 class="text-muted"><%= red_t("red.analytics.correlation.trend_analysis.change") %></h6>
             <div class="display-6 <%= @period_comparison[:change] > 0 ? 'text-danger' : 'text-success' %>">
-              <%= @period_comparison[:change] > 0 ? '+' : '' %><%= @period_comparison[:change] %>
+              <%= @period_comparison[:change] > 0 ? '+' : '' %><%= red_number(@period_comparison[:change]) %>
             </div>
             <div>
               <span class="badge bg-<%= @period_comparison[:change] > 0 ? 'danger' : 'success' %> fs-6">
-                <%= @period_comparison[:change_percentage] > 0 ? '+' : '' %><%= @period_comparison[:change_percentage] %>%
+                <%= @period_comparison[:change_percentage] > 0 ? '+' : '' %><%= red_number(@period_comparison[:change_percentage]) %>%
               </span>
               <span class="ms-2 text-muted"><%= red_t("red.analytics.trend.#{@period_comparison[:trend]}", default: @period_comparison[:trend].to_s) %></span>
             </div>
@@ -73,7 +73,7 @@
         <h5 class="mb-0">
           <i class="bi bi-exclamation-triangle-fill me-2"></i>
           <%= red_t("red.analytics.correlation.problematic_releases.title") %>
-          <span class="badge text-danger"><%= @problematic_releases.count %></span>
+          <span class="badge text-danger"><%= red_number(@problematic_releases.count) %></span>
         </h5>
         <small><%= red_t("red.analytics.correlation.problematic_releases.hint") %></small>
       </div>
@@ -99,14 +99,14 @@
                       <code><%= release[:version] %></code>
                     <% end %>
                   </td>
-                  <td><strong class="text-danger"><%= release[:error_count] %></strong></td>
+                  <td><strong class="text-danger"><%= red_number(release[:error_count]) %></strong></td>
                   <td>
                     <span class="badge bg-danger">
-                      +<%= release[:deviation_from_avg] %>%
+                      +<%= red_number(release[:deviation_from_avg]) %>%
                     </span>
                   </td>
-                  <td><%= release[:critical_count] %></td>
-                  <td><%= release[:error_types] %></td>
+                  <td><%= red_number(release[:critical_count]) %></td>
+                  <td><%= red_number(release[:error_types]) %></td>
                   <td>
                     <% release[:platforms].each do |platform| %>
                       <span class="badge bg-secondary me-1"><%= platform %></span>
@@ -154,11 +154,11 @@
                           <code><%= version %></code>
                         <% end %>
                       </td>
-                      <td><%= data[:count] %></td>
-                      <td><%= data[:error_types] %></td>
+                      <td><%= red_number(data[:count]) %></td>
+                      <td><%= red_number(data[:error_types]) %></td>
                       <td>
                         <% if data[:critical_count] > 0 %>
-                          <span class="badge bg-danger"><%= data[:critical_count] %></span>
+                          <span class="badge bg-danger"><%= red_number(data[:critical_count]) %></span>
                         <% else %>
                           <span class="text-muted">0</span>
                         <% end %>
@@ -202,8 +202,8 @@
                           <code class="small"><%= sha[0..7] %></code>
                         <% end %>
                       </td>
-                      <td><%= data[:count] %></td>
-                      <td><%= data[:error_types] %></td>
+                      <td><%= red_number(data[:count]) %></td>
+                      <td><%= red_number(data[:error_types]) %></td>
                       <td>
                         <% data[:app_versions].each do |version| %>
                           <code class="small"><%= version %></code>
@@ -227,7 +227,7 @@
         <h5 class="mb-0">
           <i class="bi bi-people-fill me-2"></i>
           <%= red_t("red.analytics.correlation.multi_error_users.title") %>
-          <span class="badge bg-info"><%= @multi_error_users.count %></span>
+          <span class="badge bg-info"><%= red_number(@multi_error_users.count) %></span>
         </h5>
         <small class="text-muted"><%= red_t("red.analytics.correlation.multi_error_users.hint") %></small>
       </div>
@@ -245,7 +245,7 @@
       <div class="card-body pt-0 border-top">
         <% if @multi_error_users.count > 20 %>
           <p class="text-muted small mb-0">
-            <%= red_t("red.analytics.correlation.multi_error_users.truncated", shown: 20, total: @multi_error_users.count) %>
+            <%= red_t("red.analytics.correlation.multi_error_users.truncated", shown: 20, total: red_number(@multi_error_users.count)) %>
           </p>
         <% end %>
       </div>
@@ -259,7 +259,7 @@
         <h5 class="mb-0">
           <i class="bi bi-clock-history me-2"></i>
           <%= red_t("red.analytics.correlation.time_correlated.title") %>
-          <span class="badge bg-info"><%= @time_correlated_errors.count %></span>
+          <span class="badge bg-info"><%= red_number(@time_correlated_errors.count) %></span>
         </h5>
         <small class="text-muted"><%= red_t("red.analytics.correlation.time_correlated.hint") %></small>
       </div>
@@ -306,7 +306,7 @@
         </div>
         <% if @time_correlated_errors.count > 15 %>
           <p class="text-muted small mb-0">
-            <%= red_t("red.analytics.correlation.time_correlated.truncated", shown: 15, total: @time_correlated_errors.count) %>
+            <%= red_t("red.analytics.correlation.time_correlated.truncated", shown: 15, total: red_number(@time_correlated_errors.count)) %>
           </p>
         <% end %>
       </div>

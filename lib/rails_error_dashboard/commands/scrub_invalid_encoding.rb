@@ -94,7 +94,9 @@ module RailsErrorDashboard
 
         # update_columns: no callbacks, no validations, no updated_at bump. This
         # is a byte-level repair, not an edit.
-        row.update_columns(changes)
+        row.class.write_transaction(single_statement: true) do
+          row.update_columns(changes)
+        end
         @repaired += 1
       rescue => e
         @unreadable << "#{row.class.name.demodulize}##{row.id} (#{e.class})"

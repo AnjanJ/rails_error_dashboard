@@ -6,6 +6,12 @@ on:
   pull_request:
     branches: [ main ]
   workflow_dispatch:
+  # Once a day on main (hardening-1-0-rc2/REQ-123). Gemfile.lock isn't
+  # committed, so every run resolves the newest gems, as a host installing RED
+  # does; a gem release that breaks the suite turns this red within a day
+  # instead of at the next push.
+  schedule:
+    - cron: "17 5 * * *"
 
 # The tests only read the repository, so every job gets a read-only token
 # instead of the repository default.

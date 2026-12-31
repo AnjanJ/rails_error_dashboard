@@ -8,6 +8,20 @@
 # here that do not exist there — run bin/i18n-check after editing.
 it:
   red:
+    number:
+      delimiter: "."
+      decimal: ","
+      size:
+        bytes:
+          one: "%{count} byte"
+          many: "%{count} byte"
+          other: "%{count} byte"
+        kb: "%{value} KB"
+        mb: "%{value} MB"
+        gb: "%{value} GB"
+        tb: "%{value} TB"
+        pb: "%{value} PB"
+        eb: "%{value} EB"
     common:
       not_available: N/D
       close: Chiudi
@@ -132,6 +146,7 @@ it:
             one: "%{value} errore"
             other: "%{value} errori"
             many: "%{value} errori"
+          capped_count: "%{count}+"
           unresolved_html: "%{value} non risolti"
           all_time: Da sempre
         spike:
@@ -412,8 +427,8 @@ it:
         bursts_title: Raffiche di errori
         bursts_window: "(ultimi %{days} giorni)"
         bursts_hint: Le raffiche di errori sono sequenze rapide in cui più errori
-          si verificano nel giro di minuti. Possono indicare guasti a cascata o picchi
-          di carico.
+          si verificano nel giro di minuti. Possono indicare errori che spesso
+          si susseguono o picchi di carico.
         column_start_time: Ora di inizio
         column_duration: Durata
         column_error_count: Numero di errori
@@ -433,7 +448,7 @@ it:
         recommendation_deploys: Rilasci recenti o modifiche alla configurazione in
           prossimità delle raffiche
         recommendation_load: Picchi di carico o andamento del traffico
-        recommendation_cascades: Guasti a cascata da errori correlati
+        recommendation_cascades: Errori che spesso si susseguono
         recommendation_jobs: Fallimenti di job in background o tempeste di tentativi
         empty: Nessuno schema di occorrenza o raffica rilevato. Per l'analisi potrebbero
           servire più dati.
@@ -474,19 +489,23 @@ it:
         link: Collega
       cascades:
         title: Cascate di errori
-        hint: Relazioni causali tra gli errori
-        triggered_by: Innescato da
-        triggered_by_hint: "(errori che causano questo)"
-        triggers: Innesca
-        triggers_hint: "(errori causati da questo)"
+        hint: Un errore ne ha seguito un altro entro %{window} secondi
+        came_before: Avvenuti prima
+        came_before_hint: "(errori seguiti da questo)"
+        came_after: Avvenuti dopo
+        came_after_hint: "(errori che hanno seguito questo)"
         column_error_type: Tipo di errore
         column_message: Messaggio
         column_probability: Probabilità
         column_frequency: Frequenza
+        frequency_of: "%{followed} su %{occurrences}"
         column_avg_delay: Ritardo medio
         view: Vedi
-        footnote: Gli schemi a cascata mostrano relazioni causali. Probabilità alta
-          (≥%{probability}%) e frequenza alta (≥%{frequency}) indicano cascate marcate.
+        footnote: Una cascata è una sequenza nel tempo, non una causa. La
+          probabilità indica quante volte è seguito l'errore successivo, in
+          proporzione alle occorrenze di quello precedente. Probabilità alta
+          (≥%{probability}%) e frequenza alta (≥%{frequency}) indicano cascate
+          marcate.
       llm_summary:
         title: Chiamate LLM
         hint: Aggregate dai breadcrumbs della richiesta
@@ -1084,6 +1103,13 @@ it:
       not_acceptable:
         title: "Questo formato non è disponibile"
         message: "La dashboard non può produrre il formato richiesto."
+      internal_error:
+        title: "Qualcosa è andato storto"
+        message: "La dashboard ha riscontrato un problema nel mostrare questa pagina. La tua applicazione non ne è interessata."
+      not_found:
+        title: "L'errore richiesto non è stato trovato"
+        message: "Potrebbe essere stato eliminato oppure l'ID non è valido."
+      back: "Torna agli errori"
     settings:
       title: Impostazioni
       version: v%{version}
@@ -1187,7 +1213,6 @@ it:
           one: "%{count} giorno"
           other: "%{count} giorni"
           many: "%{count} giorni"
-        rails_app_name_unavailable: Nome dell'applicazione Rails non disponibile
         separate_db: 'DB separato: %{name}'
         configured_but_not_found: Configurato ma non trovato
         shared_db_primary: DB condiviso (principale)
@@ -1247,7 +1272,7 @@ it:
           delle notifiche)
         enable_similar_errors: Trova errori correlati per somiglianza
         enable_co_occurring_errors: Errori che si verificano insieme
-        enable_error_cascades: Catene di errori padre→figlio
+        enable_error_cascades: Errori che spesso si susseguono
         enable_error_correlation: Analisi per versione/utente/tempo
         enable_platform_comparison: Analytics iOS contro Android
         enable_occurrence_patterns: Rilevamento di ciclicità e picchi
@@ -1325,6 +1350,10 @@ it:
           other: Eliminati correttamente %{count} errori
           many: Eliminati correttamente %{count} errori
         failed: 'Operazione in blocco non riuscita: %{reason}'
+        deleted_before_failure:
+          one: 'Operazione in blocco non riuscita dopo l''eliminazione di %{count} errore: %{reason}'
+          other: 'Operazione in blocco non riuscita dopo l''eliminazione di %{count} errori: %{reason}'
+          many: 'Operazione in blocco non riuscita dopo l''eliminazione di %{count} errori: %{reason}'
       issue:
         created: Segnalazione creata correttamente
         linked: Segnalazione collegata correttamente
@@ -1343,6 +1372,21 @@ it:
       open_duplicate:
         named: "Nessuna modifica: l'errore #%{id} è già aperto per lo stesso gruppo. Lavora su quello."
         unknown: "Nessuna modifica: un altro errore è già aperto per lo stesso gruppo."
+      text_too_long:
+        single: "%{field}: il testo è troppo lungo. Il limite è di %{limit} caratteri. Non è stato salvato nulla."
+        with_lines: "%{field}: il testo è troppo lungo. Il limite è di %{limit} caratteri, e un'interruzione di riga può contare come due. Non è stato salvato nulla."
+        fields:
+          assigned_to: "Assegnatario"
+          comment: "Commento"
+          filter: "Filtro"
+          issue_url: "URL della segnalazione"
+          name: "Nome"
+          note: "Nota"
+          reason: "Motivo"
+          resolution_comment: "Note sulla risoluzione"
+          resolution_reference: "Riferimento"
+          search: "Ricerca"
+      text_nul: "%{field}: il testo contiene un carattere NUL (un byte zero invisibile), che non può essere salvato né cercato. Non è stato modificato nulla. Rimuovilo e riprova."
       not_enabled: "%{feature} non è abilitato. Abilitalo in %{file}"
       not_enabled_plural: "%{feature} non sono abilitati. Abilitali in %{file}"
       not_enabled_options: "%{feature} non è abilitato. Abilita %{options} in %{file}"
@@ -1386,6 +1430,8 @@ it:
         already_linked: 'L''errore ha già una segnalazione collegata: %{url}'
         url_required: L'URL della segnalazione è obbligatorio
         url_invalid: L'URL della segnalazione deve iniziare con http:// o https://
+        number_too_large: "Il numero della segnalazione è troppo grande. Il più grande che si può salvare è %{limit}"
+        repo_too_long: "Il nome del repository nell'URL è troppo lungo. Il limite è di %{limit} caratteri"
       error_not_found: 'Errore non trovato: %{id}'
       batch_failed:
         mute:
@@ -1532,6 +1578,7 @@ it:
         dashboard: 'Pannello: %{url}'
     time:
       ago: "%{duration} fa"
+      duration_separator: ", "
       formats:
         full: "%d %B %Y %H:%M:%S"
         short: "%d/%m %H:%M"

@@ -8,6 +8,18 @@
 # here that do not exist there — run bin/i18n-check after editing.
 zh-CN:
   red:
+    number:
+      delimiter: ","
+      decimal: "."
+      size:
+        bytes:
+          other: "%{count} 字节"
+        kb: "%{value} KB"
+        mb: "%{value} MB"
+        gb: "%{value} GB"
+        tb: "%{value} TB"
+        pb: "%{value} PB"
+        eb: "%{value} EB"
     common:
       not_available: 不适用
       close: 关闭
@@ -125,6 +137,7 @@ zh-CN:
         summary:
           errors_html:
             other: "%{value} 个错误"
+          capped_count: "%{count}+"
           unresolved_html: "%{value} 个未解决"
           all_time: 全部时间
         spike:
@@ -367,7 +380,7 @@ zh-CN:
         peak_hours_hint: 这些时段的错误率超过平均值的两倍。建议关注此时的发布与负载情况。
         bursts_title: 错误突发
         bursts_window: "（最近 %{days} 天）"
-        bursts_hint: 错误突发是指数分钟内接连出现多个错误。这可能意味着级联故障或负载激增。
+        bursts_hint: 错误突发是指数分钟内接连出现多个错误。这可能意味着存在经常相继出现的错误，或负载激增。
         column_start_time: 开始时间
         column_duration: 持续时间
         column_error_count: 错误数量
@@ -384,7 +397,7 @@ zh-CN:
         recommendation_intro: 检测到多次错误突发。建议排查：
         recommendation_deploys: 突发前后是否有发布或配置变更
         recommendation_load: 负载激增或流量变化
-        recommendation_cascades: 由相关错误引发的级联故障
+        recommendation_cascades: 经常相继出现的错误
         recommendation_jobs: 后台任务失败或重试风暴
         empty: 未发现出现规律或突发。规律分析可能需要更多数据。
       providers:
@@ -422,18 +435,19 @@ zh-CN:
         link: 关联
       cascades:
         title: 错误级联
-        hint: 错误之间的因果关系
-        triggered_by: 由以下错误引发
-        triggered_by_hint: "（导致此错误的错误）"
-        triggers: 引发以下错误
-        triggers_hint: "（由此错误导致的错误）"
+        hint: 一个错误发生后 %{window} 秒内出现了另一个错误
+        came_before: 先发生的错误
+        came_before_hint: "（此错误之前发生的错误）"
+        came_after: 后发生的错误
+        came_after_hint: "（此错误之后发生的错误）"
         column_error_type: 错误类型
         column_message: 消息
         column_probability: 概率
         column_frequency: 频率
+        frequency_of: "%{occurrences} 次中有 %{followed} 次"
         column_avg_delay: 平均间隔
         view: 查看
-        footnote: 级联模式反映因果关系。概率高（≥%{probability}%）且频率高（≥%{frequency}）表示级联关系较强。
+        footnote: 级联表示时间上的先后顺序，而非因果关系。概率是后一个错误随后发生的次数占前一个错误发生次数的比例。概率高（≥%{probability}%）且频率高（≥%{frequency}）表示级联关系较强。
       llm_summary:
         title: LLM 调用
         hint: 根据请求的 breadcrumbs 汇总
@@ -958,6 +972,13 @@ zh-CN:
       not_acceptable:
         title: "此格式不可用"
         message: "仪表板无法生成此请求所要求的格式。"
+      internal_error:
+        title: "出现问题"
+        message: "仪表板在显示此页面时遇到问题。你的应用不受影响。"
+      not_found:
+        title: "未找到所请求的错误"
+        message: "它可能已被删除，或者 ID 无效。"
+      back: "返回错误列表"
     settings:
       title: 设置
       version: v%{version}
@@ -1032,7 +1053,6 @@ zh-CN:
           other: "%{formatted} 位用户"
         days:
           other: "%{count} 天"
-        rails_app_name_unavailable: 无法获取 Rails 应用名称
         separate_db: 独立数据库：%{name}
         configured_but_not_found: 已配置但未找到
         shared_db_primary: 共享数据库（主库）
@@ -1085,7 +1105,7 @@ zh-CN:
         digest_recipients: 邮件地址（默认使用通知收件人）
         enable_similar_errors: 按相似度查找相关错误
         enable_co_occurring_errors: 同时发生的错误
-        enable_error_cascades: 父级→子级错误链
+        enable_error_cascades: 经常相继出现的错误
         enable_error_correlation: 按版本/用户/时间分析
         enable_platform_comparison: iOS 与 Android 对比分析
         enable_occurrence_patterns: 周期性与突发检测
@@ -1142,6 +1162,8 @@ zh-CN:
         deleted:
           other: 已成功删除 %{count} 个错误
         failed: 批量操作失败：%{reason}
+        deleted_before_failure:
+          other: 删除 %{count} 个错误后批量操作失败：%{reason}
       issue:
         created: 工单创建成功
         linked: 工单关联成功
@@ -1160,6 +1182,21 @@ zh-CN:
       open_duplicate:
         named: "未作更改：同一分组的错误 #%{id} 已处于未解决状态。请在那条错误上处理。"
         unknown: "未作更改：同一分组已有另一条未解决的错误。"
+      text_too_long:
+        single: "%{field}：文本过长。上限为 %{limit} 个字符。未保存任何内容。"
+        with_lines: "%{field}：文本过长。上限为 %{limit} 个字符，换行可能按两个字符计算。未保存任何内容。"
+        fields:
+          assigned_to: "负责人"
+          comment: "评论"
+          filter: "筛选条件"
+          issue_url: "工单 URL"
+          name: "姓名"
+          note: "备注"
+          reason: "原因"
+          resolution_comment: "解决说明"
+          resolution_reference: "关联引用"
+          search: "搜索"
+      text_nul: "%{field}：文本包含 NUL 字符（不可见的零字节），无法存储或搜索。未做任何更改。请将其删除后重试。"
       not_enabled: "%{feature}未启用。请在 %{file} 中启用。"
       not_enabled_plural: "%{feature}未启用。请在 %{file} 中启用。"
       not_enabled_options: "%{feature}未启用。请在 %{file} 中启用 %{options}。"
@@ -1200,6 +1237,8 @@ zh-CN:
         already_linked: 该错误已关联工单：%{url}
         url_required: 必须提供工单 URL
         url_invalid: 工单 URL 必须以 http:// 或 https:// 开头
+        number_too_large: "工单编号过大。可存储的最大编号为 %{limit}"
+        repo_too_long: "URL 中的仓库名称过长。上限为 %{limit} 个字符"
       error_not_found: 未找到错误：%{id}
       batch_failed:
         mute:
@@ -1330,6 +1369,7 @@ zh-CN:
         dashboard: 面板：%{url}
     time:
       ago: "%{duration}前"
+      duration_separator: " "
       formats:
         full: "%Y年%m月%d日 %H:%M:%S"
         short: "%m/%d %H:%M"

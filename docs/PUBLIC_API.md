@@ -194,6 +194,7 @@ ISSUE_WEBHOOK_SECRET
 NOTE  # rake task input
 PAGERDUTY_INTEGRATION_KEY
 PERIOD  # rake task input
+PWD  # set by the shell: the directory the app was started from
 RED_BOT_TOKEN
 RED_LLM_API_KEY
 RED_LLM_MODEL
@@ -446,13 +447,39 @@ a group or merges two. The fingerprint is a digest of:
 - its message's first 500 characters, with hex addresses, object inspections, numbers and quoted
   strings replaced;
 - the first app frame, as its path relative to `Rails.root` and its method name, without the line
-  number. Skipped on the way: frames under `/gems/`, `<internal:` frames, frames under Ruby's own
+  number. A file outside `Rails.root` keeps its full path, unless it is in the same release directory
+  (below). Skipped on the way: frames under `/gems/`, `<internal:` frames, frames under Ruby's own
   library directory, and a frame with the same path and line as the next one (a C method such as
   `Hash#fetch`, reported at its caller's line);
 - for a `NameError` or `NoMethodError`, the missing name, with numbers replaced;
 - the controller and action, when there are any.
 
+A release directory is one a deploy creates under a new name, with `Rails.root` somewhere below it, as
+in a monorepo whose Rails app is `apps/web`. RED looks for it in `Rails.root`'s own path: a directory
+directly inside one named `releases`, or one whose name has a timestamp (12 to 14 digits) or a commit id
+(7 to 40 lowercase hex characters, with at least one digit and one letter) between other characters.
+With `Rails.root` at `/srv/shop/releases/20261230101010/apps/web`, a file in that release's
+`engines/bill` counts as `../../engines/bill/lib/bill.rb`, so its errors keep their group on the next
+deploy. If the name follows another pattern, such as `build-412` or a blue/green pair, the full path
+counts, and an error in such a file starts a new group whenever the directory's name changes;
+`custom_fingerprint` can group those.
+
 `custom_fingerprint` replaces the default recipe, as it did in 1.0.0-rc.1.
+
+A crash that `enable_crash_capture` imports on the next boot has a recipe of its own: its class, its
+message with changing values (such as IDs, timestamps and numbers of four or more digits) replaced, and
+its first three frames outside gems and Ruby's library, each as its path and method name without the
+line number. An engine's frame keeps the engine's name (from 1.0.0-rc.3), so its `app/models/invoice.rb`
+isn't your app's. A crash that finds no group under its fingerprint looks for one under the form used
+before 1.0.0-rc.3 and moves it to the current one, unless your app has a file of the name that form gave
+the engine's. `custom_fingerprint` isn't called for a crash. A crash belongs to the environment that
+raised it, which its file records (from 1.0.0-rc.3); a file from an earlier version names none, so its
+crash gets the environment of the process that imports it (`config.environment`, or `Rails.env`).
+This recipe is stable for all of 1.x as well: no 1.x release changes how a crash is grouped.
+
+A row your own code inserts with `ErrorLog.create!` and no `error_hash` is grouped by an older rule, which
+reads each path from its last `app/` on, so an engine's `app/models/invoice.rb` counts as your app's file
+of that name.
 
 1.0.0-rc.1 used an older recipe. A group created under it keeps its occurrences: a capture
 that finds no group under its fingerprint looks for one under the older fingerprint, counts on it and

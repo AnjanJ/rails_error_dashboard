@@ -52,6 +52,29 @@ RSpec.describe "Batch query growth" do
       expect(occurrences.where(error_log_id: (few + many).map(&:id)).count).to eq(12)
     end
 
+    # hardening-1-0-rc2/REQ-119. Writes too, not only lookups: retention wrote
+    # each bucket on its own, up to four statements an occurrence.
+    it "runs the same statements for a batch that falls in 1 bucket and one that falls in 200 (hardening-1-0-rc2/REQ-119)" do
+      group = create(:error_log, occurred_at: 60.days.ago, last_seen_at: 1.day.ago)
+      edge = event_counts.bucket_for(40.days.ago)
+      seed = lambda do |spacing|
+        now = Time.current
+        occurrences.insert_all(Array.new(200) do |index|
+          { error_log_id: group.id, occurred_at: edge - (index * spacing), created_at: now, updated_at: now }
+        end)
+      end
+
+      seed.call(0)
+      one = QueryGrowth.measure { expect(job.delete_old_occurrences(cutoff)).to eq(200) }
+      expect(event_counts.pluck(:count)).to eq([ 200 ])
+      seed.call(event_counts::BUCKET_SECONDS)
+      many = QueryGrowth.measure { expect(job.delete_old_occurrences(cutoff)).to eq(200) }
+
+      expect(event_counts.order(:bucket_at).pluck(:count)).to eq([ 1 ] * 199 + [ 201 ])
+      expect(many.count).to eq(one.count), QueryGrowth.difference(one, many).join("\n")
+      expect(many.statements.grep(/\A(INSERT|UPDATE)/i).size).to eq(1)
+    end
+
     it "deletes nothing, and writes no bucket, when the bucket table is not there" do
       groups = groups_with_old_occurrences(2)
       allow(event_counts).to receive(:table_exists?).and_return(false)
@@ -148,19 +171,42 @@ RSpec.describe "Batch query growth" do
       end
     end
 
-    it "asks the same of the database for 3 pairs and for 12, and writes each pair once" do
+    it "asks the same of the database for 3 pairs and for 12, and writes each chunk of them once" do
+      stub_const("#{detector}::READ_SLICE", 25.hours) # one slice: the next example is about more
       first = cascading_pairs(3, 0)
       small = QueryGrowth.measure { expect(detector.call(lookback_hours: 24)).to eq(detected: 3, updated: 0) }
       second = cascading_pairs(9, 3)
-      # The first three are seen again by this run, so it works through twelve.
+      # The first three happen again, so this run works through twelve.
+      travel_to(Time.current + 6.hours)
+      first.each_with_index do |(parent_id, child_id), index|
+        at = 1.hour.ago + (index * 2).minutes
+        occurrences.create!(error_log_id: parent_id, occurred_at: at)
+        occurrences.create!(error_log_id: child_id, occurred_at: at + 5.seconds)
+      end
       large = QueryGrowth.measure { expect(detector.call(lookback_hours: 24)).to eq(detected: 9, updated: 3) }
 
       expect(QueryGrowth.lookup_difference(small, large)).to eq([])
       expect(QueryGrowth.n_plus_one_report(large)).to eq([])
-      expect(small.count - small.lookups.size).to eq(3)
-      expect(large.count - large.lookups.size).to eq(12)
-      expect(patterns.where(parent_error_id: first.map(&:first)).pluck(:frequency)).to eq([ 4, 4, 4 ])
+      expect(small.count - small.lookups.size).to eq(1)
+      expect(large.count - large.lookups.size).to eq(1)
+      expect(patterns.where(parent_error_id: first.map(&:first)).pluck(:frequency, :parent_occurrences)).to eq([ [ 4, 4 ] ] * 3)
       expect(patterns.where(parent_error_id: second.map(&:first)).pluck(:frequency, :cascade_probability)).to eq([ [ 3, 1.0 ] ] * 9)
+    end
+
+    # hardening-1-0-rc2/REQ-115: past one slice of the window the occurrences
+    # are read once more for each, which is what keeps one slice in memory.
+    # Never once more for a pair or an occurrence.
+    it "reads the occurrences once more for each slice of the window, and asks nothing more" do
+      cascading_pairs(3, 0)
+      one_slice = QueryGrowth.measure { detector.call(lookback_hours: 1) }
+      day = QueryGrowth.measure { expect(detector.call(lookback_hours: 24)).to eq(detected: 3, updated: 0) }
+      cascading_pairs(9, 3)
+      more_pairs = QueryGrowth.measure { expect(detector.call(lookback_hours: 24)).to eq(detected: 9, updated: 0) }
+
+      window_reads = ->(run) { run.lookups.count { |sql| sql.match?(/occurred_at\W+FROM\W+rails_error_dashboard_error_occurrences/) } }
+      expect(window_reads.call(one_slice)).to eq(1)
+      expect(window_reads.call(day)).to eq(24)
+      expect(QueryGrowth.lookup_difference(day, more_pairs)).to eq([])
     end
   end
 
@@ -494,24 +540,35 @@ RSpec.describe "Batch query growth" do
       expect(Dir.children(@dir)).to be_empty
     end
 
-    # As before: a file whose application can't be found is set aside, and the
-    # next file asks again, so one failure doesn't set every file aside.
-    it "sets aside only the file whose application lookup failed" do
+    # A file whose application can't be looked up doesn't take the others with
+    # it: the next one asks again. The database may take it at the next boot
+    # (hardening-1-0-rc2/REQ-137).
+    it "keeps only the file whose application lookup the database refused" do
       calls = 0
-      allow(find_application).to receive(:call).and_wrap_original do |original, name|
+      allow(find_application).to receive(:call).and_wrap_original do |original, *args|
         calls += 1
-        raise ActiveRecord::ConnectionNotEstablished, "store down" if calls == 1
+        raise ActiveRecord::StatementInvalid, "refused" if calls == 1
 
-        original.call(name)
+        original.call(*args)
       end
       crash_files(3, "C")
 
       crash_capture.import!
 
-      expect(Dir.children(@dir).grep(/\.failed\z/).size).to eq(1)
-      expect(Dir.children(@dir).size).to eq(1)
+      expect(Dir.children(@dir)).to contain_exactly(/\Ared_crash_C\d\.json\z/)
       expect(logs.where("error_type LIKE ?", "Crash%").count).to eq(2)
       expect(calls).to eq(2)
+    end
+
+    # Each file would wait for a connection again, and the boot with it.
+    it "asks for the application once when there is no connection, whatever the number of files (hardening-1-0-rc2/REQ-137)" do
+      allow(find_application).to receive(:call).and_raise(ActiveRecord::ConnectionNotEstablished, "store down")
+      crash_files(9, "D")
+
+      crash_capture.import!
+
+      expect(find_application).to have_received(:call).once
+      expect(Dir.children(@dir).grep(/\.json\z/).size).to eq(9)
     end
   end
 end

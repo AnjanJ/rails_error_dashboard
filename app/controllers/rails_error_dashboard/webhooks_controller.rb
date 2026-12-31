@@ -20,6 +20,10 @@ module RailsErrorDashboard
     # Linear's documented tolerance for webhookTimestamp, in milliseconds.
     LINEAR_TIMESTAMP_TOLERANCE_MS = 60_000
 
+    # Answering a webhook is RED's own work: no breadcrumbs, as on the dashboard,
+    # whose controller this one doesn't inherit from (hardening-1-0-rc2/REQ-121)
+    around_action { |_controller, action| Services::BreadcrumbCollector.without_trail(&action) }
+
     before_action :verify_webhook_enabled
     # Before the signature check: an unknown provider is a wrong URL, and a 401
     # would send the sender looking at a secret that is fine
@@ -276,7 +280,9 @@ module RailsErrorDashboard
         url_repo.nil? || url_repo.casecmp?(repo.to_s)
       }
       # The identity is now established, so the row is precise from here on.
-      legacy&.update_columns(external_issue_repo: repo)
+      ErrorLog.write_transaction(single_statement: true) do
+        legacy&.update_columns(external_issue_repo: repo)
+      end
       legacy
     end
 
@@ -312,12 +318,14 @@ module RailsErrorDashboard
     def reopen_error(error)
       return unless error.resolved?
 
-      error.update!(
-        resolved: false,
-        resolved_at: nil,
-        status: "new",
-        reopened_at: Time.current
-      )
+      ErrorLog.write_transaction do
+        error.update!(
+          resolved: false,
+          resolved_at: nil,
+          status: "new",
+          reopened_at: Time.current
+        )
+      end
       # Someone reopened the issue on the forge: a user action, so the cached
       # stat cards are invalidated now rather than at their TTL.
       Services::AnalyticsCacheManager.clear

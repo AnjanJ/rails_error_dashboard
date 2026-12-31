@@ -28,7 +28,7 @@
 %>
 <html lang="<%= red_locale %>" data-theme="light">
   <head>
-    <title><%= content_for?(:page_title) ? "#{content_for(:page_title)} | " : "" %><%= Rails.application.class.module_parent_name %> - RED</title>
+    <title><%= content_for?(:page_title) ? "#{content_for(:page_title)} | " : "" %><%= RailsErrorDashboard.resolved_application_name %> - RED</title>
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <meta name="turbo-visit-control" content="reload">
     <% if respond_to?(:csrf_meta_tags) %>
@@ -105,6 +105,44 @@
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.js" integrity="sha384-FcQlsUOd0TJjROrBxhJdUhXTUgNJQxTMcxZe6nHbaEfFL1zjQ+bq/uRoBQxb0KMo" crossorigin="anonymous"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3.0.0/dist/chartjs-adapter-date-fns.bundle.min.js" integrity="sha384-cVMg8E3QFwTvGCDuK+ET4PD341jF3W8nO1auiXfuZNQkzbUUiBGLsIQUE+b1mxws" crossorigin="anonymous"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartkick@5.0.1/dist/chartkick.min.js" integrity="sha384-I6Nc3JqKT6SpS77pwiXs+Va8ueZqCRmJ8QvsKVmZ0uMX3ecQncKxBQBlUHebqlKT" crossorigin="anonymous"></script>
+
+    <!-- The charts' numbers, with the separators the page's own numbers have
+         (red_number). In <head>, before any page's script draws a chart. -->
+    <script<%= " nonce=\"#{red_csp_nonce}\"".html_safe if red_csp_nonce %>>
+    (function(){
+      var payload = window.RED_I18N || {}, format = payload.number || {};
+      var delimiter = typeof format.delimiter === 'string' ? format.delimiter : ',';
+      var decimal = typeof format.decimal === 'string' ? format.decimal : '.';
+      var tag = payload.js && payload.js.intl_locale;
+      try { new Intl.NumberFormat(tag); } catch (e) { tag = undefined; }
+
+      // Chartkick writes its own axis and tooltip numbers, from these two.
+      if (typeof Chartkick !== 'undefined') {
+        Chartkick.options = Object.assign({}, Chartkick.options, { thousands: delimiter, decimal: decimal });
+      }
+
+      // Chart.js formats with Intl, in the browser's language unless it is
+      // told one, and Intl leaves 1234 whole in Spanish, Italian and Polish.
+      if (typeof Chart === 'undefined') return;
+      if (tag) Chart.defaults.locale = tag;
+
+      function isLong(value) { return Number.isInteger(value) && Math.abs(value) >= 1000; }
+      function group(value) {
+        return String(value).replace(/\B(?=(\d{3})+(?!\d))/g, function() { return delimiter; });
+      }
+
+      var ticks = Chart.defaults.scales.linear.ticks, tick = ticks.callback;
+      ticks.callback = function(value) {
+        return isLong(value) ? group(value) : tick.apply(this, arguments);
+      };
+
+      var callbacks = Chart.defaults.plugins.tooltip.callbacks, label = callbacks.label;
+      callbacks.label = function(item) {
+        var value = item.parsed && item.parsed[item.chart.options.indexAxis === 'y' ? 'x' : 'y'];
+        return label.call(this, isLong(value) ? Object.assign({}, item, { formattedValue: group(value) }) : item);
+      };
+    })();
+    </script>
 
     <!-- Syntax Highlighting for Source Code Viewer -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@catppuccin/highlightjs@1.0.0/css/catppuccin-mocha.css" integrity="sha384-Xu6pEXiRFt43HcfJwJUxq2fXaNv5RtzkfcYLhHNyGj2AZHdnyAYT6MNOXcECIsDQ" crossorigin="anonymous">
@@ -1035,14 +1073,14 @@ tr[data-red-row-href]:hover .sev-bar { opacity: 1 !important; }
       <!-- Sidebar -->
       <nav class="red-sidebar d-none d-md-flex" id="sidebar">
         <!-- Logo -->
-        <a href="/" class="red-sidebar-logo" title="<%= red_t("red.sidebar.back_to_app", app: Rails.application.class.module_parent_name) %>" style="text-decoration: none; color: inherit;">
+        <a href="/" class="red-sidebar-logo" title="<%= red_t("red.sidebar.back_to_app", app: RailsErrorDashboard.resolved_application_name) %>" style="text-decoration: none; color: inherit;">
           <div class="red-sidebar-logo-icon">R</div>
           <div>
             <div style="font-size: 14px; font-weight: 700; color: var(--text-primary); letter-spacing: -0.01em;">RED</div>
             <% sidebar_app_name = if defined?(@current_application_id) && @current_application_id.present? && defined?(@applications)
               @applications.find { |name, id| id.to_s == @current_application_id.to_s }&.first
             end %>
-            <div style="font-size: 10px; color: var(--text-tertiary); margin-top: -2px;"><%= sidebar_app_name || Rails.application.class.module_parent_name %> &middot; <%= Rails.env %></div>
+            <div style="font-size: 10px; color: var(--text-tertiary); margin-top: -2px;"><%= sidebar_app_name || RailsErrorDashboard.resolved_application_name %> &middot; <%= Rails.env %></div>
           </div>
         </a>
 
@@ -1066,7 +1104,7 @@ tr[data-red-row-href]:hover .sev-bar { opacity: 1 !important; }
                   <i class="bi bi-bug"></i>
                   <span style="flex: 1;"><%= red_t("red.nav.errors") %></span>
                   <% if unresolved_badge_count && unresolved_badge_count > 0 %>
-                    <span class="red-nav-badge"><%= unresolved_badge_count %></span>
+                    <span class="red-nav-badge"><%= red_number(unresolved_badge_count) %></span>
                   <% end %>
                 <% end %>
               </li>
@@ -1337,7 +1375,7 @@ tr[data-red-row-href]:hover .sev-bar { opacity: 1 !important; }
               <i class="bi bi-exclamation-triangle-fill" style="font-size: 18px; flex-shrink: 0;"></i>
               <div style="flex: 1;">
                 <strong><%= red_t("red.banners.retention_overdue.label") %></strong>
-                <%= red_t("red.banners.retention_overdue.body_html", days: RailsErrorDashboard.configuration.retention_days.to_i) %>
+                <%= red_t("red.banners.retention_overdue.body_html", days: red_number(RailsErrorDashboard.configuration.retention_days.to_i)) %>
                 <a href="<%= RailsErrorDashboard::ApplicationHelper::RETENTION_SCHEDULE_GUIDE_URL %>" target="_blank" rel="noopener"><%= red_t("red.banners.retention_overdue.guide") %></a>
               </div>
             </div>
@@ -1358,7 +1396,7 @@ tr[data-red-row-href]:hover .sev-bar { opacity: 1 !important; }
                   <%= red_t(
                         "red.banners.storm.recent_body",
                         time: @storm_banner_event.ended_at.strftime("%H:%M %Z"),
-                        count: number_with_delimiter(@storm_banner_event.events_counted_only.to_i + @storm_banner_event.events_overflow.to_i)
+                        count: red_number(@storm_banner_event.events_counted_only.to_i + @storm_banner_event.events_overflow.to_i)
                       ) %>
                 <% end %>
                 <a href="<%= storms_errors_path %>" style="margin-left: 4px;"><%= red_t("red.banners.storm.view_history") %></a>
@@ -2170,7 +2208,7 @@ document.addEventListener('DOMContentLoaded', function() {
     else if (hr < 24) duration = pick('hours', hr);
     else if (d < 30) duration = pick('days', d);
     else if (mo < 12) duration = pick('months', mo);
-    else duration = pick('years', yr);
+    else duration = pick('years', Math.max(yr, 1)); // 360 to 364 days
 
     // "%{duration} ago" as one key — never duration + ' ago'. Several
     // languages put the equivalent of "ago" first. Same key the server uses.
@@ -2205,8 +2243,8 @@ document.addEventListener('DOMContentLoaded', function() {
     document.addEventListener('turbo:frame-load', convertToLocalTime);
 
     // Live updates (config.enable_live_updates): a streamed row arrives with
-    // the server's time_ago_in_words, in the host app's locale. Once Turbo has
-    // inserted it, format it like the rows that came with the page.
+    // the server's words, in the configured language. Once Turbo has inserted
+    // it, format it like the rows that came with the page.
     // convertToLocalTime skips elements it has already set up.
     document.addEventListener('turbo:before-stream-render', function(event) {
       var render = event.detail.render;

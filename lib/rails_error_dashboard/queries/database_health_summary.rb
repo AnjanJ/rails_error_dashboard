@@ -25,7 +25,7 @@ module RailsErrorDashboard
 
       def base_query
         scope = ErrorLog.where("occurred_at >= ?", @start_date)
-                        .where.not(system_health: nil)
+                        .with_health_section("connection_pool")
         scope = scope.where(application_id: @application_id) if @application_id.present?
         scope
       end

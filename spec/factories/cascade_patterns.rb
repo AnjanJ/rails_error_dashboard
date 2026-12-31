@@ -6,7 +6,9 @@ FactoryBot.define do
     association :child_error, factory: :error_log
     frequency { 3 }
     avg_delay_seconds { 15.5 }
+    parent_occurrences { 4 }
     cascade_probability { 0.75 }
+    counted_until { 5.minutes.ago }
     last_detected_at { Time.current }
   end
 end

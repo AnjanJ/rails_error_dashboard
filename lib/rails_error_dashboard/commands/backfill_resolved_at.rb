@@ -32,7 +32,11 @@ module RailsErrorDashboard
         ErrorLog.where(resolved: true, resolved_at: nil).in_batches(of: @batch_size) do |batch|
           # SQL column reference, not a Ruby value: each row gets its own
           # updated_at. update_all leaves updated_at itself alone.
-          updated += batch.update_all("resolved_at = updated_at")
+          # Locked by id first: an UPDATE takes the groups as it scans them, and
+          # deadlocked with a storm flush of the same ones (hardening-1-0-rc2/REQ-110).
+          updated += ErrorLog.write_transaction do
+            ErrorLog.where(id: batch.lock_by_id.pluck(:id)).update_all("resolved_at = updated_at")
+          end
         end
 
         { updated: updated }

@@ -323,7 +323,10 @@ module RailsErrorDashboard
           return if snapshot.empty?
 
           if sync
-            Commands::FlushRackAttackEvents.call(counts: snapshot, application_id: application_id)
+            # The write is RED's own, not the host's activity.
+            BreadcrumbCollector.without_trail do
+              Commands::FlushRackAttackEvents.call(counts: snapshot, application_id: application_id)
+            end
           else
             RackAttackFlushJob.perform_later(snapshot)
           end
@@ -333,7 +336,10 @@ module RailsErrorDashboard
             "falling back to sync: #{e.class} - #{e.message}"
           )
           begin
-            Commands::FlushRackAttackEvents.call(counts: snapshot)
+            # On the host's request (hardening-1-0-rc2/REQ-130).
+            ErrorLogsRecord.with_write_wait(CaptureWriteGuard.connection_timeout) do
+              BreadcrumbCollector.without_trail { Commands::FlushRackAttackEvents.call(counts: snapshot) }
+            end
           rescue => inner
             RailsErrorDashboard::Logger.debug(
               "RackAttackTracker sync fallback failed: #{inner.class} - #{inner.message}"

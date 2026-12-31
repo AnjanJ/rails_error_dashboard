@@ -95,7 +95,9 @@ module RailsErrorDashboard
 
       private
 
-      # Resolve file path to absolute path within Rails.root
+      # Resolve file path to absolute path within Rails.root, or within the
+      # release directory it is in (hardening-1-0-rc2/REQ-147) or an engine's
+      # directory elsewhere (hardening-1-0-rc2/REQ-175)
       #
       # @return [String, nil] Absolute path or nil if invalid
       def resolve_absolute_path
@@ -106,12 +108,25 @@ module RailsErrorDashboard
           # Already absolute
           file_path
         elsif file_path.start_with?("/")
-          # Absolute but from a different root (an earlier deploy)
-          map_outside_path
+          # An engine's, which is never the host's file of the same name, or
+          # from a different root (an earlier deploy)
+          engine_file || map_outside_path
         else
-          # Relative path
-          File.join(Rails.root, file_path)
+          # Relative path, "../../..." for one in the release directory
+          BacktraceProcessor.release_file(file_path) || engine_file || File.join(Rails.root, file_path)
         end
+      end
+
+      def engine_file = BacktraceProcessor.engine_file(file_path)&.first
+
+      # Rails.root, the release directories it is in, then those of the engines
+      # this process loaded from elsewhere, each ending in "/".
+      # The trailing separator matters: without it a root of /app also
+      # admitted /app-old.
+      def readable_directories
+        root = File.join(File.expand_path(Rails.root), "")
+        [ root, *BacktraceProcessor.release_directories(root).map(&:first),
+          *BacktraceProcessor.engine_directories.map { |directory, _| File.join(directory, "") } ]
       end
 
       # A frame recorded before a deploy names the same app-relative file under
@@ -137,17 +152,17 @@ module RailsErrorDashboard
       def validate_path!(path)
         # Normalize path
         normalized = File.expand_path(path)
-        root_prefix = File.join(File.expand_path(Rails.root), "")
+        directory = readable_directories.find { |candidate| normalized.start_with?(candidate) }
 
-        # Must be within Rails.root. The trailing separator matters: without it
-        # a root of /app also admitted /app-old.
-        unless normalized.start_with?(root_prefix)
+        # Must be within Rails.root, its release directory or an engine's
+        unless directory
           RailsErrorDashboard::Logger.warn("Path outside Rails.root: #{normalized}")
           return false
         end
 
         # Source files only, and nothing under a dot directory (.git, .bundle)
-        segments = normalized.delete_prefix(root_prefix).split("/")
+        below = normalized.delete_prefix(directory)
+        segments = below.split("/")
         extension = File.extname(normalized).downcase
         source = RUBY_EXTENSIONS.include?(extension) ||
           (TEMPLATE_EXTENSIONS.include?(extension) && segments[0...-1].include?("app"))
@@ -182,15 +197,11 @@ module RailsErrorDashboard
 
         # Only show app code if configured
         if RailsErrorDashboard.configuration.only_show_app_code_source
-          # Block gem/vendor code
-          blocked_patterns = [
-            %r{/gems/},
-            %r{/vendor/bundle/},
-            %r{/vendor/ruby/},
-            %r{/.bundle/}
-          ]
-
-          if blocked_patterns.any? { |pattern| normalized.match?(pattern) }
+          # Block gem/vendor code, by what is below the directory and by the
+          # shape of a gem's own (BacktraceParser.gem_code?): an app in a folder
+          # named gems/ is the app, and so is a path gem in the app's own gems/
+          # (hardening-1-0-rc2/REQ-82, REQ-147).
+          if BacktraceParser.gem_code?(below) || below.match?(%r{(?:\A|/)(?:vendor/(?:bundle|ruby)|\.bundle)/})
             RailsErrorDashboard::Logger.debug("Skipping gem/vendor code: #{normalized}")
             return false
           end

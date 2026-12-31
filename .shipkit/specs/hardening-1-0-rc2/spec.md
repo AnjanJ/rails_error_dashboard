@@ -639,6 +639,377 @@ specs that scan every page keep them out".
   50,000 groups), and `CoOccurringErrors` loaded every frequent neighbour with its backtrace (3,341 rows,
   +68 MB) to show 10.
 
+Requirements REQ-112 to REQ-119 were added 2026-12-29 for the defects the pre-release performance test
+found, all due before 1.0.0-rc.3 (maintainer: "fix everything before rc 3", designs agreed "yes to all" the
+same day). rc.3 still adds no migration.
+
+- **REQ-112.** When two processes look up an application that doesn't exist yet at the same time, both shall
+  get the one row that ends up stored, on every adapter: no lookup shall fail, and no capture shall be filed
+  under another application.
+
+  `Commands::FindOrCreateApplication#create_new` calls `Application.create!` with no rescue. Two first storm
+  flushes at once: one failed `RecordNotUnique` on `applications.name` in 30 of 30 rounds (300 groups);
+  `StormFlushJob` retries, but `Gate.drain!` at process exit loses those counts. The same race on the sync
+  capture lands in `LogError#find_or_create_application`'s fallback, `Application.first`, which in a shared
+  database with several applications files the error under the wrong one.
+
+  Amended 2026-12-30 (maintainer, "yes to all"): when no application is stored at all, a capture whose
+  lookup failed shall create its application once, under its real name, and give the capture up only if
+  that fails. Since `5cc69ab5` it gives up; before, it created "Default Application".
+- **REQ-113.** The window counts' remainder for untracked groups shall be filtered in the database: the rows
+  returned to Ruby shall be only the groups whose count exceeds their tracked events, whatever the number
+  of groups in the window.
+
+  `EventVolume#untracked_groups` returned one row per group in the window and Ruby discarded most of them:
+  11 to 40 MB a call on Overview, Analytics and Correlation at 50,000 groups; Overview calls it 6 times.
+- **REQ-114.** A cascade pattern whose probability is below the lowest the dashboard shows (0.5), or not yet
+  calculated, and that hasn't been detected for 30 days, shall be deleted by retention; every other pattern
+  shall be kept.
+
+  Every pair seen 3 or more times is stored: 64,535 patterns from one heavy hour, kept for ever. Rejected:
+  filtering at 0.7 when detected (hides the 0.5 to 0.7 cascades `Queries::ErrorCascades` shows; probability
+  is only known once a pattern is stored), and a cap per error (drops real ones).
+
+  Amended 2026-12-30: the `rails_error_dashboard:retention_cleanup` rake task deletes these patterns as
+  the job does, and its preview counts them. The delete lands only after REQ-124, since today's
+  probability would let it remove real cascades.
+- **REQ-115.** Cascade detection's memory shall not grow with the number of occurrences in its window or with
+  how many times a pair repeats: it shall hold one time slice of occurrences, and per pair only its count and
+  total delay.
+
+  Detection took +290 MB at 20,000 occurrences an hour: it plucks the whole window, and keeps every delay of
+  every pair in an array to average at the end.
+- **REQ-116.** A storm flush shall hold any group's row lock for at most one chunk of about 100 groups, so a
+  sync capture of a group in a flush waits at most one chunk's time; each chunk shall be applied exactly once
+  across retries, replays and an upgrade from rc.2.
+
+  A 1,000-group flush is one transaction holding its rows 0.7 to 2.1 s; a sync capture (`async_logging` off)
+  of one of those groups waited 2.03 s behind a 2 s lock. `capture_connection_timeout` bounds only the pool
+  checkout. Also in rc.2.
+- **REQ-117.** The error list's search shall count at most 1,001 matching rows; above 1,000 it shall show
+  "1,000+" and still page forward to every result.
+
+  On PostgreSQL the pagination COUNT for a word in every row rescans `to_tsvector` per row: 1.1 to 2.4 s at
+  50,000 groups, where a selective word takes 0.13 ms on `index_error_logs_on_searchable_text`. Rejected: a
+  stored tsvector column (a migration on the host's largest table, PostgreSQL only, a week before 1.0).
+
+  Amended 2026-12-30: every number on the list's pager (from, to, total) and the unresolved count is
+  written with the locale's thousands separator.
+- **REQ-118.** The breadcrumb and system-health pages shall read only the rows that can hold what they show
+  (by breadcrumb category, or by system-health key), keep their 500-row paging, and show what they show today.
+
+  Each of the eight pages parsed every row's JSON in Ruby: n_plus_one 1.75 s at 50,000 groups over 30 days,
+  2.7 s over 365; the rest 0.5 to 0.9 s.
+
+  Accepted 2026-12-30 by the maintainer: N+1 Queries at 1.56 s with 50,000 groups; the per-page-load memo
+  of normalized statements stays at 50,000 entries (about 10 MB).
+- **REQ-119.** Occurrence retention shall write a batch's event buckets in one statement that adds to the
+  counts already stored, so its statements per batch don't grow with the buckets the batch falls in, and the
+  window totals stay what they were.
+
+  `RetentionCleanupJob.delete_old_occurrences` writes each bucket through `EventCount.accumulate` (UPDATE,
+  then SAVEPOINT, INSERT, RELEASE): about 4 statements an occurrence, 35 s per 100,000 rows.
+
+- **REQ-120.** A time the database returns as text shall be read as the stored UTC time, whatever the
+  host's `Time.zone`, on every adapter: no window count, release or swallowed-exception time shall move by
+  the zone's offset.
+
+  Found 2026-12-29 during T109: on SQLite `EventVolume#to_time` gets `"2026-11-02 02:00:00"` (stored UTC)
+  and `Time.zone.parse` reads it as local time, so in New York an untracked event of 02:00 UTC on 2 Nov is
+  counted on 2 Nov instead of 1 Nov (by_day, by_hour_of_day, by_day_and_attribute). PostgreSQL returns a
+  time and is right. `SwallowedExceptionSummary` (line 73) and `ReleaseTimeline` (lines 121-122, 180-181)
+  parse database strings the same way, not checked yet.
+
+- **REQ-121.** A capture's breadcrumbs shall hold the host's activity only: RED's own cache reads and
+  writes shall not be in them.
+
+  Found 2026-12-29 during T106: on a sync capture `FindOrCreateApplication` reads the application's id from
+  `Rails.cache` before the trail is harvested, and the subscriber records it, so every such error carries a
+  `cache read: error_dashboard/application_id/...` crumb, and Cache Health can't narrow to errors with the
+  host's cache use.
+
+  Amended 2026-12-30: nor shall RED's own transaction statements (BEGIN, SAVEPOINT, RELEASE, COMMIT,
+  ROLLBACK). The SQL filter checks table names, which those don't have; to be reproduced first.
+- **REQ-122.** When a storm flush reopens a resolved group and an open group already holds that identity, its
+  counts shall be stored on one of them; no chunk shall be rolled back for it.
+
+  Found 2026-12-29 by T108, reproduced on PostgreSQL and MySQL: the reopen raises `RecordNotUnique`, which is
+  retryable, so the chunk (up to 100 groups) rolls back on every attempt.
+- **REQ-123.** A gem release that breaks the suite shall show as a red run on main within a day, while CI
+  keeps resolving gems as a host installing RED does.
+
+  `Gemfile.lock` is git-ignored, so every run resolves the newest gems; Cuprite 0.21 turned main red with no
+  commit (45803437179), and only the next push showed it.
+
+Requirements REQ-124 to REQ-130, and the amendments to REQ-112, REQ-114, REQ-117, REQ-118 and REQ-121
+below, were added 2026-12-30 with the maintainer's yes ("yes to all", 2026-12-30), all due before
+1.0.0-rc.3. Each defect is reproduced before it is fixed.
+
+- **REQ-124.** A cascade pattern's probability shall be the share of its parent's occurrences, in the
+  windows detection has scanned, that its child followed within the detection window, and its frequency
+  the number of those parent occurrences. A parent occurrence shall count once however many times the
+  child follows it. The probability shall be between 0 and 1, the same whether the occurrences were
+  scanned in one run or split over several, and unchanged by occurrence retention.
+
+  Found 2026-12-29 by T103: today probability is (times the child followed the parent) / (all the parent's
+  stored occurrences). The top counts pairs and the bottom counts parents; a known pattern's top grows by 1
+  a run while a new one gets the full count; the bottom is every stored occurrence, which retention
+  shrinks. Measured on SQLite: a cascade that happens every time, 30 an hour, stored 1.0, 0.517, 0.356,
+  0.275, 0.227 over five hourly runs; one parent of 10 followed by 20 children stored 2.0 (true share
+  10%); 12 of 20 parents followed stored 0.6 in one 2 h run and 1.0 in two 1 h runs. All from `a69e77ba`
+  (2025-12-25), whose migration says "0.0-1.0, percentage of time parent leads to child".
+- **REQ-125.** When a storm flush gives a group with no environment the entry's environment, and another
+  open group already holds the identity that makes, its counts shall be stored on that group; no chunk
+  shall be rolled back for it.
+
+  Found 2026-12-29 by T114's agent, reproduced on PostgreSQL and MySQL: `RecordNotUnique`, which is
+  retryable, so the chunk (up to 100 groups) rolls back on every attempt. REQ-80's case, on the flush path.
+- **REQ-126.** When a batch delete of groups loses a deadlock to a capture, it shall try once more, and
+  report a failure only when that attempt fails too.
+
+  Found 2026-12-29 by T108: `BatchDeleteErrors` returns `success: false` on `Deadlocked`, and the
+  dashboard user has to delete again.
+- **REQ-127.** A batch delete shall not fail on a foreign key when a capture adds an occurrence or a comment
+  to one of its groups while it runs.
+
+  Found 2026-12-29 by reading, not reproduced yet: `delete_with_dependents` deletes occurrences and
+  comments before it locks the groups, so a row added in between still points at a group being deleted.
+- **REQ-128.** Muting a group with a comment shall store both or neither.
+
+  Found 2026-12-29 by reading: `MuteError` inserts the comment, then updates the group, outside a
+  transaction, so a failed update leaves a comment for a mute that didn't happen.
+- **REQ-129.** The cascade card and the guides shall say what a cascade is: the child followed the parent
+  within the detection window in a share of the parent's occurrences, a sequence in time, not a cause. The
+  guides shall describe detection as it is.
+
+  Found 2026-12-29 by T103: the card says "Causal relationships" and "caused by" in all eleven locales,
+  while the guides say temporal association; `ADVANCED_ERROR_GROUPING.md` says detection loads the whole
+  lookback, stale since `fb34bb8c`.
+- **REQ-130.** On SQLite, a cascade detection chunk and a capture writing at the same time shall both
+  complete, on every Rails version RED supports.
+
+  Reasoned 2026-12-29, not reproduced: before Rails 8.0 SQLite transactions are deferred, so a chunk that
+  reads, then writes, can get `SQLITE_BUSY` when a capture took the write lock in between. To be reproduced
+  first; if it can't happen, the reason is written in T120.
+
+Requirements REQ-131 to REQ-142, and the amendments of 2026-12-30 (evening) below, come from a second round of
+research the maintainer asked for before any of the round's fixes were built ("verify these are the best possible
+long term solutions"; reports in `.shipkit/research/rc3-round2/`). The maintainer chose every recommendation the same day and moved
+1.0.0-rc.3 until all of them are done ("we can push the date of rc3 release and never will put something out
+which we know isnt working as expected"). rc.3 now adds one migration (REQ-124).
+
+- **REQ-124 amended.** The probability shall be F/N with N, the parent occurrences judged, stored in its own
+  column, and each pattern shall record up to when it is counted (`counted_until`), so that a rerun, an
+  overlapping run or a lookback longer than the interval counts no parent occurrence twice. A run shall judge
+  only parents at least 5 minutes old. A pattern with no `counted_until` was written by rc.2: it shall not be shown,
+  and detection shall start it again. Before the migration has run, detection shall do nothing but log one line.
+
+  Research (`.shipkit/research/rc3-round2/cascades.md`): recovering N as F/p can't tell an rc.2 row, a rerun or an overlap apart; a rerun
+  after one chunk gave F 6 where 3 is right. With 2 minutes' late storage a 60 s cut gave 0.983, a 5 min cut 1.0.
+- **REQ-131.** A new cascade pair shall be stored only when seen at least 3 times and more often than chance
+  would give: F > e + 5·sqrt(e·(1−q)), q = 1 − exp(−(the child's occurrences in the lookback) · 60 / lookback
+  seconds), e = N·q.
+
+  Research: with independent random errors and one real cascade, 421 of 20 groups' pairs showed at 50% or more
+  without it, 1 with it; 65,182 of 65,791 stored pairs at 20,000/h without it.
+- **REQ-133.** A delete of groups shall never leave a group that survives without its occurrences or comments, and
+  a capture shall not wait on the delete for longer than one short claim, whatever the group's size. A group is
+  claimed (its `error_hash` set to `deleting:<id>` under its lock, then committed) before its dependents go; a
+  recurrence during the delete opens a new group. Retention shall finish a claimed group left by a crash, whatever
+  `retention_days` is.
+
+  Research (`.shipkit/research/rc3-round2/deletes.md`), longest capture wait on PostgreSQL at 200,000 occurrences: 1,430 ms all under the
+  lock, 91 ms with an unlocked first pass (which strips survivors), 24 ms with the claim.
+- **REQ-134.** A capture whose INSERT a group being deleted refuses shall try once more, and be stored.
+- **REQ-135.** Occurrence retention shall add each deleted occurrence's event to its bucket exactly once, and shall
+  leave no bucket for a group that a delete removes, when runs or a delete overlap.
+
+  Research: two runs at once counted one event twice, permanently (PostgreSQL, MySQL).
+- **REQ-136.** An occurrence's stored context shall never outlive its occurrence: both are written in one
+  transaction (the context in a savepoint, so its failure never costs the occurrence).
+- **REQ-130 amended.** Every write transaction of RED's on SQLite before Rails 8 shall run through one method that
+  never waits inside SQLite while holding Ruby's lock: a refusal is retried from the start after a short sleep,
+  within `capture_connection_timeout` in a request and 5 s in a job; never after the block finished or inside a
+  caller's transaction; the host's busy timeout is put back.
+
+  Research (`.shipkit/research/rc3-round2/sqlite.md`), Rails 7.2.4, four capture processes: 1,704 of 2,400 captures lost before, 0 of 6,000
+  after; a host thread doing I/O in its transaction stalled the process ~5.2 s in 7 of 10 rounds, 0 after.
+- **REQ-112 amended again.** A capture's application shall be looked up by name in the database, with no
+  `Rails.cache`, by one path every caller uses (capture, async job, storm flush, crash import, diagnostic dump).
+
+  Research (`.shipkit/research/rc3-round2/applications.md`): a cache hit already ran one query; the cached id was never checked against the
+  name, so a shared cache or a reset filed B under A; a raising store lost captures (file store not writable,
+  Solid Cache without its table) and stored 0 of 10 storm counts. This reverses the "only application" rule
+  (2026-12-29) and the create-after-failure (`71526b1d`).
+- **REQ-137.** A crash file the database couldn't take because of a retryable store error shall be kept for the
+  next boot, up to 7 days; an import shall stop at the first connection error; two processes shall import one
+  file once.
+- **REQ-138.** A dashboard page shall not fail because `Rails.cache` raises: a cache error is a miss there.
+
+  Reproduced: GET errors/analytics 500; the rate limiter fails every page with rate limiting on.
+- **REQ-121 amended again.** While RED's own code runs (a capture, RED's jobs, the dashboard, the rate limiter, the
+  user count), no breadcrumb shall be collected; host code that RED calls (plugins, callbacks, `dashboard_actor`,
+  `custom_fingerprint`) shall still be recorded.
+
+  Research (`.shipkit/research/rc3-round2/breadcrumbs.md`): Solid Cache's SQL put a RED crumb on every sync capture's own trail; a
+  notification through Solid Queue put 6 on the next trail; the user count put 4.
+- **REQ-139.** A capture reported inside a host transaction shall keep on its trail what the host did between the
+  report and the commit.
+- **REQ-140.** Two chaos runs at once, in two checkouts, shall both pass, and neither shall stop a process the other
+  started (`bin/pre-release-test` and `bin/full-integration-test`).
+- **REQ-141.** A dashboard form shall not answer 500 for text longer than its column holds, on any adapter: each
+  field is limited in the form, the dashboard answers with a message naming the field and its limit, names are
+  cut at 255, references and URLs are refused, and on MySQL `muted_reason` keeps what the column holds while the
+  comment keeps the whole reason.
+- **REQ-142.** Every count the dashboard, its flash messages and its emails show shall use the thousands separator
+  of the dashboard's locale (`dashboard_locale`), never the host's, for every number of 1,000 or more.
+
+  Research (`.shipkit/research/rc3-round2/misc.md`): 147 raw counts in 32 files and 72 interpolated ones; `number_with_delimiter` follows
+  the host's locale and calls the host's I18n backend.
+- **REQ-143.** The same error shall be one group whether it arrives live or with its backtrace as text, when its
+  code is reached through a symlink: a text frame is hashed by its real path, and the directory the app was started
+  from counts as `Rails.root` when its real path is `Rails.root`. A live capture's hash shall not change.
+
+  Found 2026-12-30 by T127's chaos runs (G5, 7 of 685 failed from a checkout under /tmp, a symlink on macOS),
+  root-caused the same day: a live frame is hashed by `absolute_path` (`/private/tmp/…`, `b4e0c05bd53bea88`) and a
+  text frame by the path as loaded (`/tmp/…`, `401d7938a1442dd4`); only paths under `Rails.root` are made relative.
+  Measured on a Capistrano-style app: `app/`, `lib/` and `config/` are unaffected (Rails resolves `Rails.root`);
+  a symlinked folder inside the app and a script loaded through `current/` split. rc.1's v1 splits the same way.
+  Chosen by the maintainer 2026-12-30 (option A+E, `.shipkit/research/rc3-round2/g5-symlinks.md`).
+- **REQ-144.** CI's integration test shall run its separate-database app with `async_logging` on, as it claims.
+
+  Found 2026-12-30: CI's log on Ubuntu shows `sed: can't read s/config.async_logging = false/...` (a BSD-only
+  `sed -i ''` in `bin/full-integration-test`), so that app has always run sync.
+- **REQ-145.** RED's own jobs shall be handed to the queue when RED enqueues them, whatever the host's
+  `enqueue_after_transaction_commit`; their SQL shall not reach the host's trail.
+
+  Found 2026-12-30 by T130, reproduced on PostgreSQL: 1 crumb on Rails 7.2.4 and 8.0.5.2 with the setting on.
+- **REQ-146.** The dashboard's error page shall render in the language chosen in the session.
+
+  Found 2026-12-30 by T130: with "fr" chosen a 400 page came back in English; the locale is cleared in an
+  `ensure` before `rescue_from` renders.
+- **REQ-147.** An error's group shall not change across deploys because the release directory's name changes,
+  for app code outside `Rails.root` in a per-release directory, and a stored frame shall not keep a deploy path.
+  To be researched, with options brought to the maintainer before code; due before 1.0.0, since the recipe
+  freezes then.
+
+  Found 2026-12-30 by the G5 root-cause agent: `releases/<ts>/engines/bill` gave `1bdd2af7c3dae083`, then
+  `f6a958f60a6c73d2`; `BacktraceProcessor` strips only `Rails.root` from stored frames (by reading).
+- **REQ-148.** By default, a crash file shall be found and imported only by the application that wrote it, and
+  written whole before any process can read it.
+
+  Found 2026-12-30 by T128, by reading: `Dir.tmpdir` is shared by every app on a machine; `File.write` in place.
+- **REQ-149.** One question to the AI helper shall send one request to the provider, and its answer shall reach the
+  browser as it is written, on every Rails version RED supports.
+
+  Found 2026-12-31 by T137's 7.2 runs: CI's three Rails 7.2 rows failed own_work_breadcrumbs_spec.rb:401 on
+  2a744282. Rack::ETag (rack 3.2.9) digests a 200 body that answers `to_ary` unless it has an ETag or
+  Last-Modified; Rails 7.2's response buffer always answers it, so the Enumerator ran twice and nothing streamed.
+- **REQ-150.** RED shall boot in a host that doesn't load Active Job (`rails new --minimal`), in every environment.
+
+  Found 2026-12-31 by T139, while building its probe app: production boot fails at
+  `app/jobs/rails_error_dashboard/application_job.rb:2` (uninitialized constant `RailsErrorDashboard::ActiveJob`).
+- **REQ-151.** A path RED reads files from (the crash directory, the app's migrations and locales, the queue
+  configuration, Pagy's locales) shall be read whatever characters its directory names hold.
+
+  Found 2026-12-31 by T140: `Dir.glob(File.join(dir, ...))` read `[ ] { } * ? \` in the directory as a pattern;
+  crashes in `[eu]` were never imported, an installer re-run copied the migrations again, a gem there loaded no
+  locales, and the pager stayed in English.
+- **REQ-152.** Two storm flushes of one episode at the same time shall both be counted, on every database.
+
+  Found 2026-12-31 by T126, by reading: `FlushStormCounts#upsert_storm_event` reads, adds and saves the episode's
+  counts without a row lock.
+- **REQ-153.** Storm flushes that open new groups at the same time shall not deadlock on MySQL, and no flush's
+  counts shall be lost to a refusal.
+
+  Found 2026-12-31 by T145's runs: 70 of 200 flushes on 4 connections refused on MySQL (Rails 7.2), 0 on PostgreSQL,
+  all on the INSERT in `EventCount.accumulate`; one flush was refused 5 times running, and the job gives up after 3.
+- **REQ-147 chosen (2026-12-31).** Option 2 of `.shipkit/research/rc3-round2/deploy-paths.md`: a frame under the
+  release directory found in `Rails.root` (`releases/<name>/`, or a directory named by a timestamp or a commit) is
+  hashed and stored relative to that directory, for the identity and for stored frames; View Source, repository links
+  and frame categories read such a frame correctly; an engine's `lib/` crash keeps its group (its old form is also
+  looked up). A fixed-path install's live hash shall not change. An opt-in setting for other names waits for a report.
+- **REQ-154.** A backtrace queued by one release and stored by a worker on the next shall keep the paths of the release
+  that raised it: the root travels with the job, as REQ-86 does for crash files.
+- **REQ-155.** A capture shall not be lost to two deadlocks in a row on MySQL while a delete runs: a capture retries
+  within `capture_connection_timeout`, measured at a realistic delete rate first.
+- **REQ-156.** A backdated capture shall find its group: the lookup window uses the same clamped time as the new row.
+- **REQ-157.** After a batch delete that fails part way, the dashboard shall say how many errors went.
+- **REQ-158.** When `expire_errors` fails after some batches committed, it shall return what it deleted and clear the
+  analytics cache, as REQ-126 does for a batch delete.
+- **REQ-159.** Groups a dashboard delete has claimed and a retention run finishes shall be counted and announced as the
+  delete's.
+- **REQ-160.** The release timeline and the webhook payloads shall ignore claimed groups.
+- **REQ-161.** The crash import shall treat a connection lost mid-query (`ConnectionFailed`) as a connection error:
+  the file is kept and the import stops.
+- **REQ-162.** Crash files shall be readable by their owner only (0600); the guide says how to share them between users.
+- **REQ-163.** A capture's cache reads (live updates) shall be bounded so a hung store adds a fixed, small wait.
+- **REQ-164.** The upgrade notes shall say that on Rails 7.2 RED's jobs now reach the queue at once, and what that
+  means with `isolate_capture_writes = false`.
+- **REQ-165.** Research: the default write wait for SQLite before Rails 8 under heavy host writes (T126's 152 of 1,600),
+  with options brought to the maintainer.
+- **REQ-166.** Human-readable text in chat and issue messages shall format counts in RED's number format; machine
+  payload fields stay raw.
+- **REQ-167.** The retention task's preview shall count every table it prunes, and after confirmation it shall always
+  run the job.
+- **REQ-168.** A crash file RED can read but not delete (another user's file in a sticky directory, a read-only
+  directory) shall be imported once, not on every boot.
+
+  Found 2026-12-31 by T155: three boots gave occurrence_count 3 for one crash.
+- **REQ-169.** Research: what a sync capture with live updates on waits when Action Cable's pubsub hangs, with
+  options brought to the maintainer.
+
+  Found 2026-12-31 by T156, by reading: the broadcast runs on the capture thread.
+- **REQ-170.** A failure inside the cable adapter shall never be captured and broadcast in a loop.
+
+  Found 2026-12-31 by T162: with Solid Cable 4.1's writes failing while RED's database is up, one host error became
+  601 stored occurrences in 5 s with storm protection off (32, then a stop, with it on).
+- **REQ-169 amended.** After a failed or slow publish, live updates shall pause for 60 s, as the guide says.
+- **REQ-171.** An engine's `app/` crash frame and the host's `app/` file of the same name shall be different groups:
+  the crash frame keeps the engine's name.
+
+  Found 2026-12-31 by T147, by reading: `from_attributes` cuts paths at `app/`. Chosen by the maintainer 2026-12-31.
+- **REQ-172.** A capture's deadlock retries (the group write and the occurrence write) shall share one
+  `capture_connection_timeout`, counted from the first refusal; each write's first refusal still gets its second try.
+- **REQ-173.** The guides shall state the limits the maintainer accepted on 2026-12-31: two concurrent deletes of the
+  same errors can both announce them; a recurrence of a deleted error can open a new issue; storm entries queued
+  by an older version keep their full path once at the upgrade; a batch delete can fail on a MySQL deadlock under
+  heavy capture load and says so; the retry limit bounds when a retry starts, and a lock held past it loses a
+  first capture; on SQLite before Rails 8 the expected loss under heavy host writes, the debug-log warning, and
+  async_logging beside the immediate-mode recipe (T158).
+- **REQ-174.** Research: which code paths create an error row without a hash, so ErrorLog's callback groups it by
+  `ErrorNormalizer#extract_file_and_method` (which cuts every path at `app/`); if none in practice, the limit is
+  documented, otherwise options come to the maintainer before 1.0.0 freezes the recipe.
+- **REQ-175.** A stored frame of an engine outside `Rails.root` and outside a release directory shall keep the
+  engine's name, and View Source and repository links shall read it, never opening the host's file of the same name.
+  Hashes shall not change.
+
+  Both chosen by the maintainer 2026-12-31 from T164's findings.
+- **REQ-176.** A crash shall be stored under the environment that raised it, so it groups and filters per
+  environment like any other error.
+
+  Found 2026-12-31 by T167, by reading: crash import never sets the `environment` column.
+- **REQ-177.** The crash grouping recipe shall be stable for all of 1.x, like the default recipe, and the public API
+  page shall say so. Chosen by the maintainer 2026-12-31.
+- **REQ-148 amended (names).** A crash file, kept or set aside, shall never be overwritten by a later one: two crashes
+  of processes with the same pid (pid 1 in a container, every restart) leave two files.
+
+  Found 2026-12-30 by T128's rework, by reading: `red_crash_<pid>.json`, and `.failed` added to that name.
+- **REQ-141 amended.** A reference or an issue URL shall have no form limit (a form's `maxlength` cuts a pasted
+  link without a word: 315 characters became 255 in Chrome); its limit is what its column holds on that adapter
+  (255 on MySQL, none on PostgreSQL and SQLite). A NUL byte in any dashboard text, an issue number past the column,
+  and a diagnostic-dump note over its column shall each get the message, not a 500 or the database's error.
+- **REQ-112 amended (names).** Every place that names the application (channel messages, the tracer) shall use the
+  shared name chain.
+- **REQ-121 amended (lambdas).** `issue_tracker_token` and `llm_api_key` are host code: what they do is recorded.
+- **REQ-137 note.** A file already over 7 days old when first refused is set aside: kept as written, and said so
+  in the guide.
+- **REQ-131 note.** The upgrade notes say a 1-hour lookback keeps out weaker cascades onto frequent errors that a
+  24-hour lookback stores.
+- **REQ-129 amended.** RED shall describe a cascade as one error often following another everywhere it says so:
+  the generator's initializer template, the guides, locale strings and code comments; only Ruby's exception cause
+  is called a cause.
+
 ## Spikes (they decide requirements; no product code)
 - **S1, host conditions.** Which mechanism stores a capture through a host rollback, through prevented
   writes and past a starved pool, on SQLite, PostgreSQL and MySQL, under Rails 7.2, 8.0 and 8.1; what it

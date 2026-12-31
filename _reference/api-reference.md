@@ -224,6 +224,17 @@ All are `POST /errors/:id/<action>`. All except `ai_help` redirect back to the e
 An invalid value (an unknown status, a priority of 4, `hours=0`) changes nothing. The redirect
 carries a message saying why.
 
+Text has a limit, in characters. On every database it is 16,000 for `resolution_comment`, 9,979 for a mute's
+`reason`, 9,977 for a snooze's and 9,969 for `comment`. `resolution_reference`, `issue_url` and a diagnostic
+dump's `note` hold what their column holds: 255 on MySQL, any length on PostgreSQL and SQLite. Longer text
+changes nothing, and the message names the field and its limit. In a `reason` or a `comment`, a line break sent
+as `\r\n` can count as two. `resolved_by_name`, `muted_by` and `assigned_to` are cut at 255 instead. On MySQL
+the error's `muted_reason` keeps the first 255 characters; the comment has the whole reason.
+
+Text with a NUL byte (`%00`) is refused on every database, in a form and in the error list's filters. So is an
+`issue_url` whose issue number is past its column (2,147,483,647 on PostgreSQL and MySQL) or whose repository
+name is over 255 characters.
+
 #### Priority and status
 
 | `priority_level` | Label |
@@ -474,19 +485,19 @@ RED's periodic jobs need your scheduler: see
 `RailsErrorDashboard::CascadeDetectionJob`, which does nothing while `enable_error_cascades` is off.
 
 ```ruby
-RailsErrorDashboard::CascadeDetectionJob.perform_now(lookback_hours: 1)
+RailsErrorDashboard::CascadeDetectionJob.perform_now(lookback_hours: 24)
 # => { detected: 2, updated: 5 }
 ```
 
-Keep `lookback_hours` equal to the time between runs: each run adds 1 to the frequency of every
-cascade it finds again, so windows that overlap count the same errors twice (see
+Run it hourly with a lookback of 24 hours. Each cascade records how far it is counted, so windows that
+overlap count nothing twice (see
 [Scheduling](/rails_error_dashboard/docs/features/advanced-error-grouping/#scheduling)). With Solid Queue, in `config/recurring.yml`:
 
 ```yaml
 production:
   red_cascades:
     class: RailsErrorDashboard::CascadeDetectionJob
-    args: [ { lookback_hours: 1 } ]
+    args: [ { lookback_hours: 24 } ]
     schedule: every hour
 ```
 

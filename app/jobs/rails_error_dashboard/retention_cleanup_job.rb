@@ -4,8 +4,10 @@ module RailsErrorDashboard
   # Background job to enforce the retention_days and occurrence_retention_days
   # configuration. Deletes error logs (and their associated records) not seen
   # for retention_days, then the occurrences of the errors still live that are
-  # older than occurrence_retention_days. Uses batch deletion (in_batches +
-  # delete_all) for performance on large tables.
+  # older than occurrence_retention_days, and, whatever both are, the cascade
+  # patterns the error page doesn't show. Uses batch deletion (in_batches +
+  # delete_all) for performance on large tables. Whatever the two are set to, it
+  # also finishes the deletes a stopped process left half done.
   #
   # Schedule this job daily via your preferred scheduler (SolidQueue, Sidekiq, cron).
   #
@@ -35,36 +37,166 @@ module RailsErrorDashboard
       )
     end
 
-    # Deletes error logs and everything that references them: dependents first,
-    # all in batches. Occurrences, comments and cascade patterns hold foreign
-    # keys to the log, so deleting the logs first fails, and one unbounded
-    # DELETE would lock the table. Public because rails_error_dashboard:cleanup_resolved
-    # deletes the same way.
+    # What a claimed group's error_hash starts with; its id is the rest. No
+    # capture or storm flush looks for such a hash: theirs are hex digests.
+    CLAIM_PREFIX = "deleting:"
+
+    # The groups a delete has claimed. Between runs, those are the ones left by
+    # a process that stopped half way.
+    def self.claimed_scope
+      ErrorLog.where("error_hash LIKE ?", "#{CLAIM_PREFIX}%")
+    end
+
+    # Deletes error logs and everything that references them, 1,000 logs at a
+    # time. Occurrences, comments and cascade patterns hold foreign keys to the
+    # log, so they go first, in batches: one group can have hundreds of
+    # thousands of occurrences, and one unbounded DELETE would lock the table.
+    # Public because rails_error_dashboard:cleanup_resolved deletes the same way.
+    #
+    # A capture waits for its group's lock, so the groups can't be held for all
+    # of that. Nor can their dependents go before anything is decided: a group
+    # that recurred meanwhile would no longer be expired, and would stay, with
+    # its occurrences and comments gone. So the groups are claimed first
+    # (hardening-1-0-rc2/REQ-133). From then on they are going, and an error
+    # that recurs opens a new group. A claim whose process dies is finished by
+    # the next retention run.
     #
     # @param scope [ActiveRecord::Relation] the ErrorLog rows to delete
+    # @param on_claim [Proc, nil] takes the ids of the error logs just claimed,
+    #   without those another delete had claimed. A retention run can finish
+    #   this delete's claims before it does, and those aren't yielded below
+    # @yieldparam ids [Array<Integer>] the error logs just deleted, after each
+    #   commit, so a caller knows which went when a later 1,000 fail
     # @return [Integer] number of error logs deleted
-    def self.delete_with_dependents(scope)
-      ids = scope.select(:id)
+    def self.delete_with_dependents(scope, on_claim: nil)
+      deleted = 0
+      scope.in_batches(of: 1000) do |batch|
+        claimed = claim(batch, &on_claim)
+        next if claimed.empty?
 
+        delete_dependents_of(claimed)
+        gone = ErrorLog.write_transaction do
+          held = ErrorLog.where(id: claimed).lock_by_id(true).pluck(:id)
+          # Again, for what was stored since: an occurrence, a comment or a
+          # cascade pattern, whose foreign key would refuse the delete
+          # (hardening-1-0-rc2/REQ-127). None can be stored now: each needs a
+          # lock on its group that this one refuses.
+          delete_dependents_of(held)
+          # And the buckets by a locking read, which sees what is committed now.
+          # MySQL shows a transaction's other reads the rows as they were at its
+          # first one, without the bucket of an occurrence that occurrence
+          # retention had while this waited for it (hardening-1-0-rc2/REQ-135).
+          delete_event_counts(EventCount.where(error_log_id: held)) if EventCount.table_exists?
+          ErrorLog.where(id: held).delete_all
+          held
+        end
+        deleted += gone.size
+        yield gone if block_given? && gone.any?
+      end
+      deleted
+    end
+
+    # Takes the groups out of the reach of every capture and storm flush, which
+    # find a group by its error_hash, and frees its place in the unique index
+    # for the group a recurrence opens. Only while it writes that does a capture
+    # wait.
+    #
+    # Locked by id first: an UPDATE takes the groups as it scans them, and
+    # deadlocked with a storm flush of the same ones (hardening-1-0-rc2/REQ-110).
+    # A group counted on while this waited for it no longer matches an expiry
+    # scope, and isn't claimed.
+    #
+    # @yieldparam ids [Array<Integer>] the groups no delete had claimed before,
+    #   once the claim is committed
+    # @return [Array<Integer>] the ids of the groups claimed
+    def self.claim(batch)
+      # || is a logical OR on MySQL
+      hash = ErrorLog.connection.adapter_name.match?(/mysql|trilogy/i) ? "CONCAT(?, id)" : "? || id"
+      held = ErrorLog.write_transaction do
+        batch.lock_by_id(true).pluck(:id, :error_hash).tap do |rows|
+          ErrorLog.where(id: rows.map(&:first)).update_all([ "error_hash = #{hash}", CLAIM_PREFIX ]) if rows.any?
+        end
+      end
+      yield held.reject { |_id, error_hash| error_hash.to_s.start_with?(CLAIM_PREFIX) }.map(&:first) if block_given?
+      held.map(&:first)
+    end
+    private_class_method :claim
+
+    # One DELETE, for rows nothing has to be read or locked for first.
+    # @return [Integer] number of rows deleted
+    def self.delete_batch(batch)
+      batch.klass.write_transaction(single_statement: true) { batch.delete_all }
+    end
+
+    # Everything that references the errors, 1,000 rows at a time.
+    #
+    # @param error_ids [Array<Integer>]
+    def self.delete_dependents_of(error_ids)
+      # Locked by id, and the occurrences before their contexts: occurrence
+      # retention can want the same ones, and takes them in that order. A DELETE
+      # takes its rows as it scans them (hardening-1-0-rc2/REQ-135).
+      each_thousand_ids(ErrorOccurrence.where(error_log_id: error_ids)) do |ids|
+        ErrorOccurrence.write_transaction do
+          ErrorOccurrence.where(id: lock_occurrences(ids).pluck(:id)).delete_all
+        end
+      end
       # Each occurrence's stored context. Named here for the same reason as the
       # event counts below: delete_all fires no :dependent callback.
       if ErrorOccurrenceContext.table_exists?
-        ErrorOccurrenceContext.where(error_log_id: ids).in_batches(of: 1000).delete_all
+        each_thousand_ids(ErrorOccurrenceContext.where(error_log_id: error_ids)) do |ids|
+          delete_batch(ErrorOccurrenceContext.where(id: ids))
+        end
       end
-      ErrorOccurrence.where(error_log_id: ids).in_batches(of: 1000).delete_all
       # Hour buckets for storm-shed events. Listed explicitly because delete_all
       # does not fire the has_many :dependent callback on ErrorLog -- without
       # this line the buckets outlive the group they describe, forever.
-      EventCount.where(error_log_id: ids).in_batches(of: 1000).delete_all if EventCount.table_exists?
-      ErrorComment.where(error_log_id: ids).in_batches(of: 1000).delete_all
-      CascadePattern.where(parent_error_id: ids)
-                    .or(CascadePattern.where(child_error_id: ids))
-                    .in_batches(of: 1000).delete_all
-
-      deleted = 0
-      scope.in_batches(of: 1000) { |batch| deleted += batch.delete_all }
-      deleted
+      if EventCount.table_exists?
+        EventCount.where(error_log_id: error_ids).in_batches(of: 1000) { |batch| delete_event_counts(batch) }
+      end
+      ErrorComment.where(error_log_id: error_ids).in_batches(of: 1000) { |batch| delete_batch(batch) }
+      delete_cascade_patterns_of(error_ids)
     end
+    private_class_method :delete_dependents_of
+
+    # The scope's ids, 1,000 at a time. As in_batches reads them, but it yields a
+    # relation that keeps the scope's conditions, and a lock or a DELETE has to
+    # name ids alone. With a condition on another column MySQL can go through
+    # that column's index, and locks the index entry before the row; a DELETE
+    # that holds the row wants the entry, and the two deadlock
+    # (hardening-1-0-rc2/REQ-135).
+    def self.each_thousand_ids(scope)
+      last = 0
+      loop do
+        ids = scope.where(scope.arel_table[:id].gt(last)).reorder(:id).limit(1000).pluck(:id)
+        yield ids if ids.any?
+        break if ids.size < 1000
+
+        last = ids.last
+      end
+    end
+    private_class_method :each_thousand_ids
+
+    # The occurrences that are still there, locked until the transaction ends.
+    def self.lock_occurrences(ids) = ErrorOccurrence.where(id: ids).order(:id).lock
+    private_class_method :lock_occurrences
+
+    # Locked in the order a storm flush and accumulate_all add to them: a
+    # DELETE takes its rows as it scans them, and deadlocked with either
+    # (hardening-1-0-rc2/REQ-110).
+    def self.delete_event_counts(scope)
+      EventCount.write_transaction do
+        ids = scope.reorder(:error_log_id, :bucket_at).lock.pluck(:id)
+        EventCount.where(id: ids).delete_all if ids.any?
+      end
+    end
+    private_class_method :delete_event_counts
+
+    def self.delete_cascade_patterns_of(error_ids)
+      Commands::DeleteCascadePatterns.call(
+        CascadePattern.where(parent_error_id: error_ids).or(CascadePattern.where(child_error_id: error_ids))
+      )
+    end
+    private_class_method :delete_cascade_patterns_of
 
     # The occurrences occurrence retention deletes. After the job has expired
     # old errors, every row left here belongs to an error that is still live.
@@ -81,39 +213,50 @@ module RailsErrorDashboard
     # (user, request, release, context) is lost. The group row isn't touched,
     # so its occurrence_count and first and last seen stay as they were.
     #
+    # The occurrences are locked before they are counted, by id. A second run
+    # that wants the same ones waits, and finds them gone: read without the
+    # lock, both counted them. A delete of their group has to delete them first,
+    # so it waits too, and then deletes the buckets they were added to
+    # (hardening-1-0-rc2/REQ-135). No capture touches an occurrence it didn't
+    # just write, so none waits.
+    #
     # A batch whose buckets can't be written is rolled back, buckets and all,
     # and the pass stops there: deleting it would drop its events from every
     # window. A transient store error raises out of here, like any other.
     #
     # @param cutoff [Time]
+    # @yieldparam ids [Array<Integer>] the occurrences just deleted, after each
+    #   commit, so a caller knows how many went when a later 1,000 fail
     # @return [Integer] number of occurrences deleted
     def self.delete_old_occurrences(cutoff)
       with_contexts = ErrorOccurrenceContext.table_exists?
       buckets_usable = nil
       deleted = 0
 
-      expired_occurrences(cutoff).in_batches(of: 1000) do |batch|
+      each_thousand_ids(expired_occurrences(cutoff)) do |batch|
         # Whether the bucket table is there, asked once for the pass, at its
-        # first batch. Each bucket write asked the database again: up to a
-        # thousand catalog queries a batch (hardening-1-0-rc2/REQ-98). A
-        # transient failure raises from here, as it did from the first write.
+        # first batch (hardening-1-0-rc2/REQ-98). A transient failure raises
+        # from here, as from the write.
         buckets_usable = EventCount.table_exists? if buckets_usable.nil?
-        rows = batch.pluck(:id, :error_log_id, :occurred_at)
-        events = Hash.new(0)
-        rows.each { |_id, error_log_id, occurred_at| events[[ error_log_id, EventCount.bucket_for(occurred_at) ]] += 1 }
 
         # requires_new: inside a caller's transaction a plain one only joins
         # it, and the Rollback below would undo nothing.
-        removed = ErrorOccurrence.transaction(requires_new: true) do
-          written = buckets_usable && events.all? do |(error_log_id, bucket_at), count|
-            EventCount.accumulate(error_log_id: error_log_id, bucket_at: bucket_at, count: count,
-                                  table_checked: true) == :written
-          end
+        removed = ErrorOccurrence.write_transaction(requires_new: true) do
+          rows = lock_occurrences(batch).pluck(:id, :error_log_id, :occurred_at)
+          next [] if rows.empty?
+
+          # One statement for the whole batch, however many buckets it falls
+          # in (hardening-1-0-rc2/REQ-119).
+          written = buckets_usable &&
+            EventCount.accumulate_all(rows.map { |_id, error_log_id, occurred_at| [ error_log_id, occurred_at ] }) == :written
           raise ActiveRecord::Rollback unless written
 
           ids = rows.map(&:first)
-          ErrorOccurrenceContext.where(error_occurrence_id: ids).delete_all if with_contexts
+          if with_contexts
+            ErrorOccurrenceContext.where(id: ErrorOccurrenceContext.where(error_occurrence_id: ids).pluck(:id)).delete_all
+          end
           ErrorOccurrence.where(id: ids).delete_all
+          ids
         end
 
         unless removed
@@ -123,237 +266,176 @@ module RailsErrorDashboard
           )
           break
         end
-        deleted += removed
+        deleted += removed.size
+        yield removed if block_given? && removed.any?
       end
 
       deleted
     end
 
+    # The records that aren't errors and expire by their own age, with the
+    # method that selects each. Nothing else deletes them, and they expire
+    # whether or not an error does. The job deletes exactly these, and the rake
+    # task previews them, so one added here is in both
+    # (hardening-1-0-rc2/REQ-167).
+    EXPIRING_RECORDS = {
+      "diagnostic dumps" => :expired_diagnostic_dumps,
+      "swallowed exceptions" => :expired_swallowed_exceptions,
+      "missing translations" => :expired_missing_translations,
+      "Rack Attack events" => :expired_rack_attack_events,
+      "storm flush batches" => :expired_storm_flush_batches,
+      "event timing gaps" => :expired_event_timing_gaps
+    }.freeze
+
+    # Each takes the retention cutoff. Dumps, swallowed exceptions and missing
+    # translations aren't gated on their feature flags: rows written while a
+    # feature was on must still expire after it is switched off.
+
+    def self.expired_diagnostic_dumps(cutoff)
+      expired_records(DiagnosticDump, :captured_at, cutoff)
+    end
+
+    def self.expired_swallowed_exceptions(cutoff)
+      expired_records(SwallowedException, :period_hour, cutoff)
+    end
+
+    # A key that is still missing is still being seen, so it keeps its row (and
+    # its first_seen_at); only keys that stopped missing age out.
+    def self.expired_missing_translations(cutoff)
+      expired_records(MissingTranslation, :last_seen_at, cutoff)
+    end
+
+    def self.expired_rack_attack_events(cutoff)
+      return RackAttackEvent.none unless RailsErrorDashboard.configuration.enable_rack_attack_tracking
+
+      expired_records(RackAttackEvent, :period_hour, cutoff)
+    end
+
+    # The ledger's only job is to make a replayed batch a no-op, and a replay
+    # arrives within the job's retry window (minutes), so rows well past the
+    # cutoff protect nothing. A crash file's row does for as long as the file
+    # is there, and the import deletes it with the file
+    # (hardening-1-0-rc2/REQ-168).
+    def self.expired_storm_flush_batches(cutoff)
+      return StormFlushBatch.none unless RailsErrorDashboard.configuration.enable_storm_protection
+
+      expired_records(StormFlushBatch.batches, :applied_at, cutoff)
+    end
+
+    # A gap says the figures of an interval are incomplete, so it stays while
+    # the dashboard can still show that interval, also when retention is
+    # shorter: at retention_days = 7 the gap was once deleted while the events
+    # it qualified were still on the page.
+    def self.expired_event_timing_gaps(cutoff)
+      expired_records(EventTimingGap, :covered_until,
+                      [ cutoff, Queries::DashboardStats::WIDEST_DISPLAYED_WINDOW.ago ].min)
+    end
+
+    # None where the host hasn't migrated yet.
+    def self.expired_records(model, column, cutoff)
+      model.table_exists? ? model.where(model.arel_table[column].lt(cutoff)) : model.none
+    end
+    private_class_method :expired_records
+
     # The number of occurrences the last #perform deleted.
     attr_reader :occurrences_deleted
+
+    # The number of hidden cascade patterns the last #perform deleted, without
+    # those that went with an error.
+    attr_reader :hidden_patterns_deleted
 
     # @return [Integer] number of errors deleted
     def perform
       config = RailsErrorDashboard.configuration
-      deleted_count = config.retention_days.present? ? expire_errors(config.retention_days) : 0
+      deleted_count = finish_claimed_errors
+      deleted_count += expire_errors(config.retention_days) if config.retention_days.present?
       # After the errors, so only live errors' occurrences are left to delete.
       # It runs whatever happened above: each pass has its own rescue.
       @occurrences_deleted = expire_occurrences(config.occurrence_retention_days)
+      @hidden_patterns_deleted = delete_hidden_cascade_patterns
       deleted_count
     end
 
     private
 
+    # Own rescue, like every pass: a claim that can't be finished must not keep
+    # the rest from expiring.
+    def finish_claimed_errors
+      count_deleted("finished deleting %d errors", or_log: "Retention cleanup of unfinished deletes failed") do |counter|
+        self.class.delete_with_dependents(self.class.claimed_scope, &counter)
+      end
+    end
+
     def expire_errors(retention_days)
-      cutoff = retention_days.days.ago
+      count_deleted("deleted %d errors older than #{retention_days} days", or_log: "Retention cleanup failed") do |counter|
+        cutoff = retention_days.days.ago
 
-      # Rack Attack events live in their own table and expire independently of
-      # errors — clean them up BEFORE the early return below, which fires
-      # whenever no error logs happen to be expired.
-      cleanup_rack_attack_events(cutoff)
-      cleanup_missing_translations(cutoff)
-      cleanup_storm_flush_batches(cutoff)
-      cleanup_diagnostic_dumps(cutoff)
-      cleanup_swallowed_exceptions(cutoff)
-      cleanup_event_timing_gaps(cutoff)
+        # Rack Attack events, missing translations, storm batches, dumps, swallowed
+        # exceptions and timing gaps expire on their own, BEFORE the check below,
+        # which stops here whenever no error has expired.
+        EXPIRING_RECORDS.each { |name, scope| expire_records(name, scope, cutoff) }
 
-      expired_scope = self.class.expired_scope(cutoff)
-      return 0 if expired_scope.none?
+        expired_scope = self.class.expired_scope(cutoff)
+        self.class.delete_with_dependents(expired_scope, &counter) unless expired_scope.none?
+      end
+    end
 
-      deleted_count = self.class.delete_with_dependents(expired_scope)
-
-      # delete_all skips callbacks, and the stat cards are cached.
-      Services::AnalyticsCacheManager.clear if deleted_count > 0
-
-      if deleted_count > 0
-        RailsErrorDashboard::Logger.info(
-          "Retention cleanup: deleted #{deleted_count} errors older than #{retention_days} days"
-        )
+    # Runs a pass that deletes errors or occurrences, and never raises. They are
+    # deleted 1,000 at a time, so some can have gone before a failure: those are
+    # counted, and the cache cleared, all the same (hardening-1-0-rc2/REQ-158).
+    #
+    # @yieldparam counter [Proc] takes the ids each commit deleted
+    # @return [Integer] how many went
+    def count_deleted(done, or_log:)
+      deleted_count = 0
+      begin
+        yield ->(ids) { deleted_count += ids.size }
+      rescue => e
+        RailsErrorDashboard::Logger.error("#{or_log}: #{e.class} - #{e.message}")
       end
 
+      if deleted_count > 0
+        # delete_all skips callbacks, and the stat cards are cached. Occurrences
+        # change no count, but affected users and the occurrence lists.
+        Services::AnalyticsCacheManager.clear
+        RailsErrorDashboard::Logger.info("Retention cleanup: #{format(done, deleted_count)}")
+      end
       deleted_count
-    rescue => e
-      RailsErrorDashboard::Logger.error("Retention cleanup failed: #{e.class} - #{e.message}")
-      0
     end
 
     def expire_occurrences(days)
       return 0 if days.blank?
 
-      deleted = self.class.delete_old_occurrences(days.days.ago)
+      count_deleted("deleted %d occurrences older than #{days} days", or_log: "Occurrence retention failed") do |counter|
+        self.class.delete_old_occurrences(days.days.ago, &counter)
+      end
+    end
+
+    # The cascade patterns the error page doesn't show, whatever retention_days
+    # is: nil keeps errors, and these aren't errors. Detection deletes them too,
+    # but not on a host that has stopped running it (hardening-1-0-rc2/REQ-114).
+    def delete_hidden_cascade_patterns
+      deleted = Commands::DeleteCascadePatterns.hidden
       if deleted > 0
-        # The counts are unchanged, but affected users and the occurrence
-        # lists aren't, and the stat cards are cached.
-        Services::AnalyticsCacheManager.clear
-        RailsErrorDashboard::Logger.info(
-          "Retention cleanup: deleted #{deleted} occurrences older than #{days} days"
-        )
+        RailsErrorDashboard::Logger.info("Retention cleanup: deleted #{deleted} hidden cascade patterns")
       end
       deleted
     rescue => e
-      RailsErrorDashboard::Logger.error("Occurrence retention failed: #{e.class} - #{e.message}")
+      RailsErrorDashboard::Logger.error("Deleting hidden cascade patterns failed: #{e.class} - #{e.message}")
       0
     end
 
-    # Expire the storm batch ledger. Its only job is to make a replayed batch
-    # a no-op, and a replay arrives within the job's retry window (minutes),
-    # so rows well past the retention cutoff protect nothing. Own rescue, like
-    # the rack-attack cleanup: a failure here must never block error cleanup.
-    def cleanup_storm_flush_batches(cutoff)
-      return unless RailsErrorDashboard.configuration.enable_storm_protection
-      return unless StormFlushBatch.table_exists?
-
+    # Own rescue for each kind: a table that fails must not keep the others, or
+    # the errors, from expiring.
+    def expire_records(name, scope, cutoff)
       deleted = 0
-      StormFlushBatch.where("applied_at < ?", cutoff).in_batches(of: 1000) do |batch|
-        deleted += batch.delete_all
+      self.class.public_send(scope, cutoff).in_batches(of: 1000) do |batch|
+        deleted += self.class.delete_batch(batch)
       end
 
-      if deleted > 0
-        RailsErrorDashboard::Logger.info(
-          "Retention cleanup: deleted #{deleted} storm flush batch records"
-        )
-      end
+      RailsErrorDashboard::Logger.info("Retention cleanup: deleted #{deleted} #{name}") if deleted > 0
     rescue => e
-      RailsErrorDashboard::Logger.debug(
-        "Storm flush batch retention cleanup failed: #{e.class} - #{e.message}"
-      )
-    end
-
-    # Diagnostic dumps and swallowed-exception aggregates are written
-    # independently of error logs and nothing else ever deletes them, so they
-    # grew without bound. Not gated on their feature flags: rows written while
-    # a feature was on must still expire after it is switched off. Own rescue
-    # each, like the cleanups around them.
-    def cleanup_diagnostic_dumps(cutoff)
-      return unless DiagnosticDump.table_exists?
-
-      deleted = 0
-      DiagnosticDump.where("captured_at < ?", cutoff).in_batches(of: 1000) do |batch|
-        deleted += batch.delete_all
-      end
-
-      if deleted > 0
-        RailsErrorDashboard::Logger.info(
-          "Retention cleanup: deleted #{deleted} diagnostic dumps"
-        )
-      end
-    rescue => e
-      RailsErrorDashboard::Logger.debug(
-        "Diagnostic dump retention cleanup failed: #{e.class} - #{e.message}"
-      )
-    end
-
-    def cleanup_swallowed_exceptions(cutoff)
-      return unless SwallowedException.table_exists?
-
-      deleted = 0
-      SwallowedException.where("period_hour < ?", cutoff).in_batches(of: 1000) do |batch|
-        deleted += batch.delete_all
-      end
-
-      if deleted > 0
-        RailsErrorDashboard::Logger.info(
-          "Retention cleanup: deleted #{deleted} swallowed exception records"
-        )
-      end
-    rescue => e
-      RailsErrorDashboard::Logger.debug(
-        "Swallowed exception retention cleanup failed: #{e.class} - #{e.message}"
-      )
-    end
-
-    # Timing gaps are pruned by their OWN age, not by a group.
-    #
-    # A gap describes an interval, not an error, so there is no error_log_id to
-    # cascade from -- without this it would accumulate for the life of the
-    # installation. It also runs ABOVE the early return in #perform, which
-    # fires whenever no error logs happen to be expired: gaps expire
-    # independently of errors, exactly like the rack-attack events whose
-    # comment already warns about this.
-    #
-    # Safe to prune on covered_until: once the cutoff has moved past a gap, no
-    # window the dashboard displays can still reach it, so the warning it
-    # carries is no longer meaningful. Own rescue, like its siblings.
-    def cleanup_event_timing_gaps(cutoff)
-      return unless EventTimingGap.table_exists?
-
-      # Kept for the LONGER of the two horizons that govern it.
-      #
-      # This used the configured retention cutoff alone, which is wrong
-      # whenever retention is shorter than the window the dashboard reports on:
-      # at retention_days = 7 the gap was deleted while the events it qualified
-      # were still on the page -- ten monthly events, no warning, group still
-      # active. A gap outlives its own retention precisely because the figures
-      # it qualifies do.
-      #
-      # Deleting it only once BOTH clocks have passed means the warning can
-      # never disappear while the numbers it describes are still displayed.
-      # The reverse case is unaffected: with the 90-day default the retention
-      # cutoff is already the later of the two, so nothing is kept longer than
-      # before.
-      gap_cutoff = [ cutoff, Queries::DashboardStats::WIDEST_DISPLAYED_WINDOW.ago ].min
-
-      deleted = 0
-      EventTimingGap.where("covered_until < ?", gap_cutoff).in_batches(of: 1000) do |batch|
-        deleted += batch.delete_all
-      end
-
-      if deleted > 0
-        RailsErrorDashboard::Logger.info(
-          "Retention cleanup: deleted #{deleted} event timing gaps"
-        )
-      end
-    rescue => e
-      RailsErrorDashboard::Logger.debug(
-        "Event timing gap retention cleanup failed: #{e.class} - #{e.message}"
-      )
-    end
-
-    # Expire missing-translation rows not seen since the cutoff. A key that
-    # is still missing is still being seen, so it keeps its row (and its
-    # first_seen_at); only keys that stopped missing age out.
-    #
-    # Not gated on the feature flag: rows collected while tracking was on
-    # must still age out after it is turned off.
-    def cleanup_missing_translations(cutoff)
-      return unless MissingTranslation.table_exists?
-
-      deleted = 0
-      MissingTranslation.where("last_seen_at < ?", cutoff).in_batches(of: 1000) do |batch|
-        deleted += batch.delete_all
-      end
-
-      if deleted > 0
-        RailsErrorDashboard::Logger.info(
-          "Retention cleanup: deleted #{deleted} missing translations"
-        )
-      end
-    rescue => e
-      RailsErrorDashboard::Logger.debug(
-        "Missing translation retention cleanup failed: #{e.class} - #{e.message}"
-      )
-    end
-
-    # Expire aggregated Rack Attack event rows. Isolated in its own rescue so a
-    # failure here (e.g. table not yet migrated) never blocks error cleanup.
-    def cleanup_rack_attack_events(cutoff)
-      return unless RailsErrorDashboard.configuration.enable_rack_attack_tracking
-      return unless RackAttackEvent.table_exists?
-
-      deleted = 0
-      RackAttackEvent.where("period_hour < ?", cutoff).in_batches(of: 1000) do |batch|
-        deleted += batch.delete_all
-      end
-
-      if deleted > 0
-        RailsErrorDashboard::Logger.info(
-          "Retention cleanup: deleted #{deleted} rack attack events"
-        )
-      end
-    rescue => e
-      RailsErrorDashboard::Logger.debug(
-        "Rack attack retention cleanup failed: #{e.class} - #{e.message}"
-      )
+      RailsErrorDashboard::Logger.debug("Retention cleanup of #{name} failed: #{e.class} - #{e.message}")
     end
   end
 end

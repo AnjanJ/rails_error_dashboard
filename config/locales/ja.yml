@@ -8,6 +8,18 @@
 # here that do not exist there — run bin/i18n-check after editing.
 ja:
   red:
+    number:
+      delimiter: ","
+      decimal: "."
+      size:
+        bytes:
+          other: "%{count} バイト"
+        kb: "%{value} KB"
+        mb: "%{value} MB"
+        gb: "%{value} GB"
+        tb: "%{value} TB"
+        pb: "%{value} PB"
+        eb: "%{value} EB"
     common:
       not_available: N/A
       close: 閉じる
@@ -127,6 +139,7 @@ ja:
         summary:
           errors_html:
             other: "%{value}件のエラー"
+          capped_count: "%{count}+"
           unresolved_html: "%{value}件が未解決"
           all_time: 全期間
         spike:
@@ -369,7 +382,7 @@ ja:
         peak_hours_hint: これらの時間帯は平均エラー率の2倍を超えています。この時間帯のデプロイや負荷状況の監視を検討してください。
         bursts_title: エラーバースト
         bursts_window: "(過去%{days}日間)"
-        bursts_hint: エラーバーストとは、数分以内に複数のエラーが連続して発生する状態です。連鎖障害や負荷スパイクを示している可能性があります。
+        bursts_hint: エラーバーストとは、数分以内に複数のエラーが連続して発生する状態です。続けて発生することが多いエラーや負荷スパイクを示している可能性があります。
         column_start_time: 開始時刻
         column_duration: 継続時間
         column_error_count: エラー件数
@@ -386,7 +399,7 @@ ja:
         recommendation_intro: '複数のエラーバーストを検出しました。次の点を調査してください:'
         recommendation_deploys: バースト発生時刻前後のデプロイや設定変更
         recommendation_load: 負荷スパイクやトラフィックの傾向
-        recommendation_cascades: 関連エラーによる連鎖障害
+        recommendation_cascades: 続けて発生することが多いエラー
         recommendation_jobs: バックグラウンドジョブの失敗やリトライストームの発生
         empty: 発生パターンやバーストは検出されませんでした。パターン分析にはより多くのデータが必要な場合があります。
       providers:
@@ -424,19 +437,19 @@ ja:
         link: 連携
       cascades:
         title: エラーの連鎖
-        hint: エラー間の因果関係
-        triggered_by: 起因するエラー
-        triggered_by_hint: "(このエラーを引き起こすエラー)"
-        triggers: 誘発するエラー
-        triggers_hint: "(このエラーが引き起こすエラー)"
+        hint: あるエラーの後、%{window}秒以内に別のエラーが発生
+        came_before: 先に発生したエラー
+        came_before_hint: "(このエラーの前に発生したエラー)"
+        came_after: 後に発生したエラー
+        came_after_hint: "(このエラーの後に発生したエラー)"
         column_error_type: エラー種別
         column_message: メッセージ
         column_probability: 確率
         column_frequency: 頻度
+        frequency_of: "%{occurrences}回中%{followed}回"
         column_avg_delay: 平均遅延
         view: 表示
-        footnote: 連鎖パターンは因果関係を示します。確率が高く (%{probability}%以上)、頻度が高い (%{frequency}以上)
-          場合は強い連鎖を示します。
+        footnote: 連鎖は時間的な順序を示すもので、原因を示すものではありません。確率は、先のエラーの発生回数に対する、後のエラーが続いて発生した回数の割合です。確率が高く (%{probability}%以上)、頻度が高い (%{frequency}以上) 場合は強い連鎖を示します。
       llm_summary:
         title: LLM 呼び出し
         hint: リクエストの breadcrumb から集計
@@ -962,6 +975,13 @@ ja:
       not_acceptable:
         title: "この形式は利用できません"
         message: "リクエストされた形式をダッシュボードで生成することはできません。"
+      internal_error:
+        title: "問題が発生しました"
+        message: "このページの表示中にダッシュボードで問題が発生しました。アプリケーションへの影響はありません。"
+      not_found:
+        title: "指定されたエラーが見つかりませんでした"
+        message: "削除されたか、IDが正しくない可能性があります。"
+      back: "エラー一覧に戻る"
     settings:
       title: 設定
       version: v%{version}
@@ -1037,7 +1057,6 @@ ja:
           other: "%{formatted}人のユーザー"
         days:
           other: "%{count}日"
-        rails_app_name_unavailable: Rails アプリ名を取得できません
         separate_db: '別 DB: %{name}'
         configured_but_not_found: 設定されていますが見つかりません
         shared_db_primary: 共有 DB (primary)
@@ -1090,7 +1109,7 @@ ja:
         digest_recipients: メールアドレス (未設定の場合は通知の宛先を使用)
         enable_similar_errors: 類似度から関連エラーを検出します
         enable_co_occurring_errors: 同時に発生するエラー
-        enable_error_cascades: 親→子のエラー連鎖
+        enable_error_cascades: 続けて発生することが多いエラー
         enable_error_correlation: バージョン/ユーザー/時間の分析
         enable_platform_comparison: iOS と Android の比較分析
         enable_occurrence_patterns: 周期性・バーストの検出
@@ -1148,6 +1167,8 @@ ja:
         deleted:
           other: "%{count}件のエラーを削除しました"
         failed: '一括操作に失敗しました: %{reason}'
+        deleted_before_failure:
+          other: '%{count}件のエラーを削除した後、一括操作に失敗しました: %{reason}'
       issue:
         created: イシューを作成しました
         linked: イシューを連携しました
@@ -1166,6 +1187,21 @@ ja:
       open_duplicate:
         named: "変更はありません。同じグループのエラー #%{id} がすでに未解決です。そちらで作業してください。"
         unknown: "変更はありません。同じグループの別のエラーがすでに未解決です。"
+      text_too_long:
+        single: "%{field}: テキストが長すぎます。上限は %{limit} 文字です。何も保存されていません。"
+        with_lines: "%{field}: テキストが長すぎます。上限は %{limit} 文字で、改行は 2 文字と数えられることがあります。何も保存されていません。"
+        fields:
+          assigned_to: "担当者"
+          comment: "コメント"
+          filter: "フィルター"
+          issue_url: "イシューの URL"
+          name: "名前"
+          note: "メモ"
+          reason: "理由"
+          resolution_comment: "解決メモ"
+          resolution_reference: "参照"
+          search: "検索"
+      text_nul: "%{field}: テキストに NUL 文字 (目に見えないゼロバイト) が含まれています。NUL 文字は保存も検索もできません。変更はありません。削除してもう一度お試しください。"
       not_enabled: "%{feature}は有効になっていません。%{file}で有効にしてください"
       not_enabled_plural: "%{feature}は有効になっていません。%{file}で有効にしてください"
       not_enabled_options: "%{feature}は有効になっていません。%{file}で%{options}を有効にしてください"
@@ -1206,6 +1242,8 @@ ja:
         already_linked: 'このエラーにはすでにイシューが連携されています: %{url}'
         url_required: イシューの URL を入力してください
         url_invalid: イシューの URL は http:// または https:// で始まる必要があります
+        number_too_large: "イシュー番号が大きすぎます。保存できる最大の番号は %{limit} です"
+        repo_too_long: "URL のリポジトリ名が長すぎます。上限は %{limit} 文字です"
       error_not_found: 'エラーが見つかりません: %{id}'
       batch_failed:
         mute:
@@ -1337,6 +1375,7 @@ ja:
         dashboard: 'ダッシュボード: %{url}'
     time:
       ago: "%{duration}前"
+      duration_separator: ""
       formats:
         full: "%Y年%m月%d日 %H:%M:%S"
         short: "%m/%d %H:%M"

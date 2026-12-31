@@ -40,7 +40,7 @@
       <div class="col-md-4">
         <div class="card text-center">
           <div class="card-body">
-            <div class="display-6 text-info"><%= @total_dumps %></div>
+            <div class="display-6 text-info"><%= red_number(@total_dumps) %></div>
             <small class="text-muted"><%= red_t("red.errors.diagnostic_dumps_page.total_dumps") %></small>
           </div>
         </div>
@@ -53,7 +53,7 @@
               latest_data = begin; JSON.parse(latest.dump_data); rescue; {}; end if latest
               thread_count = latest_data&.dig("system_health", "thread_count")
             %>
-            <div class="display-6 text-secondary"><%= thread_count || red_t("red.common.not_available") %></div>
+            <div class="display-6 text-secondary"><%= thread_count ? red_number(thread_count) : red_t("red.common.not_available") %></div>
             <small class="text-muted"><%= red_t("red.errors.diagnostic_dumps_page.threads_latest") %></small>
           </div>
         </div>
@@ -76,9 +76,9 @@
         <h5 class="mb-0">
           <i class="bi bi-clipboard-pulse text-info me-2"></i>
           <%= red_t("red.errors.diagnostic_dumps_page.history_title") %>
-          <span class="badge bg-info"><%= @total_dumps %></span>
+          <span class="badge bg-info"><%= red_number(@total_dumps) %></span>
         </h5>
-        <small class="text-muted"><%== @pagy.info_tag %></small>
+        <small class="text-muted"><%== red_pager_info(@pagy) %></small>
       </div>
       <div class="card-body p-0">
         <% @dumps.each do |dump| %>
@@ -99,7 +99,7 @@
                 <span class="text-muted ms-2"><%= red_t("red.errors.diagnostic_dumps_page.pid", pid: data["pid"]) %></span>
                 <% if data["uptime_seconds"] %>
                   <span class="text-muted ms-2">
-                    <%= red_t("red.errors.diagnostic_dumps_page.uptime", minutes: (data["uptime_seconds"].to_i / 60)) %>
+                    <%= red_t("red.errors.diagnostic_dumps_page.uptime", minutes: red_number(data["uptime_seconds"].to_i / 60)) %>
                   </span>
                 <% end %>
                 <% if dump.note.present? %>
@@ -140,7 +140,7 @@
                   <%= mem ? red_t("red.errors.diagnostic_dumps_page.memory_mb", value: mem) : red_t("red.common.not_available") %> /
                   <%= tc ? red_tp("red.errors.diagnostic_dumps_page.threads", count: tc) : red_t("red.errors.diagnostic_dumps_page.unknown_short") %>
                   <% if pool %>
-                    / <%= red_t("red.errors.diagnostic_dumps_page.pool", busy: pool["busy"], size: pool["size"]) %>
+                    / <%= red_t("red.errors.diagnostic_dumps_page.pool", busy: red_number(pool["busy"]), size: red_number(pool["size"])) %>
                   <% end %>
                 </small>
               </div>
@@ -149,8 +149,8 @@
                 <small>
                   <% gc_health = health["gc"] || {} %>
                   <%= red_t("red.errors.diagnostic_dumps_page.gc_stats",
-                            live: gc_health["heap_live_slots"] ? number_with_delimiter(gc_health["heap_live_slots"]) : red_t("red.errors.diagnostic_dumps_page.unknown_short"),
-                            major: gc_health["major_gc_count"] || red_t("red.errors.diagnostic_dumps_page.unknown_short")) %>
+                            live: gc_health["heap_live_slots"] ? red_number(gc_health["heap_live_slots"]) : red_t("red.errors.diagnostic_dumps_page.unknown_short"),
+                            major: gc_health["major_gc_count"] ? red_number(gc_health["major_gc_count"]) : red_t("red.errors.diagnostic_dumps_page.unknown_short")) %>
                 </small>
               </div>
               <div class="col-md-3">

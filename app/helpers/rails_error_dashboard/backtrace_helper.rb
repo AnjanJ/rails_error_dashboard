@@ -210,7 +210,7 @@ module RailsErrorDashboard
       cache_key = "source_code/#{RailsErrorDashboard::VERSION}/#{frame[:file_path]}/#{frame[:line_number]}"
       cache_ttl = RailsErrorDashboard.configuration.source_code_cache_ttl || 3600
 
-      Rails.cache.fetch(cache_key, expires_in: cache_ttl) do
+      Services::DashboardCache.fetch(cache_key, expires_in: cache_ttl) do
         context_lines = RailsErrorDashboard.configuration.source_code_context_lines || 5
         reader = Services::SourceCodeReader.new(frame[:file_path], frame[:line_number])
         lines = reader.read_lines(context: context_lines)
@@ -230,8 +230,9 @@ module RailsErrorDashboard
         end
       end
     rescue => e
-      # Source context is a nicety. A cache store that is down must not take
-      # the error page with it -- the same rule read_coverage_for_file follows.
+      # Source context is a nicety: a reader that fails must not take the error
+      # page with it -- the same rule read_coverage_for_file follows. (A cache
+      # store that is down is only a miss: DashboardCache.)
       Rails.logger.error("[RailsErrorDashboard] read_source_code failed: #{e.class}: #{e.message}")
       nil
     end
@@ -259,7 +260,7 @@ module RailsErrorDashboard
       cache_key = "git_blame/#{frame[:file_path]}/#{frame[:line_number]}"
       cache_ttl = RailsErrorDashboard.configuration.source_code_cache_ttl || 3600
 
-      Rails.cache.fetch(cache_key, expires_in: cache_ttl) do
+      Services::DashboardCache.fetch(cache_key, expires_in: cache_ttl) do
         reader = Services::GitBlameReader.new(frame[:file_path], frame[:line_number])
         reader.read_blame
       end

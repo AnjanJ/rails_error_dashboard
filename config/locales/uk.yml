@@ -8,6 +8,21 @@
 # here that do not exist there — run bin/i18n-check after editing.
 uk:
   red:
+    number:
+      delimiter: "\u00A0"
+      decimal: ","
+      size:
+        bytes:
+          one: "%{count} байт"
+          few: "%{count} байти"
+          many: "%{count} байтів"
+          other: "%{count} байта"
+        kb: "%{value} КБ"
+        mb: "%{value} МБ"
+        gb: "%{value} ГБ"
+        tb: "%{value} ТБ"
+        pb: "%{value} ПБ"
+        eb: "%{value} ЕБ"
     common:
       not_available: Н/Д
       close: Закрити
@@ -132,6 +147,7 @@ uk:
             other: "%{value} помилки"
             few: "%{value} помилки"
             many: "%{value} помилок"
+          capped_count: "%{count}+"
           unresolved_html: "%{value} не вирішено"
           all_time: За весь час
         spike:
@@ -419,8 +435,8 @@ uk:
         bursts_title: Сплески помилок
         bursts_window: "(останні %{days} днів)"
         bursts_hint: Сплески помилок — це швидкі послідовності, коли кілька помилок
-          виникають протягом хвилин. Це може вказувати на каскадні збої або стрибки
-          навантаження.
+          виникають протягом хвилин. Це може вказувати на помилки, які часто
+          йдуть одна за одною, або на стрибки навантаження.
         column_start_time: Час початку
         column_duration: Тривалість
         column_error_count: Кількість помилок
@@ -441,7 +457,7 @@ uk:
         recommendation_deploys: Нещодавні розгортання або зміни конфігурації під час
           сплесків
         recommendation_load: Стрибки навантаження або характер трафіку
-        recommendation_cascades: Каскадні збої від повʼязаних помилок
+        recommendation_cascades: Помилки, які часто йдуть одна за одною
         recommendation_jobs: Збої фонових завдань або шторми повторних спроб
         empty: Закономірностей чи сплесків не виявлено. Для аналізу може знадобитися
           більше даних.
@@ -481,19 +497,22 @@ uk:
         link: Приєднати
       cascades:
         title: Каскади помилок
-        hint: Причинно-наслідкові звʼязки між помилками
-        triggered_by: Спричинена
-        triggered_by_hint: "(помилки, що спричиняють цю)"
-        triggers: Спричиняє
-        triggers_hint: "(помилки, спричинені цією)"
+        hint: Одна помилка виникала після іншої протягом %{window} секунд
+        came_before: Виникли раніше
+        came_before_hint: "(помилки, після яких виникала ця)"
+        came_after: Виникли пізніше
+        came_after_hint: "(помилки, що виникали після цієї)"
         column_error_type: Тип помилки
         column_message: Повідомлення
         column_probability: Імовірність
         column_frequency: Частота
+        frequency_of: "%{followed} з %{occurrences}"
         column_avg_delay: Сер. затримка
         view: Переглянути
-        footnote: Каскадні шаблони показують причинно-наслідкові звʼязки. Висока імовірність
-          (≥%{probability}%) і частота (≥%{frequency}) вказують на сильні каскади.
+        footnote: Каскад — це послідовність у часі, а не причина. Імовірність
+          показує, як часто наступна помилка виникала після попередньої, у вигляді
+          частки від випадків попередньої. Висока імовірність (≥%{probability}%) і
+          частота (≥%{frequency}) вказують на сильні каскади.
       llm_summary:
         title: Виклики LLM
         hint: Зведено з breadcrumbs запиту
@@ -1104,6 +1123,13 @@ uk:
       not_acceptable:
         title: "Цей формат недоступний"
         message: "Панель не може сформувати формат, запитаний у цьому запиті."
+      internal_error:
+        title: "Щось пішло не так"
+        message: "Під час показу цієї сторінки в панелі виникла проблема. На ваш застосунок це не впливає."
+      not_found:
+        title: "Запитану помилку не знайдено"
+        message: "Можливо, її було видалено або вказано неправильний ID."
+      back: "Назад до помилок"
     settings:
       title: Налаштування
       version: v%{version}
@@ -1217,7 +1243,6 @@ uk:
           other: "%{count} дня"
           few: "%{count} дні"
           many: "%{count} днів"
-        rails_app_name_unavailable: Назва застосунку Rails недоступна
         separate_db: 'Окрема БД: %{name}'
         configured_but_not_found: Налаштовано, але не знайдено
         shared_db_primary: Спільна БД (основна)
@@ -1276,7 +1301,7 @@ uk:
           сповіщень)
         enable_similar_errors: Знаходити повʼязані помилки за схожістю
         enable_co_occurring_errors: Помилки, що трапляються разом
-        enable_error_cascades: Ланцюги помилок «батьківська→дочірня»
+        enable_error_cascades: Помилки, які часто йдуть одна за одною
         enable_error_correlation: Аналіз за версією/користувачем/часом
         enable_platform_comparison: Аналітика iOS проти Android
         enable_occurrence_patterns: Виявлення циклічності та сплесків
@@ -1355,6 +1380,11 @@ uk:
           few: Успішно видалено %{count} помилки
           many: Успішно видалено %{count} помилок
         failed: 'Групову операцію не виконано: %{reason}'
+        deleted_before_failure:
+          one: 'Групову операцію не виконано після видалення %{count} помилки: %{reason}'
+          other: 'Групову операцію не виконано після видалення %{count} помилки: %{reason}'
+          few: 'Групову операцію не виконано після видалення %{count} помилок: %{reason}'
+          many: 'Групову операцію не виконано після видалення %{count} помилок: %{reason}'
       issue:
         created: Задачу успішно створено
         linked: Задачу успішно приєднано
@@ -1373,6 +1403,21 @@ uk:
       open_duplicate:
         named: "Нічого не змінено: помилка #%{id} уже відкрита для тієї самої групи. Працюйте з нею."
         unknown: "Нічого не змінено: для тієї самої групи вже відкрита інша помилка."
+      text_too_long:
+        single: "%{field}: текст задовгий. Обмеження — %{limit} символів. Нічого не збережено."
+        with_lines: "%{field}: текст задовгий. Обмеження — %{limit} символів, а перенесення рядка може рахуватися за два. Нічого не збережено."
+        fields:
+          assigned_to: "Виконавець"
+          comment: "Коментар"
+          filter: "Фільтр"
+          issue_url: "URL-адреса задачі"
+          name: "Ім'я"
+          note: "Нотатка"
+          reason: "Причина"
+          resolution_comment: "Нотатки щодо вирішення"
+          resolution_reference: "Посилання"
+          search: "Пошук"
+      text_nul: "%{field}: текст містить символ NUL (невидимий нульовий байт), який не можна ні зберегти, ні знайти. Нічого не змінено. Видаліть його та спробуйте ще раз."
       not_enabled: "%{feature} не увімкнено. Увімкніть у %{file}"
       not_enabled_plural: "%{feature} не увімкнено. Увімкніть їх у %{file}"
       not_enabled_options: "%{feature} не увімкнено. Увімкніть %{options} у %{file}"
@@ -1415,6 +1460,8 @@ uk:
         already_linked: 'До помилки вже приєднано задачу: %{url}'
         url_required: Потрібна URL-адреса задачі
         url_invalid: URL-адреса задачі має починатися з http:// або https://
+        number_too_large: "Номер задачі завеликий. Найбільший, який можна зберегти, — %{limit}"
+        repo_too_long: "Назва репозиторію в URL-адресі задовга. Обмеження — %{limit} символів"
       error_not_found: 'Помилку не знайдено: %{id}'
       batch_failed:
         mute:
@@ -1568,6 +1615,7 @@ uk:
         dashboard: 'Панель: %{url}'
     time:
       ago: "%{duration} тому"
+      duration_separator: " "
       formats:
         full: "%d %B %Y %H:%M:%S"
         short: "%d.%m %H:%M"

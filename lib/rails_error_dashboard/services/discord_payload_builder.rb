@@ -50,7 +50,7 @@ module RailsErrorDashboard
               *environment_fields(error_log, locale),
               {
                 name: NotificationHelpers.label(:occurrences, locale),
-                value: error_log.occurrence_count.to_s,
+                value: NotificationHelpers.number(error_log.occurrence_count, locale),
                 inline: true
               },
               {

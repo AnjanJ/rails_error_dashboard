@@ -9,7 +9,7 @@
               <div class="card-header">
                 <h5 class="mb-0">
                   <i class="bi bi-exclamation-triangle text-danger"></i> <%= red_t("red.errors.deprecations.title") %>
-                  <span class="badge bg-danger"><%= deprecation_crumbs.size %></span>
+                  <span class="badge bg-danger"><%= red_number(deprecation_crumbs.size) %></span>
                 </h5>
                 <small class="text-muted"><%= red_t("red.errors.deprecations.hint") %></small>
               </div>
@@ -70,7 +70,7 @@
                       <tbody>
                         <% n_plus_one_patterns.each do |pattern| %>
                           <tr>
-                            <td><span class="badge bg-warning text-dark"><%= pattern[:count] %>x</span></td>
+                            <td><span class="badge bg-warning text-dark"><%= red_number(pattern[:count]) %>x</span></td>
                             <td>
                               <code style="word-break: break-all; font-size: 0.85em;"><%= truncate(pattern[:sample_query], length: 200) %></code>
                               <br><small class="text-muted"><%= red_t("red.errors.n_plus_one.fingerprint", fingerprint: truncate(pattern[:fingerprint], length: 120)) %></small>
@@ -93,7 +93,7 @@
                             </td>
                             <td>
                               <span class="<%= pattern[:total_duration_ms] > 100 ? 'text-danger fw-bold' : 'text-muted' %>">
-                                <%= "%.1f" % pattern[:total_duration_ms] %>ms
+                                <%= red_number(pattern[:total_duration_ms], precision: 1) %>ms
                               </span>
                             </td>
                           </tr>
@@ -126,17 +126,17 @@
               <div class="card-body">
                 <div class="row text-center mb-3">
                   <div class="col-4">
-                    <div class="fs-4 fw-bold"><%= cache_analysis[:reads] %></div>
+                    <div class="fs-4 fw-bold"><%= red_number(cache_analysis[:reads]) %></div>
                     <small class="text-muted"><%= red_t("red.errors.cache_health.reads") %></small>
                   </div>
                   <div class="col-4">
-                    <div class="fs-4 fw-bold"><%= cache_analysis[:writes] %></div>
+                    <div class="fs-4 fw-bold"><%= red_number(cache_analysis[:writes]) %></div>
                     <small class="text-muted"><%= red_t("red.errors.cache_health.writes") %></small>
                   </div>
                   <div class="col-4">
                     <% if cache_analysis[:hit_rate] %>
                       <div class="fs-4 fw-bold text-<%= cache_analysis[:hit_rate] >= 80 ? 'success' : cache_analysis[:hit_rate] >= 50 ? 'warning' : 'danger' %>">
-                        <%= cache_analysis[:hit_rate] %>%
+                        <%= red_number(cache_analysis[:hit_rate]) %>%
                       </div>
                       <small class="text-muted"><%= red_t("red.errors.cache_health.hit_rate") %></small>
                     <% else %>
@@ -167,9 +167,9 @@
                 <% end %>
 
                 <div class="d-flex justify-content-between">
-                  <small class="text-muted"><%= red_t("red.errors.cache_health.total_time_html", duration: tag.strong("#{"%.1f" % cache_analysis[:total_duration_ms]}ms")) %></small>
+                  <small class="text-muted"><%= red_t("red.errors.cache_health.total_time_html", duration: tag.strong("#{red_number(cache_analysis[:total_duration_ms], precision: 1)}ms")) %></small>
                   <% if cache_analysis[:slowest] && cache_analysis[:slowest][:duration_ms] > 0 %>
-                    <small class="text-muted"><%= red_t("red.errors.cache_health.slowest_html", duration: tag.strong("#{"%.1f" % cache_analysis[:slowest][:duration_ms]}ms")) %></small>
+                    <small class="text-muted"><%= red_t("red.errors.cache_health.slowest_html", duration: tag.strong("#{red_number(cache_analysis[:slowest][:duration_ms], precision: 1)}ms")) %></small>
                   <% end %>
                 </div>
 
@@ -232,7 +232,7 @@
                           <% if is_llm %>
                             <% provider = meta["provider"].presence %>
                             <% model = meta["model"].presence %>
-                            <% in_tok = meta["input_tokens"].presence %>
+                            <%# Breadcrumbs keep their values as text. %><% in_tok = meta["input_tokens"].presence %>
                             <% out_tok = meta["output_tokens"].presence %>
                             <% cost = meta["cost_usd"].presence %>
                             <% status = meta["status"].presence %>
@@ -245,12 +245,12 @@
                               <% end %>
                               <% if in_tok || out_tok %>
                                 · <i class="bi bi-input-cursor-text" aria-hidden="true"></i>
-                                in:<strong><%= in_tok || "?" %></strong>
-                                / out:<strong><%= out_tok || "?" %></strong>
+                                in:<strong><%= in_tok ? red_number(Integer(in_tok, exception: false) || in_tok) : "?" %></strong>
+                                / out:<strong><%= out_tok ? red_number(Integer(out_tok, exception: false) || out_tok) : "?" %></strong>
                               <% end %>
                               <% if cost %>
                                 · <i class="bi bi-currency-dollar" aria-hidden="true"></i>
-                                <strong>$<%= "%.6f" % cost.to_f %></strong>
+                                <strong>$<%= red_number(cost.to_f, precision: 6) %></strong>
                               <% end %>
                               <% if status && status != "success" %>
                                 · <span class="badge bg-danger"><%= status %></span>
@@ -287,7 +287,7 @@
                         <td>
                           <% if crumb["d"] %>
                             <span class="<%= crumb["d"].to_f > 100 ? 'text-danger fw-bold' : 'text-muted' %>">
-                              <%= "%.1f" % crumb["d"] %>ms
+                              <%= red_number(crumb["d"].to_f, precision: 1) %>ms
                             </span>
                           <% end %>
                         </td>

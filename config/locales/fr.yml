@@ -8,6 +8,20 @@
 # here that do not exist there — run bin/i18n-check after editing.
 fr:
   red:
+    number:
+      delimiter: "\u202F"
+      decimal: ","
+      size:
+        bytes:
+          one: "%{count} octet"
+          many: "%{count} octets"
+          other: "%{count} octets"
+        kb: "%{value} Ko"
+        mb: "%{value} Mo"
+        gb: "%{value} Go"
+        tb: "%{value} To"
+        pb: "%{value} Po"
+        eb: "%{value} Eo"
     common:
       not_available: N/D
       close: Fermer
@@ -133,6 +147,7 @@ fr:
             one: "%{value} erreur"
             other: "%{value} erreurs"
             many: "%{value} erreurs"
+          capped_count: "%{count}+"
           unresolved_html: "%{value} non résolues"
           all_time: Depuis le début
         spike:
@@ -418,8 +433,8 @@ fr:
         bursts_title: Rafales d'erreurs
         bursts_window: "(%{days} derniers jours)"
         bursts_hint: Les rafales d'erreurs sont des séquences rapides où plusieurs
-          erreurs surviennent en quelques minutes. Cela peut indiquer des défaillances
-          en cascade ou des pics de charge.
+          erreurs surviennent en quelques minutes. Cela peut indiquer des erreurs
+          qui se suivent souvent ou des pics de charge.
         column_start_time: Heure de début
         column_duration: Durée
         column_error_count: Nombre d'erreurs
@@ -439,7 +454,7 @@ fr:
         recommendation_deploys: Les déploiements récents ou les changements de configuration
           autour des rafales
         recommendation_load: Les pics de charge ou les profils de trafic
-        recommendation_cascades: Les défaillances en cascade issues d'erreurs liées
+        recommendation_cascades: Les erreurs qui se suivent souvent
         recommendation_jobs: Les échecs de jobs en arrière-plan ou les tempêtes de
           réessais
         empty: Aucun motif d'occurrence ni rafale détecté. Davantage de données peuvent
@@ -481,20 +496,23 @@ fr:
         link: Lier
       cascades:
         title: Cascades d'erreurs
-        hint: Relations de cause à effet entre les erreurs
-        triggered_by: Déclenchée par
-        triggered_by_hint: "(erreurs qui provoquent celle-ci)"
-        triggers: Déclenche
-        triggers_hint: "(erreurs provoquées par celle-ci)"
+        hint: Une erreur en a suivi une autre dans un délai de %{window} secondes
+        came_before: Survenues avant
+        came_before_hint: "(erreurs que celle-ci a suivies)"
+        came_after: Survenues après
+        came_after_hint: "(erreurs qui ont suivi celle-ci)"
         column_error_type: Type d'erreur
         column_message: Message
         column_probability: Probabilité
         column_frequency: Fréquence
+        frequency_of: "%{followed} sur %{occurrences}"
         column_avg_delay: Écart moy.
         view: Voir
-        footnote: Les motifs de cascade montrent des relations de cause à effet. Une
-          probabilité (≥%{probability} %) et une fréquence (≥%{frequency}) élevées
-          indiquent des cascades marquées.
+        footnote: Une cascade est une succession dans le temps, pas une cause. La
+          probabilité indique combien de fois l'erreur ultérieure a suivi, en
+          proportion des occurrences de l'erreur antérieure. Une probabilité
+          (≥%{probability} %) et une fréquence (≥%{frequency}) élevées indiquent
+          des cascades marquées.
       llm_summary:
         title: Appels LLM
         hint: Agrégés depuis les breadcrumbs de la requête
@@ -1094,6 +1112,13 @@ fr:
       not_acceptable:
         title: "Ce format n'est pas disponible"
         message: "Le tableau de bord ne peut pas produire le format demandé par cette requête."
+      internal_error:
+        title: "Une erreur s'est produite"
+        message: "Le tableau de bord a rencontré un problème lors de l'affichage de cette page. Votre application n'est pas affectée."
+      not_found:
+        title: "L'erreur demandée est introuvable"
+        message: "Elle a peut-être été supprimée ou l'ID n'est pas valide."
+      back: "Retour aux erreurs"
     settings:
       title: Paramètres
       version: v%{version}
@@ -1197,7 +1222,6 @@ fr:
           one: "%{count} jour"
           other: "%{count} jours"
           many: "%{count} jours"
-        rails_app_name_unavailable: Nom de l'application Rails indisponible
         separate_db: 'BD séparée : %{name}'
         configured_but_not_found: Configuré mais introuvable
         shared_db_primary: BD partagée (primary)
@@ -1256,7 +1280,7 @@ fr:
         digest_recipients: Adresses e-mail (à défaut, les destinataires des notifications)
         enable_similar_errors: Trouver les erreurs similaires
         enable_co_occurring_errors: Erreurs survenant conjointement
-        enable_error_cascades: Chaînes d'erreurs parent → enfant
+        enable_error_cascades: Erreurs qui se suivent souvent
         enable_error_correlation: Analyse par version, utilisateur et heure
         enable_platform_comparison: Analyse comparative iOS et Android
         enable_occurrence_patterns: Détection des cycles et des rafales
@@ -1335,6 +1359,10 @@ fr:
           other: "%{count} erreurs supprimées avec succès"
           many: "%{count} erreurs supprimées avec succès"
         failed: 'Échec de l''opération par lot : %{reason}'
+        deleted_before_failure:
+          one: 'Échec de l''opération par lot après la suppression de %{count} erreur : %{reason}'
+          other: 'Échec de l''opération par lot après la suppression de %{count} erreurs : %{reason}'
+          many: 'Échec de l''opération par lot après la suppression de %{count} erreurs : %{reason}'
       issue:
         created: Issue créée avec succès
         linked: Issue liée avec succès
@@ -1353,6 +1381,21 @@ fr:
       open_duplicate:
         named: "Rien n'a changé : l'erreur #%{id} est déjà ouverte pour le même groupe. Travaillez sur celle-ci."
         unknown: "Rien n'a changé : une autre erreur est déjà ouverte pour le même groupe."
+      text_too_long:
+        single: "%{field} : le texte est trop long. La limite est de %{limit} caractères. Rien n'a été enregistré."
+        with_lines: "%{field} : le texte est trop long. La limite est de %{limit} caractères, et un saut de ligne peut compter pour deux. Rien n'a été enregistré."
+        fields:
+          assigned_to: "Assigné"
+          comment: "Commentaire"
+          filter: "Filtre"
+          issue_url: "URL de l'issue"
+          name: "Nom"
+          note: "Note"
+          reason: "Motif"
+          resolution_comment: "Notes de résolution"
+          resolution_reference: "Référence"
+          search: "Recherche"
+      text_nul: "%{field} : le texte contient un caractère NUL (un octet nul invisible), qui ne peut être ni enregistré ni recherché. Rien n'a changé. Supprimez-le et réessayez."
       not_enabled: "%{feature} n'est pas activé. Activez-le dans %{file}"
       not_enabled_plural: "%{feature} ne sont pas activés. Activez-les dans %{file}"
       not_enabled_options: "%{feature} n'est pas activé. Activez %{options} dans %{file}"
@@ -1396,6 +1439,8 @@ fr:
         already_linked: 'L''erreur a déjà une issue liée : %{url}'
         url_required: L'URL de l'issue est requise
         url_invalid: L'URL de l'issue doit commencer par http:// ou https://
+        number_too_large: "Le numéro de l'issue est trop grand. Le plus grand qui puisse être enregistré est %{limit}"
+        repo_too_long: "Le nom du dépôt dans l'URL est trop long. La limite est de %{limit} caractères"
       error_not_found: 'Erreur introuvable : %{id}'
       batch_failed:
         mute:
@@ -1543,6 +1588,7 @@ fr:
         dashboard: 'Tableau de bord : %{url}'
     time:
       ago: il y a %{duration}
+      duration_separator: ", "
       formats:
         full: "%d %B %Y %H:%M:%S"
         short: "%d/%m %H:%M"
@@ -2172,27 +2218,27 @@ fr:
       intl_locale: fr-FR
       duration:
         seconds:
-          one: 1 seconde
+          one: "%{count} seconde"
           other: "%{count} secondes"
           many: "%{count} secondes"
         minutes:
-          one: 1 minute
+          one: "%{count} minute"
           other: "%{count} minutes"
           many: "%{count} minutes"
         hours:
-          one: 1 heure
+          one: "%{count} heure"
           other: "%{count} heures"
           many: "%{count} heures"
         days:
-          one: 1 jour
+          one: "%{count} jour"
           other: "%{count} jours"
           many: "%{count} jours"
         months:
-          one: 1 mois
+          one: "%{count} mois"
           other: "%{count} mois"
           many: "%{count} mois"
         years:
-          one: 1 an
+          one: "%{count} an"
           other: "%{count} ans"
           many: "%{count} ans"
       selected:

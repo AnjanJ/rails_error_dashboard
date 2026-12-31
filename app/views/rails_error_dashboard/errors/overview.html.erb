@@ -80,7 +80,7 @@
     <div class="card stat-card" style="border-left: 3px solid var(--accent); padding: var(--space-5) var(--space-6);">
       <div class="stat-label" style="margin-bottom: 4px;"><%= red_t("red.errors.overview_page.unresolved") %></div>
       <div style="display: flex; align-items: baseline; gap: 8px;">
-        <span class="stat-value"><%= @stats[:unresolved] %></span>
+        <span class="stat-value"><%= red_number(@stats[:unresolved]) %></span>
       </div>
       <% if trend_values.any? %>
         <div style="display: flex; align-items: flex-end; gap: 2px; height: 24px; margin-top: var(--space-2);">
@@ -105,7 +105,7 @@
           <% end %>
         </div>
       <% end %>
-      <small style="color: var(--text-tertiary); margin-top: var(--space-1);"><%= red_t("red.errors.overview_page.resolution_hint", resolved: @stats[:resolved], total: total_errors) %></small>
+      <small style="color: var(--text-tertiary); margin-top: var(--space-1);"><%= red_t("red.errors.overview_page.resolution_hint", resolved: red_number(@stats[:resolved]), total: red_number(total_errors)) %></small>
     </div>
   </div>
 
@@ -118,7 +118,7 @@
         <small style="display: block; color: var(--text-tertiary); margin-bottom: 4px;"><%= red_t("red.errors.overview_page.affected_users_incomplete") %></small>
       <% end %>
       <div style="display: flex; align-items: baseline; gap: 8px;">
-        <span class="stat-value"><%= @stats[:affected_users_today] %></span>
+        <span class="stat-value"><%= red_number(@stats[:affected_users_today]) %></span>
         <% if @stats[:affected_users_change] != 0 %>
           <span style="display: inline-flex; align-items: center; gap: 2px; font-size: 12px; font-weight: 600; color: <%= @stats[:affected_users_change] > 0 ? 'var(--status-critical)' : 'var(--status-success)' %>;">
             <i class="bi <%= @stats[:affected_users_change] > 0 ? 'bi-arrow-up-right' : 'bi-arrow-down-right' %>" style="font-size: 10px;"></i>
@@ -173,7 +173,7 @@
               <div style="font-size: 12px; color: var(--text-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"><%= error[:message]&.truncate(80) %></div>
             </div>
             <div style="text-align: right; flex-shrink: 0;">
-              <div style="font-size: 14px; font-weight: 600; color: var(--text-primary); font-variant-numeric: tabular-nums;"><%= number_with_delimiter(error[:occurrence_count]) %></div>
+              <div style="font-size: 14px; font-weight: 600; color: var(--text-primary); font-variant-numeric: tabular-nums;"><%= red_number(error[:occurrence_count]) %></div>
               <div style="font-size: 11px; color: var(--text-tertiary);"><%= red_tp("red.errors.overview_page.users", count: error[:affected_users]) %></div>
             </div>
           <% end %>
@@ -206,7 +206,7 @@
               <%# A lone platform has no score: a rating compares platforms %>
               <% if health[:stability_score] %>
                 <div style="margin-bottom: var(--space-2);">
-                  <div style="font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums;"><%= red_t("red.errors.overview_page.stability_score_html", score: content_tag(:span, health[:stability_score])) %></div>
+                  <div style="font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums;"><%= red_t("red.errors.overview_page.stability_score_html", score: content_tag(:span, red_number(health[:stability_score]))) %></div>
                 </div>
                 <div class="progress" style="height: 4px; margin-bottom: var(--space-3);">
                   <div class="progress-bar" style="width: <%= health[:stability_score] %>%; background: var(--status-<%= health[:health_status] == :healthy ? 'success' : health[:health_status] == :warning ? 'warning' : 'critical' %>);"></div>
@@ -217,7 +217,7 @@
                 <% end %>
               <% end %>
               <div style="font-size: 12px; color: var(--text-tertiary);">
-                <%= red_t("red.errors.overview_page.platform_summary", total: health[:total_errors], critical: health[:critical_errors], unresolved: health[:unresolved_errors]) %>
+                <%= red_t("red.errors.overview_page.platform_summary", total: red_number(health[:total_errors]), critical: red_number(health[:critical_errors]), unresolved: red_number(health[:unresolved_errors])) %>
               </div>
             </div>
           <% end %>
@@ -279,7 +279,7 @@
               <% @multi_error_users.each do |user| %>
                 <div style="display: flex; justify-content: space-between; align-items: center; padding: var(--space-2) 0; border-bottom: 1px solid var(--border-primary); font-size: 12px;">
                   <span><%= red_t("red.errors.overview_page.user_types_html", user: content_tag(:strong, user[:user_id]), types: red_tp("red.errors.overview_page.types", count: user[:error_types].size)) %></span>
-                  <span style="font-weight: 600; color: var(--status-critical);"><%= user[:total_errors] %></span>
+                  <span style="font-weight: 600; color: var(--status-critical);"><%= red_number(user[:total_errors]) %></span>
                 </div>
               <% end %>
             </div>

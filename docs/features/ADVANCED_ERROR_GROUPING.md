@@ -129,7 +129,7 @@ The card is hidden when no error reaches 60%.
 ### What It Does
 
 Finds other errors that happened within a time window (default: 5 minutes) before or after this error's occurrences. This helps identify:
-- Cascading failures
+- Errors that follow one another
 - Related bugs
 - Concurrent issues
 
@@ -171,7 +171,7 @@ It compares against every other error's occurrences, in every application and on
 
 ### Use Cases
 
-1. **API Cascades**: When one API call fails, related calls fail too
+1. **Related API Calls**: When one API call fails, related calls often fail around the same time
 2. **Dependency Issues**: Database error → Cache error → Timeout
 3. **User Workflows**: Errors in multi-step processes
 4. **Load Spikes**: Multiple services fail under high load
@@ -190,21 +190,24 @@ The "Co-occurring Errors" card shows up to 5 errors:
 ### What It Does
 
 Records pairs of errors where one often follows the other within 60 seconds:
-- **Parents** ("Triggered By" on the error page): errors that this error tends to follow
-- **Children** ("Triggers"): errors that tend to follow this error
+- **Parents** ("Came Before" on the error page): errors that this error tends to follow
+- **Children** ("Came After"): errors that tend to follow this error
+
+A cascade is a sequence in time, not a cause: two errors that share a cause follow each other too.
 
 ### How It Works
 
 Cascades are detected by `RailsErrorDashboard::CascadeDetectionJob`. Nothing in the gem schedules
 it: add it to your scheduler alongside the other periodic jobs (see [Scheduling](#scheduling)),
-hourly with `lookback_hours: 1`, so each run scans only the occurrences since the last one.
+hourly with `lookback_hours: 24`. Each cascade records how far it is counted, so windows that
+overlap count nothing twice.
 
 ```ruby
 # What the job runs; from a console, for one window
-RailsErrorDashboard::Services::CascadeDetector.call(lookback_hours: 1)
+RailsErrorDashboard::Services::CascadeDetector.call(lookback_hours: 24)
 
 # Read the cascades for an error. Each one is a Hash:
-# { error:, frequency:, probability:, avg_delay_seconds: }
+# { error:, frequency:, parent_occurrences:, probability:, avg_delay_seconds: }
 error = RailsErrorDashboard::ErrorLog.find(123)
 cascades = error.error_cascades(min_probability: 0.5)
 
@@ -221,34 +224,55 @@ end
 
 ### Detection Algorithm
 
-1. **Time Window**: For each occurrence of error A, looks at the 60 seconds after it
-2. **Pattern Tracking**: Each occurrence of B in that window counts once for that A. One A followed
-   by three Bs counts 3, and so does one B that follows three As
-3. **Minimum Frequency**: A pair counted 3+ times in the lookback is stored as a cascade, with that
-   count as its frequency
-4. **Later runs**: Each later run that counts the pair 3+ times again adds 1 to its frequency,
-   however many it counted
-5. **Probability Calculation**, recalculated on every run that finds the pair:
+1. **Time Window**: For each occurrence of error A at least 5 minutes old,
+   looks at the 60 seconds after it. The 5 minutes let a queue store what followed
+2. **Pattern Tracking**: That A counts once if B happened in the window, however many times it did.
+   The delay is to the first B
+3. **New pairs**: A pair counted 3+ times in the lookback, and more often than chance would give, is
+   stored as a cascade. See [Coincidences](#coincidences)
+4. **Later runs**: Each later run goes on from where the cascade was last counted, and adds what it
+   finds to both numbers, also when A happened and B didn't follow
+5. **Probability Calculation**, on every run that counts more of A:
    ```text
-   probability = frequency / all of A's stored occurrences
+   probability = times B followed A / times A happened
    ```
 
-Because several Bs after one A each count, the probability can be over 100%, even after one run.
-Read it as how strongly B follows A, not as a true percentage.
+The probability is a true share, from 0% to 100%, and the error page shows both numbers: "8 of 10".
+The same errors give the same share in one run or in many, and it stays when
+`occurrence_retention_days` deletes the occurrences it was counted from. A's occurrences from before
+the first run that found the pair count only as far back as that run's lookback.
+
+### Coincidences
+
+An error that happens all the time follows everything. In a test with one hour of 255 unrelated errors,
+20,000 occurrences in all, 65,182 of the 65,791 pairs seen 3 times had a probability of 50% or more. So
+a new pair is stored only when B followed A clearly more often than it would by happening as often as
+it does at any time:
+
+```text
+q = 1 - e^(-(B's occurrences in the lookback) x 60 / lookback in seconds)
+expected = A's occurrences in the lookback x q
+stored when times B followed A > expected + 5 x sqrt(expected x (1 - q))
+```
+
+A rare B needs 3 sightings. A cascade onto a frequent B needs more before it appears: about 5 when B
+happens 10 times an hour, and about 33 at 50 an hour, with A followed every time. A cascade already
+stored is counted on whatever chance says. Unrelated errors that all burst at the same moments, in an
+outage for example, can still be stored as cascades.
 
 ### Cascade Probability Levels
 
 - **70% and up**: Red badge on the error page. Its footnote calls these strong cascades, together with a frequency of 3 or more
 - **50% to 70%**: Yellow badge
-- **Below 50%**: Not shown: `error_cascades` leaves them out by default (`min_probability: 0.5`)
+- **Below 50%**: Not shown: `error_cascades` leaves them out by default (`min_probability: 0.5`). Deleted once not detected for 30 days
 
 ### Scheduling
 
 Nothing in the gem schedules cascade detection. Since 0.15.0, schedule
-`RailsErrorDashboard::CascadeDetectionJob` with `lookback_hours` equal to the time between runs. It
-does nothing while `enable_error_cascades` is off. Windows that overlap count the same errors again:
-an hourly run that looks back 24 hours finds the same pairs 24 times a day, adds 1 to their
-frequency each time, and pushes the probability up with no new errors.
+`RailsErrorDashboard::CascadeDetectionJob` hourly, with a lookback of 24 hours. It does nothing while
+`enable_error_cascades` is off. The long lookback finds pairs that happen too rarely to be seen 3 times
+in one hour, and covers a run that was late or missed. Overlapping windows count nothing twice (from
+1.0.0-rc.3): before that, an hourly run with a 24-hour lookback added to every cascade 24 times a day.
 
 With Solid Queue, in `config/recurring.yml` (as in [Running in Production](../PRODUCTION.md#2-schedule-the-periodic-jobs)):
 
@@ -256,11 +280,11 @@ With Solid Queue, in `config/recurring.yml` (as in [Running in Production](../PR
 production:
   red_cascades:
     class: RailsErrorDashboard::CascadeDetectionJob
-    args: [ { lookback_hours: 1 } ]
+    args: [ { lookback_hours: 24 } ]
     schedule: every hour
 ```
 
-With cron, once a day:
+With cron, every hour:
 `bin/rails runner 'RailsErrorDashboard::CascadeDetectionJob.perform_now(lookback_hours: 24)'`.
 
 ### Use Cases
@@ -272,10 +296,10 @@ With cron, once a day:
 
 ### UI Display
 
-The "Error Cascades" card has up to two tables, "Triggered By" (parents) and "Triggers" (children). Each row shows:
+The "Error Cascades" card has up to two tables, "Came Before" (parents) and "Came After" (children). Each row shows:
 - Error type and message
 - Cascade probability percentage (red at 70% and up, yellow below)
-- Frequency
+- Frequency, as how many of the earlier error's occurrences the later one followed: "8 of 10"
 - Average delay between the two errors
 - A View link to the parent or child error
 
@@ -291,11 +315,12 @@ There is no setting for fuzzy matching. The threshold is a method parameter, fro
 
 ### Cascade Detection Configuration
 
-The 60-second window and the minimum of 3 are constants. `lookback_hours` is the only option. Keep
-it equal to the time between runs (see [Scheduling](#scheduling)); for a run every two days:
+The 60-second window, the 5 minutes and the minimum of 3 are constants. `lookback_hours` is the only
+option. Keep it at least as long as the time between runs: what happened before it is never counted.
+For a run every two days (see [Scheduling](#scheduling)):
 
 ```ruby
-RailsErrorDashboard::Services::CascadeDetector.call(lookback_hours: 48)
+RailsErrorDashboard::Services::CascadeDetector.call(lookback_hours: 72)
 ```
 
 To see only strong cascades, filter by probability when you read them:
@@ -320,13 +345,13 @@ Fuzzy matching compares errors from the same platform only. This cannot be confi
 3. See related auth errors (line numbers don't count towards the score)
 4. Fix the root cause once
 
-### Scenario 2: Mysterious Cascading Failures
+### Scenario 2: Several Errors, One After Another
 
 **Problem**: Users report multiple errors during checkout, but you're not sure which is the root cause.
 
 **Solution**: Use cascade detection:
 1. View the final error users see
-2. Check "Error Cascades" → "Triggered By"
+2. Check "Error Cascades" → "Came Before"
 3. Follow the chain back through each parent's own page
 4. Check whether fixing the first error stops the rest
 
@@ -365,7 +390,7 @@ The cascade window (60 seconds) and minimum frequency (3) are fixed.
 
 Check cascade patterns weekly:
 - Are there unexpected cascades?
-- Can you fix parent errors to prevent children?
+- Do the child errors stop when the parent is fixed?
 - Are cascades indicating architectural issues?
 
 ### 3. Use Co-occurring Errors for Root Cause
@@ -400,8 +425,8 @@ Periodically:
 
 ### Cascade Detection
 - **Background Job**: Runs when your scheduler runs `CascadeDetectionJob`, never in a request
-- **Memory**: Loads one (error, time) pair for every occurrence in the lookback
-- **Cleanup**: Retention cleanup deletes a cascade when it deletes either of its errors; nothing else expires them
+- **Memory**: Reads the lookback one hour at a time, each hour with the 60 seconds after it, as one (error, time) pair for every occurrence. Across the whole lookback it keeps two numbers for each pair of errors it finds: a count and a total delay
+- **Cleanup**: Retention cleanup deletes a cascade when it deletes either of its errors. A cascade the page doesn't show, below 50% or last counted by 1.0.0-rc.2 or earlier, is deleted once it hasn't been detected for 30 days, at the end of each detection and by retention cleanup, even with `retention_days = nil`. Cascades at 50% and up are kept as long as their errors
 
 ## Troubleshooting
 
@@ -433,11 +458,16 @@ Periodically:
 - Nothing runs `CascadeDetectionJob` (see [Scheduling](#scheduling))
 - `enable_error_cascades` is off: the job skips detection, and the error page doesn't show them
 - The errors happen more than 60 seconds apart, or fewer than 3 times in the lookback
+- The later error happens so often that following is no more than chance (see [Coincidences](#coincidences))
+- The app was updated to 1.0.0-rc.3 or later and its migrations haven't run: the job logs
+  `Cascade detection skipped`, and the card stays hidden
+- They were detected before 1.0.0-rc.3: those cascades are hidden until detection finds the pair again
 
 **Solution**:
 - Schedule `CascadeDetectionJob`, or run `RailsErrorDashboard::CascadeDetectionJob.perform_now` once
   from a console to check
-- Check the `rails_error_dashboard_cascade_patterns` table exists (run migrations)
+- Check the `rails_error_dashboard_cascade_patterns` table exists and has a `counted_until`
+  column (run the installer, then `db:migrate`)
 
 ## Database Schema
 
@@ -473,6 +503,8 @@ create_table :rails_error_dashboard_cascade_patterns do |t|
   t.float :cascade_probability
   t.datetime :last_detected_at
   t.timestamps
+  t.bigint :parent_occurrences, default: 0, null: false # this and counted_until were added by a later migration
+  t.datetime :counted_until
 end
 
 add_index :rails_error_dashboard_cascade_patterns, [:parent_error_id, :child_error_id], unique: true
@@ -501,8 +533,8 @@ error.co_occurring_errors(window_minutes: 5, min_frequency: 2, limit: 10)
 ```ruby
 error.error_cascades(min_probability: 0.5)
 # Returns: {
-#   parents:  [{ error: ErrorLog, frequency: 4, probability: 0.8, avg_delay_seconds: 12.5 }, ...],
-#   children: [{ error: ErrorLog, frequency: 3, probability: 0.6, avg_delay_seconds: 4.0 }, ...]
+#   parents:  [{ error: ErrorLog, frequency: 4, parent_occurrences: 5, probability: 0.8, avg_delay_seconds: 12.5 }, ...],
+#   children: [{ error: ErrorLog, frequency: 3, parent_occurrences: 5, probability: 0.6, avg_delay_seconds: 4.0 }, ...]
 # }  (highest probability first)
 ```
 
@@ -514,8 +546,10 @@ RailsErrorDashboard::Services::CascadeDetector.call(lookback_hours: 24)
 ```
 
 `lookback_hours` is its only option. A cascade is a child error that follows its parent within 60
-seconds, at least 3 times; both are constants, not options. Each cascade's probability is stored,
-and `error_cascades(min_probability:)` filters on it.
+seconds, at least 3 times and more often than chance; these are constants, not options. Each cascade's
+probability is stored, and `error_cascades(min_probability:)` filters on it. `detected` counts the
+cascades stored for the first time, and `updated` the known ones whose earlier error happened again.
+Before the migrations have run it returns `skipped:` with the reason.
 
 ## Further Reading
 

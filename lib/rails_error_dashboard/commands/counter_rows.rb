@@ -92,14 +92,16 @@ module RailsErrorDashboard
           values << value
         end
 
-        @model.where(id: row.id).update_all([ assignments.join(", "), *values ])
+        @model.write_transaction(single_statement: true) do
+          @model.where(id: row.id).update_all([ assignments.join(", "), *values ])
+        end
         row
       end
 
       # requires_new: a failed INSERT aborts its transaction on PostgreSQL,
       # which would take a caller's surrounding transaction with it.
       def insert(identity, counts, touch, fill, create)
-        @model.transaction(requires_new: true) do
+        @model.write_transaction(requires_new: true) do
           @model.create!(identity.merge(counts, fill.compact, touch, create))
         end
       end

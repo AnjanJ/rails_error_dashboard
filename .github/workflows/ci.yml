@@ -53,7 +53,8 @@ jobs:
   #   bundle a fresh install of this branch resolves (Gemfile.lock is not
   #   committed). The default resolution only: the matrix rows pin older Rails
   #   versions, whose known advisories would fail every PR.
-  # - actionlint, from its release tarball, checked against a pinned SHA-256.
+  # - actionlint, from its release tarball, checked against a pinned SHA-256;
+  #   the download is retried on a server error or a dropped connection.
   # - zizmor at low severity and up, from PyPI at a pinned version, run online
   #   so it also checks each pinned action against the tag in its comment.
   #   Without a token it silently skips its online audits.
@@ -81,7 +82,9 @@ jobs:
 
       - name: Lint workflows (actionlint)
         run: |
-          curl -fsSL -o actionlint.tar.gz \
+          # A 504 or a dropped connection is GitHub's, not RED's: try again a few
+          # times. The checksum below still fails a download that isn't the release.
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o actionlint.tar.gz \
             "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
           echo "${ACTIONLINT_SHA256}  actionlint.tar.gz" | sha256sum --check --strict
           tar -xzf actionlint.tar.gz actionlint
@@ -158,8 +161,10 @@ jobs:
           if [[ "$HEAD_REF" == release-please--* ]]; then
             echo "run=true"  >> "$GITHUB_OUTPUT"
             echo "Release PR — verifying the upgrade path before publish."
-          elif git diff --name-only "origin/$BASE_REF"...HEAD \
-               | grep -qE '^db/migrate/'; then
+          # Read whole, not piped: grep -q stops at its first match, and git
+          # would die writing the rest, which pipefail turns into a "no".
+          elif changed=$(git diff --name-only "origin/$BASE_REF"...HEAD) &&
+               grep -qE '^db/migrate/' <<< "$changed"; then
             echo "run=true"  >> "$GITHUB_OUTPUT"
             echo "Migrations changed — verifying the upgrade path."
           else
@@ -174,8 +179,9 @@ jobs:
         env:
           BASE_REF: ${{ github.base_ref || 'main' }}
         run: |
-          if git diff --name-only "origin/$BASE_REF"...HEAD \
-               | grep -qE '^(lib/rails_error_dashboard/((middleware|subscribers|commands|services)/|error_reporter\.rb)|bin/benchmark|benchmark/|\.github/workflows/ci\.yml)'; then
+          # Read whole, not piped, as in the upgrade gate above.
+          if changed=$(git diff --name-only "origin/$BASE_REF"...HEAD) &&
+             grep -qE '^(lib/rails_error_dashboard/((middleware|subscribers|commands|services)/|error_reporter\.rb)|bin/benchmark|benchmark/|\.github/workflows/ci\.yml)' <<< "$changed"; then
             echo "run=true"  >> "$GITHUB_OUTPUT"
             echo "The capture path or the benchmark changed — measuring."
           else

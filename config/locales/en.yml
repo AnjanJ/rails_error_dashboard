@@ -28,6 +28,25 @@
 # Phases 2-4 fill in the rest.
 en:
   red:
+    # Between the thousands of every number of 1,000 or more: a count passed as
+    # %{count}, and what red_number writes (I18nStore.number). RED's own, so the
+    # host's number format never decides it. A no-break space where the language
+    # uses a space, so that a number doesn't wrap. Source: Unicode CLDR.
+    number:
+      delimiter: ","
+      # The decimal mark: "12.5".
+      decimal: "."
+      # Sizes on the database page: "1.5 GB". %{value} is the written number.
+      size:
+        bytes:
+          one: "%{count} Byte"
+          other: "%{count} Bytes"
+        kb: "%{value} KB"
+        mb: "%{value} MB"
+        gb: "%{value} GB"
+        tb: "%{value} TB"
+        pb: "%{value} PB"
+        eb: "%{value} EB"
     common:
       not_available: "N/A"
       close: "Close"
@@ -229,6 +248,10 @@ en:
           errors_html:
             one: "%{value} error"
             other: "%{value} errors"
+          # The number when a search matches more than the list counts: "1,000+".
+          # %{count} is already formatted with delimiters. It takes the place of
+          # the number in errors_html and in pagination below.
+          capped_count: "%{count}+"
           unresolved_html: "%{value} unresolved"
           all_time: "All time"
 
@@ -581,7 +604,7 @@ en:
         bursts_window: "(Last %{days} days)"
         bursts_hint: >-
           Error bursts are rapid sequences where multiple errors occur within minutes.
-          This may indicate cascading failures or load spikes.
+          This may indicate errors that often follow one another, or load spikes.
         column_start_time: "Start Time"
         column_duration: "Duration"
         column_error_count: "Error Count"
@@ -605,7 +628,7 @@ en:
         recommendation_intro: "Multiple error bursts detected. Investigate:"
         recommendation_deploys: "Recent deployments or configuration changes around burst times"
         recommendation_load: "Load spikes or traffic patterns"
-        recommendation_cascades: "Cascading failures from related errors"
+        recommendation_cascades: "Errors that often follow one another"
         recommendation_jobs: "Background job failures or retry storms"
 
         empty: "No occurrence patterns or bursts detected. More data may be needed for pattern analysis."
@@ -659,23 +682,27 @@ en:
 
       cascades:
         title: "Error Cascades"
-        hint: "Causal relationships between errors"
-        triggered_by: "Triggered By"
-        triggered_by_hint: "(errors that cause this one)"
-        triggers: "Triggers"
-        triggers_hint: "(errors caused by this one)"
+        # %{window} is the detection window in seconds, from CascadeDetector.
+        hint: "One error followed another within %{window} seconds"
+        came_before: "Came Before"
+        came_before_hint: "(errors this one followed)"
+        came_after: "Came After"
+        came_after_hint: "(errors that followed this one)"
         # One key set: the parent and child tables render the same columns.
         column_error_type: "Error Type"
         column_message: "Message"
         column_probability: "Probability"
         column_frequency: "Frequency"
+        # Of the earlier error's %{occurrences}, the later one followed %{followed}.
+        frequency_of: "%{followed} of %{occurrences}"
         column_avg_delay: "Avg Delay"
         view: "View"
         # %{probability} and %{frequency} are the thresholds the footnote cites,
         # so the sentence and the code that sets them cannot drift apart.
         footnote: >-
-          Cascade patterns show causal relationships. High probability (≥%{probability}%)
-          and frequency (≥%{frequency}) indicate strong cascades.
+          A cascade is a sequence in time, not a cause. Probability is how often the later
+          error followed, as a share of the earlier error's occurrences. High probability
+          (≥%{probability}%) and frequency (≥%{frequency}) indicate strong cascades.
 
       llm_summary:
         title: "LLM Calls"
@@ -1469,6 +1496,14 @@ en:
       not_acceptable:
         title: "This format is not available"
         message: "The dashboard cannot produce the format this request asked for."
+      internal_error:
+        title: "Something went wrong"
+        message: "The Error Dashboard encountered an issue displaying this page. Your application is unaffected."
+      not_found:
+        title: "The requested error was not found"
+        message: "It may have been deleted or the ID is invalid."
+      # The link under the message, to the error list.
+      back: "Back to errors"
     settings:
       title: "Settings"
       # %{version} is the gem version. The "v" prefix is a sigil, not a word.
@@ -1590,7 +1625,6 @@ en:
         days:
           one: "%{count} day"
           other: "%{count} days"
-        rails_app_name_unavailable: "Rails app name unavailable"
         # %{name} is the database configuration's name — a config key, not
         # prose.
         separate_db: "Separate DB: %{name}"
@@ -1653,7 +1687,7 @@ en:
         digest_recipients: "Email addresses (falls back to notification recipients)"
         enable_similar_errors: "Find related errors by similarity"
         enable_co_occurring_errors: "Errors happening together"
-        enable_error_cascades: "Parent→child error chains"
+        enable_error_cascades: "Errors that often follow one another"
         enable_error_correlation: "Version/user/time analysis"
         enable_platform_comparison: "iOS vs Android analytics"
         enable_occurrence_patterns: "Cyclical/burst detection"
@@ -1729,6 +1763,10 @@ en:
           other: "Successfully deleted %{count} errors"
         # %{reason} is a command's own error string.
         failed: "Batch operation failed: %{reason}"
+        # A batch delete that failed after some errors had gone.
+        deleted_before_failure:
+          one: "Batch operation failed after deleting %{count} error: %{reason}"
+          other: "Batch operation failed after deleting %{count} errors: %{reason}"
 
       issue:
         created: "Issue created successfully"
@@ -1754,6 +1792,26 @@ en:
       open_duplicate:
         named: "Nothing changed: error #%{id} is already open for the same group. Work on that one."
         unknown: "Nothing changed: another error is already open for the same group."
+      # REQ-141: text longer than its column or its comment holds. Nothing is
+      # stored. %{field} is one of the names below, %{limit} a number.
+      # with_lines is for text stored in a comment, where the browser's line
+      # break is two characters.
+      text_too_long:
+        single: "%{field}: the text is too long. The limit is %{limit} characters. Nothing was saved."
+        with_lines: "%{field}: the text is too long. The limit is %{limit} characters, and a line break can count as two. Nothing was saved."
+        fields:
+          assigned_to: "Assignee"
+          comment: "Comment"
+          filter: "Filter"
+          issue_url: "Issue URL"
+          name: "Name"
+          note: "Note"
+          reason: "Reason"
+          resolution_comment: "Resolution notes"
+          resolution_reference: "Reference"
+          search: "Search"
+      # A NUL byte in a form or a filter. %{field} is one of the names above.
+      text_nul: "%{field}: the text has a NUL character (an invisible zero byte), which can't be stored or searched for. Nothing was changed. Remove it and try again."
 
       # The "X is not enabled" notice was written out eleven times with only
       # the feature name changing. Two keys rather than one because English
@@ -1830,6 +1888,9 @@ en:
         already_linked: "Error already has a linked issue: %{url}"
         url_required: "Issue URL is required"
         url_invalid: "Issue URL must start with http:// or https://"
+        # %{limit} is a number: the largest issue number, then a length.
+        number_too_large: "The issue number is too large. The largest that can be stored is %{limit}"
+        repo_too_long: "The repository name in the URL is too long. The limit is %{limit} characters"
       # %{id} is the requested error's id.
       error_not_found: "Error not found: %{id}"
       # %{count} errors could not be updated in a batch operation.
@@ -2049,6 +2110,10 @@ en:
       # duration and the word "ago" — word order differs across languages, and
       # several put the equivalent of "ago" first.
       ago: "%{duration} ago"
+
+      # Between the parts of a duration: "1 hour, 3 minutes, 20 seconds". The parts
+      # are red.js.duration's. Empty in Japanese.
+      duration_separator: ", "
 
       # strftime patterns, one per preset in ApplicationHelper#local_time.
       # These are per-locale on purpose: "%B %d, %Y" is a US ordering, not

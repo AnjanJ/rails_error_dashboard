@@ -10,16 +10,16 @@
           <div class="card-header">
             <h5 class="mb-0">
               <i class="bi bi-diagram-3"></i> <%= red_t("red.errors.cascades.title") %>
-              <small class="text-muted ms-2"><%= red_t("red.errors.cascades.hint") %></small>
+              <small class="text-muted ms-2"><%= red_t("red.errors.cascades.hint", window: RailsErrorDashboard::Services::CascadeDetector::DETECTION_WINDOW.to_i) %></small>
             </h5>
           </div>
           <div class="card-body">
-            <!-- Parent Errors (What causes this error) -->
+            <!-- Parent errors: this error followed them -->
             <% if cascades[:parents].any? %>
               <div class="mb-4">
                 <h6 class="text-danger">
-                  <i class="bi bi-arrow-down-circle"></i> <%= red_t("red.errors.cascades.triggered_by") %>
-                  <small class="text-muted"><%= red_t("red.errors.cascades.triggered_by_hint") %></small>
+                  <i class="bi bi-arrow-down-circle"></i> <%= red_t("red.errors.cascades.came_before") %>
+                  <small class="text-muted"><%= red_t("red.errors.cascades.came_before_hint") %></small>
                 </h6>
                 <div class="table-responsive">
                   <table class="table table-sm table-hover mb-0">
@@ -50,15 +50,15 @@
                           <td>
                             <% probability_pct = ((cascade[:probability] || 0) * 100).round(1) %>
                             <span class="badge <%= probability_pct >= strong_cascade_probability ? 'bg-danger' : 'bg-warning' %>">
-                              <%= probability_pct %>%
+                              <%= red_number(probability_pct) %>%
                             </span>
                           </td>
                           <td>
-                            <span class="badge bg-secondary"><%= cascade[:frequency] %>x</span>
+                            <span class="badge bg-secondary"><%= red_t("red.errors.cascades.frequency_of", followed: red_number(cascade[:frequency]), occurrences: red_number(cascade[:parent_occurrences])) %></span>
                           </td>
                           <td>
                             <small class="text-muted">
-                              <%= (cascade[:avg_delay_seconds] || 0).round(1) %>s
+                              <%= red_number((cascade[:avg_delay_seconds] || 0).round(1)) %>s
                             </small>
                           </td>
                           <td>
@@ -72,12 +72,12 @@
               </div>
             <% end %>
 
-            <!-- Child Errors (What this error causes) -->
+            <!-- Child errors: they followed this error -->
             <% if cascades[:children].any? %>
               <div>
                 <h6 class="text-warning">
-                  <i class="bi bi-arrow-up-circle"></i> <%= red_t("red.errors.cascades.triggers") %>
-                  <small class="text-muted"><%= red_t("red.errors.cascades.triggers_hint") %></small>
+                  <i class="bi bi-arrow-up-circle"></i> <%= red_t("red.errors.cascades.came_after") %>
+                  <small class="text-muted"><%= red_t("red.errors.cascades.came_after_hint") %></small>
                 </h6>
                 <div class="table-responsive">
                   <table class="table table-sm table-hover mb-0">
@@ -108,15 +108,15 @@
                           <td>
                             <% probability_pct = ((cascade[:probability] || 0) * 100).round(1) %>
                             <span class="badge <%= probability_pct >= strong_cascade_probability ? 'bg-danger' : 'bg-warning' %>">
-                              <%= probability_pct %>%
+                              <%= red_number(probability_pct) %>%
                             </span>
                           </td>
                           <td>
-                            <span class="badge bg-secondary"><%= cascade[:frequency] %>x</span>
+                            <span class="badge bg-secondary"><%= red_t("red.errors.cascades.frequency_of", followed: red_number(cascade[:frequency]), occurrences: red_number(cascade[:parent_occurrences])) %></span>
                           </td>
                           <td>
                             <small class="text-muted">
-                              +<%= (cascade[:avg_delay_seconds] || 0).round(1) %>s
+                              +<%= red_number((cascade[:avg_delay_seconds] || 0).round(1)) %>s
                             </small>
                           </td>
                           <td>

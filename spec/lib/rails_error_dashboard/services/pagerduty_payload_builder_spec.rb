@@ -55,6 +55,12 @@ RSpec.describe RailsErrorDashboard::Services::PagerdutyPayloadBuilder do
       expect(details[:error_id]).to eq(error_log.id)
     end
 
+    it "leaves the occurrence count a number: a receiver parses it (hardening-1-0-rc2/REQ-166)" do
+      error_log.occurrence_count = 1_234
+
+      expect(payload[:payload][:custom_details][:occurrences]).to eq(1_234)
+    end
+
     it "includes backtrace in custom details" do
       expect(payload[:payload][:custom_details][:backtrace]).to be_an(Array)
       expect(payload[:payload][:custom_details][:backtrace].first).to include("admin_controller.rb")

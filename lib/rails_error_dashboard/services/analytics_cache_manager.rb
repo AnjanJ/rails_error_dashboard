@@ -44,7 +44,12 @@ module RailsErrorDashboard
       # Never lower than the clock in milliseconds, so that a store which evicts
       # the generation key cannot restart at a number that entries still inside
       # their TTL were written under a few minutes earlier.
+      #
+      # The columns of a live update's row are kept in the process, not in the
+      # store (hardening-1-0-rc2/REQ-163), and are dropped first: a store that
+      # is down raises below.
       def self.clear
+        ErrorBroadcaster.forget_columns
         Rails.cache.write(GENERATION_KEY, [ generation + 1, (Time.now.to_f * 1000).to_i ].max)
         nil
       rescue => e

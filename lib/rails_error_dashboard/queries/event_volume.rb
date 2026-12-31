@@ -204,15 +204,24 @@ module RailsErrorDashboard
           # broadcast recomputes it) and the dashboard asks for several windows
           # per render, so a per-window query count multiplies quickly.
           rows = ErrorLog.connection.select_all(untracked_sql(window(@scope, ErrorLog.table_name)))
-          rows.filter_map do |row|
-            remainder = row["occurrence_count"].to_i - row["tracked"].to_i
-            next if remainder <= 0
-
-            [ row["id"], remainder, to_time(row["occurred_at"]) ]
+          rows.map do |row|
+            [ row["id"], row["occurrence_count"].to_i - row["tracked"].to_i, Services::StoredTime.read(row["occurred_at"]) ]
           end
         end
       end
 
+      # The largest LIMIT that SQLite, PostgreSQL and MySQL all accept.
+      NO_ROW_LIMIT = (2**63) - 1
+
+      # Only the groups with a remainder come back. Most groups have none, so
+      # returning every candidate and dropping them in Ruby cost memory for each
+      # group in the window (hardening-1-0-rc2/REQ-113). The comparison sits
+      # outside a derived table because `tracked` is a select alias, which WHERE
+      # cannot name; MySQL requires the derived table to have a name.
+      #
+      # The LIMIT cuts nothing off. It keeps the derived table whole: without it
+      # PostgreSQL merges the two SELECTs and works out both sub-selects again
+      # for every row it returns, half as long again when no group is tracked.
       def untracked_sql(candidates)
         logs = ErrorLog.table_name
         occurrence_term =
@@ -230,18 +239,13 @@ module RailsErrorDashboard
             "0"
           end
 
-        candidates
+        counted = candidates
           .select(Arel.sql("#{logs}.id, #{logs}.occurrence_count, #{logs}.occurred_at, " \
                            "#{occurrence_term} + #{bucket_term} AS tracked"))
+          .limit(NO_ROW_LIMIT)
           .to_sql
-      end
 
-      def to_time(value)
-        return value if value.respond_to?(:to_date) && !value.is_a?(String)
-
-        Time.zone ? Time.zone.parse(value.to_s) : Time.parse(value.to_s)
-      rescue StandardError
-        nil
+        "SELECT * FROM (#{counted}) candidates WHERE candidates.occurrence_count > candidates.tracked"
       end
 
       # Grouped by the HOUR, never by the raw timestamp.
@@ -331,7 +335,7 @@ module RailsErrorDashboard
         return value.to_i % 24 if value.is_a?(Numeric)
         return value.to_i % 24 if value.is_a?(String) && value.match?(/\A\d+(\.\d+)?\z/)
 
-        time = to_time(value)
+        time = Services::StoredTime.read(value)
         time ? time.in_time_zone(zone).hour : 0
       end
 

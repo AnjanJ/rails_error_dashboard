@@ -97,6 +97,9 @@ module RailsErrorDashboard
         # the message and one app frame. The two entry points have always
         # produced different hashes for the same error; unifying them would
         # re-group every existing row. They share only the two-stage shape.
+        # No real path is looked up here (REQ-143): the backtrace is always
+        # text, so there is no live side to match, and it may be a client's or
+        # another process's.
         complete(
           opaque_identity(
             error_class: error_type,
@@ -191,7 +194,8 @@ module RailsErrorDashboard
       # class, the normalised message, the first app frame as
       # "<path relative to Rails.root>#<method>", NameError#name, and the
       # controller and action. v1 is rc.1's recipe, kept so a group created
-      # before the upgrade is still found (removed in 2.0). A custom
+      # before the upgrade is still found (removed in 2.0): its text frames
+      # keep the path as written, because that is what rc.1 stored. A custom
       # fingerprint replaces both, exactly as in rc.1.
       #
       # @param exception [Exception]
@@ -240,10 +244,11 @@ module RailsErrorDashboard
       end
 
       # The first app frame as "<path relative to Rails.root>#<method>"
-      # (REQ-1, REQ-3), its path alone in a compiled template (REQ-85), or nil
-      # when there is none. Skips gem frames,
-      # "<internal:" frames, frames under Ruby's library directory, and a frame
-      # whose next kept frame has the same path and line: a C method reported
+      # (REQ-1, REQ-3; "../../..." when it is outside the root but in its
+      # release directory, REQ-147), its path alone in a compiled template
+      # (REQ-85), or nil when there is none. Skips gem frames, "<internal:"
+      # frames, frames under Ruby's library directory, and a frame whose next
+      # kept frame has the same path and line: a C method reported
       # at its caller's line (REQ-2). If every kept frame matches the next, the
       # last one is used.
       def self.app_frame_v2(exception)
@@ -255,13 +260,14 @@ module RailsErrorDashboard
           path = locations[index].absolute_path || locations[index].path
           label = locations[index].base_label
         else
-          # A backtrace set from strings: parsed to the same [path, line,
-          # base_label], so it follows the same rules. Rare, so parsed whole.
-          frames = Array(exception.backtrace).map { |line| parse_backtrace_line(line) }
-          index = first_app_index(frames.size) { |i| frames[i] }
+          # A backtrace set from strings: read as the same [path, line,
+          # base_label], so it follows the same rules.
+          lines = Array(exception.backtrace)
+          resolve = server_paths?(exception)
+          index = first_app_index(lines.size) { |i| text_frame(lines[i], resolve) }
           return nil unless index
 
-          path, _line, label = frames[index]
+          path, _line, label = text_frame(lines[index], resolve)
         end
 
         relative = relative_to_root(path)
@@ -303,12 +309,104 @@ module RailsErrorDashboard
           return nil
         end
 
+        resolve = server_paths?(exception)
         Array(exception.backtrace).each do |line|
-          path, lineno, = parse_backtrace_line(line)
+          path, lineno, = text_frame(line, resolve)
           return "#{path}:#{lineno}" unless foreign_frame?(path)
         end
         nil
       end
+
+      # A backtrace line as [path, line, base_label], its path the real one
+      # when `resolve`: what a live frame's absolute_path gives, so an error is
+      # one group whether it arrives live or as text (hardening-1-0-rc2/REQ-143).
+      # A compiled template keeps the path it was found by: its code is
+      # evaluated, so its live frame has no absolute_path either.
+      def self.text_frame(line, resolve)
+        frame = parse_backtrace_line(line)
+        path, _lineno, label = frame
+        return frame if !resolve || path.nil? || (label && compiled_template?(path, label))
+
+        frame[0] = real_text_path(path)
+        frame
+      end
+
+      # Whether an exception's text frames name files of this app. A client's
+      # report (ManualErrorReporter) says whatever the client sent, and that
+      # must never reach the filesystem. Module#===, because SyntheticException
+      # answers is_a? from the type the client gave.
+      def self.server_paths?(exception)
+        !(ManualErrorReporter::SyntheticException === exception)
+      end
+
+      # How many paths real_text_path remembers, and the longest it looks up
+      # (Linux's PATH_MAX): together they bound what the cache can hold.
+      REAL_PATHS_LIMIT = 2_000
+      REAL_PATH_MAX_BYTES = 4_096
+
+      # Each path looked up => its real path, or false when it has none. One
+      # filesystem call per path per process; when full, the oldest goes.
+      @real_paths = {}
+      @real_paths_lock = Mutex.new
+
+      # ENV["PWD"] and its real path, each ending in "/", or nil when they are
+      # the same: a shell's PWD keeps the symlink it went through ("current/"),
+      # which Rails.root and Dir.pwd don't.
+      def self.boot_directory(pwd)
+        return nil unless pwd&.start_with?("/")
+
+        real = File.realpath(pwd)
+        pwd == real ? nil : [ "#{pwd.chomp("/")}/", "#{real.chomp("/")}/" ].freeze
+      rescue StandardError
+        nil
+      end
+
+      # Read once, as the gem loads: a deploy moves "current" under a running
+      # process, and only its first target is this process's root.
+      BOOT_DIRECTORY = boot_directory(ENV["PWD"])
+
+      # The real path of a text frame's path, or the path itself when it has
+      # none or anything fails. A path under the directory the app was started
+      # from is first put under Rails.root, when that is the root's other name.
+      # A relative path is one RED stored, relative to Rails.root.
+      def self.real_text_path(path)
+        return path if path.start_with?("<") || path.bytesize > REAL_PATH_MAX_BYTES
+
+        root = root_prefixes.first
+        if path.start_with?("/")
+          started, real_start = BOOT_DIRECTORY
+          path = full = "#{real_start}#{path[started.length..]}" if started && path.start_with?(started) && app_directories.include?(real_start)
+          full ||= path
+        else
+          return path if root.nil?
+
+          full = "#{root}#{path}"
+        end
+
+        known = @real_paths_lock.synchronize { @real_paths[full] }
+        known = remember_real_path(full) if known.nil?
+        known || path
+      rescue StandardError
+        path
+      end
+
+      # The filesystem call is outside the lock, so a slow disk holds up only
+      # the capture that asked.
+      def self.remember_real_path(full)
+        real = begin
+          found = File.realpath(full).force_encoding(full.encoding)
+          found.valid_encoding? ? found.freeze : false
+        rescue StandardError
+          false
+        end
+        @real_paths_lock.synchronize do
+          @real_paths.shift while @real_paths.size >= REAL_PATHS_LIMIT
+          @real_paths[full] = real
+        end
+        real
+      end
+
+      def self.real_paths = @real_paths
 
       def self.parse_backtrace_line(line)
         match = BACKTRACE_LINE.match(EncodingSanitizer.scrub(line.to_s))
@@ -376,17 +474,17 @@ module RailsErrorDashboard
       end
 
       # Not the app's: "<internal:", under Ruby's library directory, or a gem's.
-      # Under Rails.root (or its real path), only "/gems/" at or below the
-      # root's own "/" makes a frame a gem's (vendor/bundle): an app in a
-      # folder named gems/ is the app (hardening-1-0-rc2/REQ-82). Elsewhere
-      # "/gems/" anywhere, as before. Only a path with "/gems/" looks the root
-      # up, and only one under it looks for which prefix: the storm gate runs
-      # this per frame.
+      # Under Rails.root (or its real path, or the release directory it is in),
+      # only "/gems/" at or below that directory's own "/" makes a frame a
+      # gem's (vendor/bundle): an app in a folder named gems/ is the app
+      # (hardening-1-0-rc2/REQ-82, REQ-147). Elsewhere "/gems/" anywhere, as
+      # before. Only a path with "/gems/" looks the root up, and only one under
+      # it looks for which prefix: the storm gate runs this per frame.
       def self.foreign_frame?(path)
         return true if path.nil? || path.start_with?("<internal:") || path.start_with?(RUBY_LIB_DIR)
         return false unless path.include?("/gems/")
 
-        prefixes = root_prefixes
+        prefixes = app_directories
         return true unless path.start_with?(*prefixes)
 
         root = prefixes.find { |prefix| path.start_with?(prefix) }
@@ -405,26 +503,39 @@ module RailsErrorDashboard
       end
 
       # A path under Rails.root, or under its real path (a symlinked "current"
-      # and the "releases/<timestamp>" it points to), loses that prefix. Any
-      # other path stays as it is.
+      # and the "releases/<timestamp>" it points to), loses that prefix. One
+      # outside the root but in its release directory becomes "../../...", so
+      # the directory's name, new on every deploy, isn't part of it (REQ-147).
+      # Any other path stays as it is.
       def self.relative_to_root(path)
         prefix = root_prefixes.find { |candidate| path.start_with?(candidate) }
-        prefix ? path[prefix.length..] : path
+        return path[prefix.length..] if prefix
+
+        releases = root_directories[:releases]
+        (BacktraceProcessor.relative_to_release(path, releases) unless releases.empty?) || path
       end
 
-      # Rails.root and its real path, longest first, each ending in "/". The
+      # Rails.root and its real path, longest first, each ending in "/".
+      def self.root_prefixes = root_directories[:roots]
+
+      # Those, then the release directories they are in, the nearest first.
+      def self.app_directories = root_directories[:app]
+
+      NO_DIRECTORIES = { roots: [].freeze, releases: [].freeze, app: [].freeze }.freeze
+
+      # Both lists, and releases: BacktraceProcessor.release_directories. The
       # real path is a filesystem call, so it is cached per Rails.root value.
       # The same Rails.root object (an app's never changes) is a hit with no
       # allocation: foreign_frame? asks per gem frame, in the storm gate.
-      def self.root_prefixes
+      def self.root_directories
         root_path = defined?(Rails) && Rails.respond_to?(:root) ? Rails.root : nil
-        return [] if root_path.nil?
+        return NO_DIRECTORIES if root_path.nil?
 
-        cached = @root_prefixes
+        cached = @root_directories
         return cached[2] if cached && cached[0].equal?(root_path)
 
         root = root_path.to_s
-        return [] if root.empty?
+        return NO_DIRECTORIES if root.empty?
         return cached[2] if cached && cached[1] == root
 
         real = begin
@@ -432,9 +543,11 @@ module RailsErrorDashboard
         rescue StandardError
           root
         end
-        prefixes = [ root, real ].uniq.map { |dir| dir.end_with?("/") ? dir : "#{dir}/" }.sort_by { -_1.length }
-        @root_prefixes = [ root_path, root, prefixes.freeze ].freeze
-        prefixes
+        roots = [ root, real ].uniq.map { |dir| dir.end_with?("/") ? dir : "#{dir}/" }.sort_by { -_1.length }.freeze
+        releases = roots.flat_map { |dir| BacktraceProcessor.release_directories(dir) }.uniq.freeze
+        directories = { roots: roots, releases: releases, app: [ *roots, *releases.map(&:first) ].freeze }.freeze
+        @root_directories = [ root_path, root, directories ].freeze
+        directories
       end
 
       # "name:<NameError#name>" with digits replaced, as in the message (REQ-4).
@@ -450,7 +563,8 @@ module RailsErrorDashboard
       end
       private_class_method :app_frame_v2, :parse_backtrace_line, :safe_locations, :first_app_index, :first_kept_frame,
                            :first_app_location_index, :foreign_frame?,
-                           :base_label_of, :relative_to_root, :root_prefixes, :name_part
+                           :text_frame, :server_paths?, :boot_directory, :real_text_path, :remember_real_path, :real_paths,
+                           :base_label_of, :relative_to_root, :root_prefixes, :app_directories, :root_directories, :name_part
 
       # Try custom fingerprint lambda if configured
       # Returns 16-char hex hash from custom key, or nil to fall back to default
@@ -461,7 +575,7 @@ module RailsErrorDashboard
         fingerprint_fn = RailsErrorDashboard.configuration.custom_fingerprint
         return nil unless fingerprint_fn
 
-        result = fingerprint_fn.call(exception, context)
+        result = BreadcrumbCollector.with_trail { fingerprint_fn.call(exception, context) } # host code
         return nil unless result.is_a?(String) && !result.empty?
 
         Digest::SHA256.hexdigest(result)[0..15]

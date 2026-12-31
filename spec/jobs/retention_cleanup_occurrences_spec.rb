@@ -115,27 +115,32 @@ RSpec.describe "Occurrence retention" do
       expect(counts.call).to eq(before)
     end
 
-    # The first bucket write lands, the second can't.
-    def fail_second_bucket
-      calls = 0
-      allow(RailsErrorDashboard::EventCount).to receive(:accumulate).and_wrap_original do |original, **args|
-        calls += 1
-        calls == 1 ? original.call(**args) : :unavailable
+    # The batch's buckets are written, then the write is reported as one that
+    # can't be. Answers with the number of bucket rows it left for the
+    # rollback to undo, one entry for each batch.
+    def fail_after_writing_buckets
+      left_to_undo = []
+      allow(RailsErrorDashboard::EventCount).to receive(:accumulate_all).and_wrap_original do |original, *args|
+        expect(original.call(*args)).to eq(:written)
+        left_to_undo << RailsErrorDashboard::EventCount.count
+        :unavailable
       end
       allow(RailsErrorDashboard::Logger).to receive(:error)
+      left_to_undo
     end
 
     it "deletes nothing of a batch whose event buckets can't be written (hardening-1-0-rc2/REQ-64)" do
       first = live_group(ages: [ 40, 1 ])
       second = live_group(ages: [ 50, 1 ])
-      fail_second_bucket
+      left_to_undo = fail_after_writing_buckets
 
       expect { job.new.perform }.not_to raise_error
 
+      expect(left_to_undo).to eq([ 2 ])
       expect(ages_of(first)).to eq([ 1, 40 ])
       expect(ages_of(second)).to eq([ 1, 50 ])
       expect(contexts.where(error_log_id: [ first.id, second.id ]).count).to eq(4)
-      # The first bucket was written in the batch's transaction, and rolled back with it.
+      # The buckets were written in the batch's transaction, and rolled back with it.
       expect(RailsErrorDashboard::EventCount.where(error_log_id: [ first.id, second.id ])).to be_empty
       expect(RailsErrorDashboard::Logger).to have_received(:error).with(/Occurrence retention/)
     end
@@ -145,13 +150,99 @@ RSpec.describe "Occurrence retention" do
     it "rolls a batch's bucket back inside a caller's transaction too (hardening-1-0-rc2/REQ-64)" do
       first = live_group(ages: [ 40, 1 ])
       second = live_group(ages: [ 50, 1 ])
-      fail_second_bucket
+      left_to_undo = fail_after_writing_buckets
 
       RailsErrorDashboard::ErrorLogsRecord.transaction { job.new.perform }
 
+      expect(left_to_undo).to eq([ 2 ])
       expect(ages_of(first)).to eq([ 1, 40 ])
       expect(ages_of(second)).to eq([ 1, 50 ])
       expect(RailsErrorDashboard::EventCount.where(error_log_id: [ first.id, second.id ])).to be_empty
+    end
+
+    # The database itself refuses the batch's bucket statement, inside the
+    # caller's transaction. On PostgreSQL a failed statement aborts the
+    # transaction it ran in, so the reads below also show the batch had a
+    # savepoint of its own.
+    it "raises when the store fails a batch's bucket write, and undoes that batch only (hardening-1-0-rc2/REQ-119)" do
+      error = live_group(ages: [ 50, 40, 1 ])
+      kept = RailsErrorDashboard::EventCount.create!(error_log_id: error.id, count: 7,
+                                                     bucket_at: RailsErrorDashboard::EventCount.bucket_for(40.days.ago))
+      refused = 0
+      # The statement every adapter sends, with a count its NOT NULL refuses.
+      allow(RailsErrorDashboard::EventCount).to receive(:write_rows).and_wrap_original do |original, rows|
+        original.call(rows.map { |row| row.merge(count: nil) })
+      rescue ActiveRecord::StatementInvalid
+        refused += 1
+        raise
+      end
+
+      RailsErrorDashboard::ErrorLogsRecord.transaction do
+        expect { job.delete_old_occurrences(30.days.ago) }.to raise_error(ActiveRecord::StatementInvalid)
+
+        expect(ages_of(error)).to eq([ 1, 40, 50 ])
+        expect(contexts.where(error_log_id: error.id).count).to eq(3)
+        expect(RailsErrorDashboard::EventCount.where(error_log_id: error.id).pluck(:id, :count)).to eq([ [ kept.id, 7 ] ])
+      end
+      expect(refused).to eq(1)
+    end
+
+    # MySQL 8.0.20 and later answer VALUES() in an upsert with a deprecation
+    # warning, and a host can have Rails raise on those: retention stopped at
+    # its first batch there, on every run.
+    it "deletes a batch and writes its buckets in a host that raises on database warnings (hardening-1-0-rc2/REQ-119)" do
+      error = live_group(ages: [ 50, 40, 1 ])
+      RailsErrorDashboard::EventCount.create!(error_log_id: error.id, count: 7,
+                                              bucket_at: RailsErrorDashboard::EventCount.bucket_for(40.days.ago))
+      previous = ActiveRecord.db_warnings_action
+
+      begin
+        ActiveRecord.db_warnings_action = :raise
+        expect(job.delete_old_occurrences(30.days.ago)).to eq(2)
+      ensure
+        # The writer refuses the nil a host that set nothing reads back.
+        ActiveRecord.db_warnings_action = previous || :ignore
+      end
+
+      expect(ages_of(error)).to eq([ 1 ])
+      expect(RailsErrorDashboard::EventCount.where(error_log_id: error.id).order(:bucket_at).pluck(:count)).to eq([ 1, 8 ])
+    end
+
+    it "adds a batch's events to buckets that already hold a storm's counts, and keeps every window's total (hardening-1-0-rc2/REQ-119, REQ-64)" do
+      buckets = RailsErrorDashboard::EventCount
+      edge = buckets.bucket_for(40.days.ago)
+      stormy = live_group(ages: [ 60, 1 ])
+      quiet = live_group(ages: [ 60, 1 ])
+      # Three events in one bucket, one in the next, for each group; the storm
+      # flushes had already counted 5 in the first group's first bucket.
+      [ stormy, quiet ].each do |error|
+        [ 0, 1, 899, 900 ].each { |seconds| occurrences.create!(error_log: error, occurred_at: edge + seconds) }
+        error.update!(occurrence_count: 6)
+      end
+      stormy.update!(occurrence_count: 11)
+      buckets.accumulate(error_log_id: stormy.id, bucket_at: edge, count: 5)
+      stored = buckets.find_by!(error_log_id: stormy.id)
+      stored.update_columns(created_at: 40.days.ago, updated_at: 40.days.ago)
+      groups = [ stormy, quiet ].map { |error| RailsErrorDashboard::ErrorLog.where(id: error.id) }
+      counts = lambda do
+        groups.map do |scope|
+          [ edge, edge + 900, 365.days.ago ].map { |from| [ volume.in_window(scope, from), volume.by_day(scope, from) ] }
+        end
+      end
+      before = counts.call
+
+      expect(job.delete_old_occurrences(30.days.ago)).to eq(10)
+
+      expect(buckets.where(error_log_id: stormy.id, bucket_at: edge..).order(:bucket_at).pluck(:bucket_at, :count))
+        .to eq([ [ edge, 8 ], [ edge + 900, 1 ] ])
+      expect(buckets.where(error_log_id: quiet.id, bucket_at: edge..).order(:bucket_at).pluck(:bucket_at, :count))
+        .to eq([ [ edge, 3 ], [ edge + 900, 1 ] ])
+      expect(counts.call).to eq(before)
+      # The row is the one the flush made, touched now.
+      expect(stored.reload.created_at).to be_within(1.minute).of(40.days.ago)
+      expect(stored.updated_at).to be_within(1.minute).of(Time.current)
+      expect(buckets.where(error_log_id: quiet.id).pluck(:created_at, :updated_at).flatten)
+        .to all(be_within(1.minute).of(Time.current))
     end
 
     it "still expires old groups when the occurrence pass fails (hardening-1-0-rc2/REQ-23)" do
@@ -163,6 +254,50 @@ RSpec.describe "Occurrence retention" do
 
       expect(RailsErrorDashboard::ErrorLog.exists?(expired.id)).to be false
       expect(RailsErrorDashboard::Logger).to have_received(:error).with(/Occurrence retention failed: ActiveRecord::StatementInvalid/)
+    end
+
+    # Occurrences are deleted 1,000 at a time, so those before a failure are gone.
+    describe "when it fails part way" do
+      let(:cache) { RailsErrorDashboard::Services::AnalyticsCacheManager }
+      let(:error) { create(:error_log, occurred_at: 60.days.ago, last_seen_at: 1.day.ago) }
+
+      before do
+        occurrences.insert_all(Array.new(1_500) { { error_log_id: error.id, occurred_at: 40.days.ago, created_at: 40.days.ago } })
+        allow(cache).to receive(:clear)
+        allow(RailsErrorDashboard::Logger).to receive(:error)
+      end
+
+      # The buckets of the nth 1,000 occurrences can't be written.
+      def fail_at(nth)
+        writes = 0
+        allow(RailsErrorDashboard::EventCount).to receive(:accumulate_all).and_wrap_original do |original, events|
+          raise ActiveRecord::ConnectionFailed, "gone away" if (writes += 1) == nth
+
+          original.call(events)
+        end
+      end
+
+      it "reports the occurrences that went, and clears the cache (hardening-1-0-rc2/REQ-158)" do
+        fail_at(2)
+        run = job.new
+
+        expect(run.perform).to eq(0)
+
+        expect(run.occurrences_deleted).to eq(1_000)
+        expect(occurrences.where(error_log_id: error.id).count).to eq(500)
+        expect(cache).to have_received(:clear).once
+        expect(RailsErrorDashboard::Logger).to have_received(:error).with(/\AOccurrence retention failed: .*gone away/)
+      end
+
+      it "reports 0 and leaves the cache when none went (hardening-1-0-rc2/REQ-158)" do
+        fail_at(1)
+        run = job.new
+        run.perform
+
+        expect(run.occurrences_deleted).to eq(0)
+        expect(occurrences.where(error_log_id: error.id).count).to eq(1_500)
+        expect(cache).not_to have_received(:clear)
+      end
     end
 
     it "still deletes old occurrences when group expiry fails (hardening-1-0-rc2/REQ-23)" do

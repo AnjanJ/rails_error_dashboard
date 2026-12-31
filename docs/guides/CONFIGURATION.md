@@ -172,7 +172,7 @@ On by default. See [Storm Protection](#storm-protection) below.
 | `enable_middleware` | Boolean | `true` | Enable error catching middleware |
 | `enable_error_subscriber` | Boolean | `true` | Enable Rails.error subscriber |
 | `enable_live_updates` | Boolean | `false` | New errors appear on an open error list without a reload (Turbo Streams). Broadcasting runs when an error is captured, so it is opt-in. Needs `turbo-rails` and Action Cable, with a cross-process adapter (Solid Cable, Redis) in production. See [Real-Time Updates](REAL_TIME_UPDATES.md) |
-| `retention_days` | Integer | `90` | Delete an error once it has **not been seen** for this many days (by `last_seen_at`, not by when it first occurred, so an error that is still happening is never deleted). Diagnostic dumps and swallowed-exception records older than this are pruned too. Deletes only when `RailsErrorDashboard::RetentionCleanupJob` runs, and nothing in the gem schedules it: see [Schedule the periodic jobs](../PRODUCTION.md#2-schedule-the-periodic-jobs). While an error more than two days past it is still stored, every dashboard page shows a banner naming the job |
+| `retention_days` | Integer | `90` | Delete an error once it has **not been seen** for this many days (by `last_seen_at`, not by when it first occurred, so an error that is still happening is never deleted). Diagnostic dumps, swallowed exceptions and missing translations older than this are pruned too, as are Rack Attack events and storm flush batches while `enable_rack_attack_tracking` and `enable_storm_protection` are on, and event timing gaps once they are also 30 days old. `nil` keeps every error; the cascade patterns the error page doesn't show are still deleted once not detected for 30 days. Deletes only when `RailsErrorDashboard::RetentionCleanupJob` runs, and nothing in the gem schedules it: see [Schedule the periodic jobs](../PRODUCTION.md#2-schedule-the-periodic-jobs). While an error more than two days past it is still stored, every dashboard page shows a banner naming the job |
 | `occurrence_retention_days` | Integer | `nil` | Delete the occurrences of an error that is still live once they are this many days old, with their stored context. `nil` keeps them as long as the error. The error's own counts, its first and last seen, and every count and chart on the dashboard stay as they were; what goes is each occurrence's detail: who was affected, the request, the release and the context. Deleted by `RailsErrorDashboard::RetentionCleanupJob`, with or without `retention_days`, 1,000 at a time. Baselines count the deleted occurrences' events too, kept in the event counts, so any value works with `enable_baseline_alerts` |
 | `occurrence_context_limit` | Integer | `25` | How many of an error's newest occurrences keep their own breadcrumbs, system health and variables, which the error page's History tab lists. `0` stops storing them. Must be an Integer of 0 or more |
 
@@ -206,7 +206,7 @@ The features guide's [Sensitive Data Filtering](../FEATURES.md#sensitive-data-fi
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | `isolate_capture_writes` | Boolean | `true` | Keep a capture's write apart from the database state of the code that reported it: it waits for an open transaction to end, and is written in the writing role with writes allowed. `false` writes as 1.0.0-rc.1 did. See [Captures Inside Your Transactions](#captures-inside-your-transactions) |
-| `capture_connection_timeout` | Float | `0.1` | Seconds a capture waits for a database connection before it gives up. While `isolate_capture_writes` is on it must be a positive number, or boot fails |
+| `capture_connection_timeout` | Float | `0.1` | Seconds a capture waits for a database connection before it gives up. While `isolate_capture_writes` is on it must be a positive number, or boot fails. On SQLite before Rails 8 it also bounds a capture's wait for the write lock: see [Several writers at once](DATABASE_OPTIMIZATION.md#several-writers-at-once) |
 
 ### Rate Limiting
 
@@ -230,7 +230,7 @@ The features guide's [Sensitive Data Filtering](../FEATURES.md#sensitive-data-fi
 |--------|------|---------|-------------|
 | `enable_similar_errors` | Boolean | `false` | Fuzzy error matching with Jaccard/Levenshtein similarity |
 | `enable_co_occurring_errors` | Boolean | `false` | Detect errors happening together |
-| `enable_error_cascades` | Boolean | `false` | Detect parent→child error relationships |
+| `enable_error_cascades` | Boolean | `false` | Find errors that often follow another within 60 seconds (parent→child) |
 | `enable_error_correlation` | Boolean | `false` | Version/user/time correlation analysis |
 | `enable_platform_comparison` | Boolean | `false` | iOS vs Android vs API health comparison |
 | `enable_occurrence_patterns` | Boolean | `false` | Cyclical and burst pattern detection |
@@ -290,7 +290,7 @@ The features guide's [Sensitive Data Filtering](../FEATURES.md#sensitive-data-fi
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | `enable_otel_export` | Boolean | `false` | Emit RED's operations as spans. Needs OpenTelemetry in the host app |
-| `otel_service_name` | String | `nil` | Falls back to `application_name` |
+| `otel_service_name` | String | `nil` | Falls back to `application_name`, then the `APPLICATION_NAME` variable, then the Rails app's module name, then "Rails Application" |
 | `otel_spans` | Array | `[:capture, :breadcrumbs, :health, :notifications]` | Which kinds of span to emit |
 
 ### System Health Snapshot
@@ -382,6 +382,10 @@ One switch enables all platform integration: issue creation, auto-create, lifecy
 | `issue_tracker_auto_create_severities` | Array | `[:critical, :high]` | Auto-create issues for these severities |
 | `issue_webhook_secret` | String | `ENV["ISSUE_WEBHOOK_SECRET"]` | HMAC secret — webhooks activate when set |
 
+Automatic updates (opening an issue for a new error, commenting when it recurs, closing and reopening it) run in Active Job. In an app that doesn't load it (`rails new --minimal`) they stay off; the dashboard's own issue buttons still work.
+
+Deleting an error deletes its link to the issue, and leaves the issue as it is on the platform. If the error happens again, RED can open a new issue for it, because the link to the old one went with the error. To keep one issue for an error, resolve it instead: when it happens again, RED reopens the issue it is linked to.
+
 Minimal setup:
 
 ```ruby
@@ -394,7 +398,7 @@ config.issue_tracker_token = ENV["RED_BOT_TOKEN"]
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | `enable_crash_capture` | Boolean | `false` | Capture unhandled exceptions that crash the Ruby process via at_exit hook, including crashes during boot (eager loading, initializers), which the Boot Errors page lists |
-| `crash_capture_path` | String | `nil` | Directory for crash files. If nil, uses `Dir.tmpdir`. Created if missing |
+| `crash_capture_path` | String | `nil` | Directory for crash files. If nil, uses `Dir.tmpdir`. Created if missing. Apps can share it: each imports only its own files. Only the user that wrote a file can read it (mode 0600) |
 
 ### Internal Logging & Debugging
 
@@ -676,6 +680,10 @@ On an existing install, change the type of `user_id` on `rails_error_dashboard_e
 
 Rails Error Dashboard supports 6 notification channels, all disabled by default.
 
+Notifications are sent from Active Job. In an app that doesn't load it (`rails new --minimal`), RED
+turns the channels off at boot and logs one line: add `require "active_job/railtie"` to `config/application.rb`. Email and
+the scheduled digests also need Action Mailer: add `require "action_mailer/railtie"`.
+
 ### Slack Notifications
 
 Send real-time error notifications to Slack channels.
@@ -775,6 +783,10 @@ RailsErrorDashboard.configure do |config|
 end
 ```
 
+Async logging needs Active Job. In an app that doesn't load it (`rails new --minimal`), RED turns the
+setting off at boot, logs one line, and saves each error during the request. To use it, add
+`require "active_job/railtie"` to `config/application.rb`.
+
 The job runs on your app's Active Job adapter (`config.active_job.queue_adapter`): Solid Queue
 (the default since Rails 8.0), Sidekiq, GoodJob, or Rails' in-process `:async` adapter.
 
@@ -830,6 +842,9 @@ with the database when it reported the error:
   capture, lasts at most `capture_connection_timeout` seconds, once; then the capture is dropped. A
   queue that needs no database connection, such as Sidekiq's, waits for none. RED's own capture
   job, in your worker, keeps the pool's `checkout_timeout` and retries.
+- **SQLite's write lock.** On Rails 8 a capture waits for it as long as your database's `timeout`. Before
+  Rails 8 it waits at most `capture_connection_timeout`, with `isolate_capture_writes` on or off, and RED's
+  own capture job 5 s. See [Several writers at once](DATABASE_OPTIMIZATION.md#several-writers-at-once).
 
 ```ruby
 RailsErrorDashboard.configure do |config|
@@ -840,6 +855,12 @@ end
 
 `config.isolate_capture_writes = false` turns all of this off: captures are written as in
 1.0.0-rc.1, inside your transaction and role, waiting up to the pool's `checkout_timeout`.
+
+With it off, two errors reported inside one of your transactions are written in that transaction, in the
+order your code reports them, and their groups stay locked until it ends. A storm flush that writes the same
+two groups at that moment takes them in its own order (by id), so the two can deadlock, and the database
+rolls one of them back: the flush, which its job retries, or your transaction. RED can't order writes your
+code makes, so keep it on unless you need the rc.1 behaviour.
 
 ---
 
@@ -898,7 +919,7 @@ See [Advanced Error Grouping Guide](../features/ADVANCED_ERROR_GROUPING.md) for 
 
 ### Error Cascades
 
-Identify parent→child error relationships (error A causes error B).
+Find errors that often follow another within 60 seconds (parent→child): a sequence in time, not a cause.
 
 ```ruby
 RailsErrorDashboard.configure do |config|

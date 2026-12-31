@@ -29,6 +29,12 @@ module RailsErrorDashboard
       red_t(key, count: count, **options)
     end
 
+    # A number as the dashboard's locale writes it. Use this, never
+    # number_with_delimiter, which follows the host's.
+    def red_number(value, precision: nil)
+      I18nStore.number(value, locale: red_locale, precision: precision)
+    end
+
     # @return [String] a locale RED ships
     def red_locale
       Current.locale_or_default

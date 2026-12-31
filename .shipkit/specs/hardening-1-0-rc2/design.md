@@ -1604,6 +1604,332 @@ the example-wide executor unconditional, or if a bug reaches a user that only th
 would have shown.
 **Fired-if.** manual
 
+## Decision: A storm flush commits in chunks, each with its own ledger row   (→ REQ-116, REQ-110)
+
+**Agreed by the maintainer 2026-12-29 ("yes to all"); the ledger detail below is new and waits for their yes.**
+
+**Context.** `FlushStormCounts#call` applies a whole batch in one transaction, so every group it touches stays
+locked until the last one is written: 0.7 to 2.1 s for 1,000 groups. A sync capture of one of them waits that
+long (`capture_connection_timeout` bounds only the pool checkout). Exactly-once rests on one
+`StormFlushBatch` row per batch (`batch:<batch_id>`, or a content digest), inserted in the same transaction as
+the counts. Committing in chunks with that one row breaks it: a retry after chunk 2 fails replays chunk 1.
+
+**Alternatives.**
+1. Chunks of about 100 groups, each its own transaction with its own ledger row,
+   `batch:<batch_id>:<chunk digest>` (content digest of the chunk's entries for a batch with no id).
+   Chunks are cut from the payload alone, sorted by the entry's own hash and environment, so a retry cuts the
+   same chunks whatever the database holds; within a chunk the groups are still taken in `#in_lock_order`.
+   (Superseded 2026-12-29 for the order within a chunk: groups are now locked by id, see "A storm flush
+   locks its groups by id" below.)
+   The batch's old one-row digest is checked too, so a batch rc.2 applied and a queue redelivers after the
+   upgrade is still skipped.
+2. One transaction, and a short lock timeout on the sync capture's write (it gives up, as on a starved pool).
+3. Both.
+
+**Case for 1.** The lock is held for one chunk, so the wait is bounded at the source for every writer, sync
+capture, dashboard action and another flush alike, and no capture is given up. Exactly-once holds per chunk
+by the same rule as today (claim and counts in one transaction), and lock order holds: each transaction takes
+its own groups in the global order, so no cycle can form across chunks. Entries with the same hash are in
+the same chunk, so the rule that keeps them together (T101) still holds.
+
+**Case against 1.** A flush that fails halfway leaves some chunks applied: the counts are in, and a retry
+applies only the rest, which is correct but visible as a partly-counted storm for the time between. The
+ledger gains one row per 100 groups instead of one per batch (retention already deletes it by age). The
+storm episode and the timing gap are recorded once per flush, after the last chunk.
+
+**Why not 2.** A capture that times out is a lost error, the thing RED exists to keep; and it leaves every
+other writer waiting the full flush. Kept as the fallback the maintainer accepted in principle if 1 measures
+over budget.
+
+**Decision.** Option 1, at 100 groups a chunk.
+
+**Falsifiability.** I would reverse this if a sync capture behind a 100-group chunk waits more than 250 ms
+on PostgreSQL in the test, or if any retry, replay or upgrade case applies a count twice.
+**Fired-if.** manual
+
+## Decision: A storm flush locks its groups by id, then writes them   (→ REQ-110, REQ-116)
+
+**Confirmed by the maintainer 2026-12-29 ("yes to all").** Replaces T101's order (the hash a group is stored
+under, then the environment), which was task text, not a record.
+
+**Context.** T108 reproduced deadlocks on PostgreSQL that T101's order lets through: a group moving from its
+v1 to its v2 hash between one flush's read and another's lock, two v1 groups moving to one v2 hash, and other
+writers that take several groups (batch delete, retention, the backfills, cascade detection). No hash can
+order groups for every flush: the stored hash changes with the move, one v1 hash covers several v2 groups,
+and one v2 group has several v1 hashes.
+
+**Alternatives.**
+1. Per chunk, read the groups, lock them all in one `SELECT ... ORDER BY id FOR NO KEY UPDATE` (`FOR UPDATE` on
+   MySQL), check them against the read, and start the chunk over if one changed or an INSERT is refused by a
+   group the chunk doesn't hold, at most `CHUNK_ATTEMPTS` (5) times; then insert and move groups in v2-hash
+   order, and write event buckets by (group id, time). The other writers lock by id too.
+2. Keep T101's order and fix each case on its own.
+
+**Case for 1.** Ids never change, so every writer that locks by id takes shared groups in one order, and new
+writers have one rule to follow. `FOR NO KEY UPDATE` doesn't block the foreign keys' KEY SHARE lock, which
+`FOR UPDATE` did (cascade detection deadlocked on it).
+
+**Case against 1.** A chunk that keeps finding its groups changed does its read again, up to 5 times; the 5th
+attempt takes what it finds, so a deadlock is still possible there, rolled back and retried by the job. One
+more statement per chunk (the lock).
+
+**Why not 2.** Each case needs its own order, and the next writer would bring another.
+
+**Decision.** Option 1.
+
+**Falsifiability.** I would reverse this if a storm flush deadlocks with another flush or a writer that locks
+by id, on PostgreSQL, in any test or report.
+**Fired-if.** manual
+
+## Decision: Cascade patterns kept bounded by retention, and detection read in slices   (→ REQ-114, REQ-115)
+
+**Agreed by the maintainer 2026-12-29 ("yes to all"); the running sum in (b) is new and waits for their yes.**
+
+**Context.** 64,535 patterns came from one heavy hour, and none is ever deleted. Probability is only known
+once a pattern is stored (`CalculateCascadeProbability`), and the error page shows cascades from 0.5
+(`Queries::ErrorCascades`). Detection took +290 MB at 20,000 occurrences an hour: it plucks the whole window,
+and `patterns_found` keeps an array holding every delay of every pair. At about 5.5 occurrences a second a
+parent has around 330 children within 60 s, so the arrays, not the plucked rows, are most of it. Slicing the
+read alone leaves them, since `patterns_found` lives across slices.
+
+**Alternatives.**
+1. (a) Retention deletes patterns below 0.5, or with no probability, not detected for 30 days; (b) detection
+   reads its window an hour at a time, with the 60 s window's overlap so a pair across a slice boundary is
+   counted once, and keeps per pair a count and a delay total.
+2. Filter at 0.7 when a pattern is detected.
+3. Cap the patterns kept per error.
+
+**Case for 1.** Nothing the dashboard shows is deleted, and a pattern shown again comes back the next time
+it is detected. Memory is bounded by one slice of rows plus the distinct pairs; the average is the same
+number (total / count).
+
+**Case against 1.** Between deletions the table still grows with 30 days of distinct pairs. The 0.5 is the
+page's default, so it becomes a named constant both read.
+
+**Why not 2 or 3.** 2 hides the 0.5 to 0.7 cascades the page shows; 3 drops real ones by an arbitrary rank.
+
+**Decision.** Option 1. Amended 2026-12-29 ("yes to all"): the delete runs at the end of each cascade
+detection and in retention whatever `retention_days` is, so every host that creates patterns bounds them
+(retention isn't scheduled by the gem, and `nil` keeps errors, not hidden patterns). The probability itself
+is T115's.
+
+**Falsifiability.** I would reverse this if, after retention, a host's pattern table still grows past
+100,000 rows in 30 days in a measured run, or if detection at 20,000 occurrences an hour still peaks over
++50 MB.
+**Fired-if.** manual
+
+## Decision: The search count stops at 1,001, and paging goes on without a count   (→ REQ-117)
+
+**Agreed by the maintainer 2026-12-29 ("yes to all"); paging past 1,000 is new and waits for their yes.**
+
+**Context.** On PostgreSQL a word in every row makes the pagination COUNT recompute `to_tsvector` per row (1.1
+to 2.4 s at 50,000 groups). A COUNT over `LIMIT 1001` stops at the 1,001st match. With a capped count alone,
+Pagy shows 40 pages and a result past the 1,000th can't be reached.
+
+**Alternatives.**
+1. Count at most 1,001; at 1,000 or fewer paginate as now; above, show "1,000+" and paginate with Pagy's
+   `:countless` (it reads one row past the page to know there is a next).
+2. Capped count only.
+3. A stored tsvector column (rejected by the maintainer: a migration on the largest table, PostgreSQL only).
+
+**Case for 1.** Every result stays reachable, the count is bounded on every adapter (LIKE on SQLite and MySQL
+also scans), and a selective search is unchanged.
+
+**Case against 1.** Above 1,000 there are no page numbers past the current one, only next and previous.
+
+**Decision.** Option 1.
+
+**Falsifiability.** I would reverse this if the capped count of an all-matching word on PostgreSQL at 50,000
+groups still takes more than 100 ms.
+**Fired-if.** manual
+
+## Decision: The breadcrumb and system-health pages narrow their rows in SQL   (→ REQ-118)
+
+**Agreed by the maintainer 2026-12-29 ("yes to all").**
+
+**Context.** Each of the eight pages reads every row with breadcrumbs or a health snapshot in the window, 500 at
+a time, and parses its JSON in Ruby. Both columns are `text`, written by `to_json`, compact, with the
+category under `"c"` (`BreadcrumbCollector`) and the snapshot's keys at the top level.
+
+**Alternatives.**
+1. Add a LIKE on the category or key (`breadcrumbs LIKE '%"c":"deprecation"%'`, `system_health LIKE
+   '%"job_queue":{%'`), keep the 500-row paging and the guide's allow-list.
+2. Aggregate the JSON in SQL, per adapter.
+
+**Case for 1.** Portable, the same parsing code, and rare categories (deprecation, action_cable,
+active_storage, llm) skip almost every row.
+
+**Case against 1.** Read before coding: N+1 and cache health need `sql` and `cache` crumbs, which nearly every
+trail has, and every snapshot has `connection_pool`, so those pages narrow little. N+1 (1.75 s) is the page
+over 1 s, and its detector normalises SQL in Ruby, which SQL JSON functions can't do.
+
+**Decision.** Option 1 for all eight, then measure at 50,000 groups. Measured 2026-12-29: N+1 5.3 s, Database Health 1.8 s, Cache Health 1.3 s,
+Job Health 1.0 s, the rest 0.25 to 0.6 s. Most of the rest is not parsing: the `after_find` scrub walks every
+column, loaded or not, and `NplusOneDetector.normalize_sql` runs three `gsub!` per crumb. Amended 2026-12-29
+("yes to all"): the scrub checks only loaded columns, `normalize_sql` is remembered per statement for one
+page load (bounded), LLM Health reads its two categories in one pattern; then measure again, and a page
+still over 1 s goes back to the maintainer (N+1's options: a cap on the errors read, or a cached result). A page still over 1 s goes back to the
+maintainer with options before more code (as agreed).
+
+**Falsifiability.** I would reverse this if a row RED writes holds the category in a form the LIKE misses
+(the test writes rows through the real capture path, sync and async, to prove it can't).
+**Fired-if.** manual
+
+## Decision: Cascade probability is a running share of the parent's occurrences   (→ REQ-124, REQ-114)
+
+**Chosen by the maintainer 2026-12-30 ("yes to all", option 1). Superseded in part the same evening: N gets its own column and runs record `counted_until` (see "Decisions of 2026-12-30 (evening)").**
+
+**Context.** Probability = (times the child followed the parent) / (all the parent's stored occurrences).
+The top counts pairs, the bottom parents; the top grows by 1 a run for a known pattern while a new one gets
+the full count; the bottom is every stored occurrence, which occurrence retention shrinks. Measured (SQLite):
+
+| Case | True share | Stored |
+|------|-----------|--------|
+| every parent followed, 30 an hour, five hourly runs | 100% | 1.0, 0.517, 0.356, 0.275, 0.227 |
+| 1 of 10 parents followed by 20 children | 10% | 2.0 |
+| 12 of 20 parents followed, one 2 h run | 60% | 0.6 |
+| the same data in two 1 h runs | 60% | 1.0 |
+| 3 of 10, a 24 h lookback run hourly 8 times | 30% | 1.0 |
+
+The page shows probability as a percentage (red from 70%, yellow from 50%, hidden below), frequency as
+"Nx" and the average delay, sorted by probability. The spec that expects 2.0 came with `d167e1ea` (#406)
+and pins the old behaviour.
+
+**Alternatives.** Common to all: a parent occurrence counts once however many children follow it, and the
+delay is to the first child.
+1. A running share. F = the parent's occurrences the child followed, N = the parent's occurrences in the
+   windows scanned, p = F/N. No column for N: N = F/p, with p stored unrounded. Each run stores F+f and
+   (F+f)/(N+n); a known pattern whose parent occurred without the child gets f = 0 and n added.
+2. The latest run only, overwritten each run.
+3. Recount 30 days of stored occurrences each run.
+
+**Case for 1.** The share is right after one run and stays right over many; splitting the same data over
+runs gives the same number; retention can't move it; no migration.
+
+**Case against 1.** N inside p needs a comment, and a column at the next allowed migration. A lookback
+longer than the interval scans occurrences twice: p stays right, F is inflated (the guides already say to
+use a lookback equal to the interval). A pair seen under 3 times in its first window is still not stored.
+Every known pattern of every parent active in the window is written each run (to be measured). History
+never fades. Old rows can't be converted.
+
+**Why not 2 or 3.** 2 is jumpy: one bad hour hides, and T103's delete can then remove, a good cascade. 3
+re-reads 30 days every run, and occurrence retention under 30 days shortens it.
+
+**Decision.** Option 1. Tests: the five cases above give 1.0 hourly, not stored, 0.6, 0.6 and 0.3; one run
+equals the same data split; occurrence retention doesn't move p; MySQL's single-precision FLOAT keeps N
+within 1 at 1,000,000; the 2.0 and "+1 a run" specs are rewritten.
+
+Open, for the maintainer (2026-12-30):
+- (i) How rc.2's rows go. They can't be converted, and neither a column nor a table tells an rc.2 row from
+  a new one, and rc.3 adds no migration. Left alone, N = F/p is wrong for them: a pattern stored at 0.227
+  (F 34, N 150) needs about 4 hourly runs to reach 50% and about 37 to reach 90%, and one stored at 2.0
+  shows over 100% until diluted.
+- (ii) The end of a run's window. A run judges every parent up to now, and the next run starts after them,
+  so a parent in a run's last 60 s never sees its child: an every-time cascade run hourly stores about
+  0.983 (59/60). Judging only parents whose window has passed, and starting the next run there, removes it.
+
+**Falsifiability.** I would reverse this if a stored share differs from a direct count over the same
+windows by more than 0.01, or if detection at 20,000 occurrences an hour gets more than twice as slow.
+**Fired-if.** manual
+
+## Decisions of 2026-12-30 (evening): the second research round   (→ REQ-112, REQ-121, REQ-124, REQ-129, REQ-130, REQ-131, REQ-133 to REQ-142)
+
+**Chosen by the maintainer 2026-12-30, every recommendation, after research into the alternatives. The full
+records, with every alternative, measurement and reversal condition, are in `.shipkit/research/rc3-round2/` (one file per area); each
+summary below gives the choice, the main case against and when to reverse it.**
+
+- **Cascades (`cascades.md`).** Two columns (`parent_occurrences`, `counted_until`) in one migration; F, N, p and
+  `counted_until` written together; runs judge parents up to now − 5 min, a known pattern from its own
+  `counted_until`; NULL `counted_until` marks rc.2's rows (hidden, restarted, deleted after 30 days by T103 (a));
+  the chance rule of REQ-131; `upsert_all` per chunk; documented schedule hourly with `lookback_hours: 24`; the
+  card shows "F of N". Rejected: N = F/p, latest run only, a fixed recount, a decaying share (later, on N), an
+  hourly tally table, computing on page load (24–26 s on MySQL). Against: a migration in rc.3; the chance rule
+  delays cascades onto frequent children (~33 sightings at 50/h). Reverse if a stored share differs from a direct
+  count by over 0.01, detection at 20,000/h with lookback 1 is slower than before, or a host reports a real cascade
+  the rule kept out.
+- **Deletes (`deletes.md`).** Claim the groups (`error_hash = 'deleting:<id>'`, committed), delete dependents
+  unlocked, then lock and delete stragglers and groups; retention finishes claims left by a crash. Rejected: all
+  under the lock, an unlocked first pass, a status column (keeps the identity slot), ON DELETE CASCADE (migration,
+  wait still linear), deferred constraints (PostgreSQL only). Against: a won't-fix group recurring mid-delete comes
+  back open; a crash leaves a visible part-deleted group. Reverse if a capture waits over 100 ms on a claim of
+  1,000 groups on PostgreSQL, or a claimed group is ever found by a capture or a flush. Occurrence retention locks
+  the occurrences it deletes (reverse if it deadlocks); occurrence and context in one transaction (reverse if a
+  PostgreSQL capture gets over 0.5 ms slower at the median); a failed batch delete returns the real count and
+  dispatches once for what went (reverse if a plugin needs all-or-nothing); BatchMuteErrors one transaction per row
+  in id order; long text per REQ-141 (reverse when a migration window makes `muted_reason` text).
+- **SQLite (`sqlite.md`).** An opt-in `ErrorLogsRecord.write_transaction` used by every RED write; on SQLite before
+  Rails 8, timeout 0 inside, sleep in Ruby, retry from the start, restore the host's `busy_timeout`; one deadline
+  per capture. Rejected: per-site retry (`fc98ae5d`, 2 of 6 sites, the stall stays), BEGIN IMMEDIATE from RED (the
+  host's writes failed), a re-run inside `ErrorLogsRecord.transaction` (re-runs host blocks), documenting Rails 8
+  only. Against: a new writer must use it (a spec lists RED's transactions); 9 of 1,600 captures still timed out at
+  debug level. Reverse if RED drops Rails 7.2 (delete it) or a 7.2 run shows a failed host write or a stall over 1 s
+  starting in it. On Rails 8 the capture's wait for SQLite's lock stays the host's; `capture_connection_timeout` is
+  documented as bounding the wait for a connection. RED supports Rails 7.2 through 1.x unless the maintainer says
+  otherwise.
+- **Applications (`applications.md`).** One lookup by name with T110's create, no `Rails.cache`, for every caller;
+  LogError's fallback goes. The crash import keeps a file on a retryable store error up to 7 days, stops at the first
+  connection error, holds a lock per file. A cache helper treats a cache error as a miss on the pages (REQ-138).
+  Against: a sync first-ever capture meeting a transient database error is lost (the worker still retries).
+  Reverse if the lookup is over 10% of a capture's time on a real host, or captures are reported lost to it.
+- **Breadcrumbs (`breadcrumbs.md`).** `BreadcrumbCollector.without_trail { }` around RED's entry points and
+  `with_trail { }` around host code RED calls; replaces T113's key pattern and T117's transaction flag and
+  overrides (the table filter stays); materialize a host's unused BEGIN first; REQ-139's harvest fix. Against: a new
+  entry point that forgets the scope leaks. Reverse if host activity goes missing because of the scope.
+- **Chaos ports (`misc.md`).** `rails server -p 0`, port read from Puma's log, servers stopped by their own pids,
+  per-run files under `mktemp -d`, in both scripts. Reverse (add a lock) if a timed check fails only in overlap.
+- **Separators (`misc.md`).** `red.number.delimiter` in the 11 locales, `red_number`, and RED's backend formatting
+  an Integer `%{count}`; always grouped from 1,000. Reverse if RED takes on rails-i18n.
+- **Wording (`misc.md`).** "Often follows" for cascades; a docs spec rejects the old phrases.
+- **Grouping through symlinks (REQ-143), chosen 2026-12-30: amends "The v2 fingerprint recipe".** A text
+  frame's path is resolved with `File.realpath` (cached in a bounded cache, raw path on any error, never for a
+  client-reported `SyntheticException`), and the boot-time `ENV["PWD"]` is an alias for `Rails.root` when its real
+  path is `Rails.root`. Live hashes don't change. Rejected: live frames by `path` (orphans live groups), PWD alone
+  (symlinked folders stay split), a third lookup slot for the old text hash (option F: no regroup, one more lookup
+  on every capture path), `pwd -P` in the chaos script (hides the defect). Against: a group stored only from text
+  backtraces in a symlinked location starts a new group once after the upgrade. Reverse if a host's live hash
+  changes on upgrade, or the realpath cache shows in a capture's profile.
+
+Superseded by these: the running share's N = F/p and its two open points (the record above), the "only
+application" rule and the create-after-failure (REQ-112 below), and the held REQ-130 fix `fc98ae5d`.
+
+### Smaller changes for rc.3 (one obvious way each)
+- **Superseded 2026-12-30 (evening) by one lookup without the cache.** **REQ-112 (T112), chosen 2026-12-29.** When the application lookup fails with anything but a connection
+  timeout, `LogError` reads the application by name, falls back to `Application.first` only when it is the
+  only application, and otherwise gives the capture up with its failure line.
+- **REQ-121 (T113).** The breadcrumb subscriber leaves out RED's own cache keys (`error_dashboard/`), as it
+  leaves out RED's own SQL.
+- **REQ-122 (T114).** A flush that reopens a resolved group whose identity an open group holds claims the
+  conflicting row, as `FindOrIncrementError#claim_conflicting_row` does (REQ-79).
+- **REQ-123 (T94), chosen 2026-12-29.** CI keeps resolving gems fresh, as a host does, and a scheduled run on
+  main each day resolves them again, so a gem release shows red within a day.
+- **REQ-112.** `FindOrCreateApplication#create_new` creates in a savepoint (`transaction(requires_new: true)`)
+  and on `RecordNotUnique` reads the row the other process made. On MySQL the re-read uses a locking read, so a
+  caller's REPEATABLE READ snapshot can't hide the row.
+- **REQ-113.** `untracked_sql` becomes a derived table filtered on `occurrence_count > tracked`.
+- **REQ-119.** One `upsert_all` per batch on `index_red_event_counts_on_group_and_bucket`, adding to the
+  stored count (`count + excluded.count` on PostgreSQL and SQLite, `count + VALUES(count)` on MySQL and
+  MariaDB). The batch's rollback on a failed write stays.
+
+- **REQ-125 (T116), chosen 2026-12-30.** A flush that gives an environment-less group the entry's
+  environment, when an open group holds the identity that makes, does it in a savepoint and on
+  `RecordNotUnique` counts on the group holding it, as T114 does for a reopen (REQ-122).
+- **Superseded 2026-12-30 (evening).** **REQ-112 follow-up (T112), chosen 2026-12-30.** When the lookup fails and no application is stored at
+  all, the capture creates its application once under its real name, through
+  `FindOrCreateApplication`'s race-safe create (T110); it gives up only if that create fails.
+- **REQ-126 (T122), chosen 2026-12-30.** `BatchDeleteErrors` retries once on `Deadlocked`, the way a capture
+  does (T108 (a)), and returns `success: false` only when the retry fails.
+- **Superseded 2026-12-30 (evening) by the claim (REQ-133).** **REQ-127 (T119).** `delete_with_dependents` locks its groups by id before it deletes their dependents.
+- **REQ-128 (T118).** `MuteError` writes the comment and the group in one transaction (`requires_new: true`).
+- **Superseded 2026-12-30 (evening) by the trail scope.** **REQ-121 amendment (T117).** The breadcrumb subscriber leaves out the transaction statements of RED's own
+  writes.
+- **REQ-129, REQ-114 amendment, REQ-130 (T120).** The card's wording follows the guides (eleven locales);
+  `ADVANCED_ERROR_GROUPING.md` says detection reads an hour at a time; the rake task deletes hidden patterns
+  through the job's delete; REQ-130's fix is chosen once it is reproduced.
+- **REQ-117 amendment (T121).** The pager's from, to and total and the unresolved count go through the
+  helper that writes the list's totals (`8dfb0eb0`).
+- **REQ-118, accepted 2026-12-30.** N+1 Queries stays at 1.56 s with 50,000 groups; the memo stays at
+  50,000 entries.
+
 ## Data / interface changes
 - **Config, new and frozen at 1.0:**
   - `occurrence_retention_days` (nil) → REQ-23, REQ-24
@@ -1641,3 +1967,39 @@ would have shown.
   → REQ-43.
 - **CDN:** the highlightjs-line-numbers plugin is no longer loaded; RED numbers the source viewer's lines
   itself → REQ-42.
+
+## Decision: Frames under a per-deploy release directory (→ REQ-147, REQ-154), chosen 2026-12-31
+
+**Context.** With `Rails.root` below the release directory (`releases/<ts>/apps/web`), 5 of 6 errors opened a new
+group on every deploy; stored frames kept the deploy path or lost an engine's name (`deploy-paths.md`).
+
+**Alternatives.** 0 document `custom_fingerprint` only; 1 relative to `releases/<name>/`; 2 option 1 plus directories
+named by a timestamp or commit; 3 timestamp segments as `*`; 4 a path gem's name; 5 `Bundler.root`; 6 relative to any
+shared ancestor; 7 a setting listing the roots.
+
+**Case for 2.** The only option measured at 0 new groups on all three layouts, 0 regrouped on a fixed path and 0 false
+merges; ~0.7 us per identity, ~5 us per stored 50-line backtrace.
+
+**Case against 2.** A naming rule: `build-412`, blue/green and Nix names, and an all-digit 7-character commit (~3.7% of
+deploys), are missed. Readers need work for `../../` frames.
+
+**Decision.** Option 2, for identity and stored frames, with the reader work; engine `lib/` crashes also look up their
+old form; the root travels with async jobs (REQ-154). The opt-in setting for other names waits for a report.
+I would reverse this if an issue shows a release directory named in a way the rule misses (the setting on the first
+report, option 6 in 2.0 on the third), or if any fixed-path install's live hash changes on the upgrade that ships it.
+
+## Decisions of 2026-12-31 (the second round), chosen by the maintainer
+- **Accepted for rc.3, documented (REQ-173):** two concurrent deletes of the same errors can both announce them;
+  a recurrence of a deleted error can open a new issue; retention's own count includes claims it finished for a
+  live delete (a live claim and a dead process's claim are the same row; claim ownership, likely a migration, is
+  for 1.x); old-version storm entries keep their full path once; a batch delete can fail on a MySQL deadlock
+  under heavy capture load (it reports it); the retry limit bounds when a retry starts (81 ms worst seen).
+  Reverse if a user reports any of them as a problem in practice.
+- **Live updates (T162/T163):** the 60 s pause after a failed or slow publish is built; publishing from a
+  background thread (option A) is not built now. Reverse if a host reports capture latency from a slow but not
+  failing cable adapter.
+- **SQLite before Rails 8 (T158):** `capture_connection_timeout` stays 0.1 s; the guide states the expected loss
+  (heavy host writes: 117 of 1,600 at 0.1 s), warns about debug logging, and puts async_logging beside the
+  immediate-mode recipe (0 lost). Reverse if the lighter load at 0.1 s loses over 2%, or a 7.2 SQLite host
+  reports over 1% of a day's captures lost as "database is locked" at info level.
+- **Built (REQ-171, REQ-172):** an engine's app/ crash frames keep its name; one retry limit per capture.

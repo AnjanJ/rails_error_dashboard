@@ -133,7 +133,7 @@ module RailsErrorDashboard
 
     # Host conditions (hardening-1-0-rc2, REQ-17 to REQ-22, REQ-51 to REQ-53)
     attr_accessor :isolate_capture_writes      # Keep a capture's write apart from the host's transaction, role and write prevention (default: true)
-    attr_accessor :capture_connection_timeout  # Seconds a capture waits for a database connection before giving up (default: 0.1)
+    attr_accessor :capture_connection_timeout  # Seconds a capture waits for a database connection before giving up, and for SQLite's write lock before Rails 8 (default: 0.1)
 
     # Backtrace configuration
     attr_accessor :max_backtrace_lines
@@ -166,7 +166,7 @@ module RailsErrorDashboard
     # Advanced error analysis features
     attr_accessor :enable_similar_errors          # Fuzzy error matching
     attr_accessor :enable_co_occurring_errors     # Detect errors happening together
-    attr_accessor :enable_error_cascades          # Parent→child error relationships
+    attr_accessor :enable_error_cascades          # Errors that often follow another (parent→child)
     attr_accessor :enable_error_correlation       # Version/user/time correlation
     attr_accessor :enable_platform_comparison     # iOS vs Android analytics
     attr_accessor :enable_occurrence_patterns     # Cyclical/burst pattern detection
@@ -243,7 +243,7 @@ module RailsErrorDashboard
 
     # Process crash capture via at_exit hook
     attr_accessor :enable_crash_capture                 # Master switch (default: false)
-    attr_accessor :crash_capture_path                   # Directory for crash files (default: Dir.tmpdir)
+    attr_accessor :crash_capture_path                   # Directory for crash files (default: Dir.tmpdir; the file names tell apps apart)
 
     # On-demand diagnostic dump (rake task + dashboard endpoint)
     attr_accessor :enable_diagnostic_dump               # Master switch (default: false)
@@ -277,7 +277,7 @@ module RailsErrorDashboard
     # When OTel is absent OR enable_otel_export is false, all emit calls
     # are no-ops with zero overhead.
     attr_accessor :enable_otel_export                   # Master switch (default: false)
-    attr_accessor :otel_service_name                    # Falls back to application_name when nil
+    attr_accessor :otel_service_name                    # Falls back to application_name, then APPLICATION_NAME, then the Rails app's module name, then "Rails Application"
     attr_accessor :otel_spans                           # Array of enabled span kinds — see Integrations::Tracer::ALL_SPAN_KINDS
 
     # Dashboard UI appearance
@@ -1213,8 +1213,7 @@ module RailsErrorDashboard
     #
     # @return [String, nil] The resolved token value
     def effective_issue_tracker_token
-      return nil if issue_tracker_token.nil?
-      issue_tracker_token.respond_to?(:call) ? issue_tracker_token.call : issue_tracker_token
+      resolve_secret(issue_tracker_token)
     rescue => e
       nil
     end
@@ -1252,10 +1251,18 @@ module RailsErrorDashboard
     #
     # @return [String, nil]
     def effective_llm_api_key
-      return nil if llm_api_key.nil?
-      llm_api_key.respond_to?(:call) ? llm_api_key.call : llm_api_key
+      resolve_secret(llm_api_key)
     rescue => e
       nil
+    end
+
+    # A setting's String, or what its lambda answers. The lambda is host code:
+    # RED resolves these inside its own work, and what the lambda does still
+    # belongs on the host's breadcrumb trail (hardening-1-0-rc2/REQ-121).
+    private def resolve_secret(value)
+      return value unless value.respond_to?(:call)
+
+      Services::BreadcrumbCollector.with_trail { value.call }
     end
 
     # Resolve the configured model with provider-specific defaults.

@@ -126,7 +126,8 @@ module RailsErrorDashboard
         # Write this thread's buffer out, synchronously. Clears the buffer
         # first so a failed write cannot double-count on the next flush.
         def flush!
-          drain(Thread.current)
+          # On the thread of the host's request or job (hardening-1-0-rc2/REQ-130).
+          ErrorLogsRecord.with_write_wait(CaptureWriteGuard.connection_timeout) { drain(Thread.current) }
           nil
         rescue => e
           RailsErrorDashboard::Logger.debug(
@@ -254,7 +255,10 @@ module RailsErrorDashboard
           counts.clear
           thread.thread_variable_set(DEADLINE_THREAD_KEY, nil)
 
-          Commands::FlushMissingTranslations.call(counts: snapshot, application_id: application_id)
+          # The write is RED's own, not the host's activity.
+          BreadcrumbCollector.without_trail do
+            Commands::FlushMissingTranslations.call(counts: snapshot, application_id: application_id)
+          end
         end
 
         def buffered?(thread)
@@ -273,7 +277,8 @@ module RailsErrorDashboard
         # The host's call site: the first frame under Rails.root, relative to
         # it ("app/views/users/show.html.erb:12" -- compiled templates keep
         # the template path and line). Failing that, the first frame that is
-        # neither this gem's nor another gem's nor Ruby's own. Frames are
+        # neither this gem's nor another gem's nor Ruby's own, shortened as a
+        # stored backtrace's are (hardening-1-0-rc2/REQ-147). Frames are
         # judged by where they are, never by what the directory is called.
         #
         # Thread.each_caller_location (Ruby 3.2+) yields
@@ -301,7 +306,7 @@ module RailsErrorDashboard
             fallback ||= "#{path}:#{frame.lineno}" unless path.match?(FOREIGN_FRAME)
           end
 
-          fallback
+          fallback && BacktraceProcessor.shorten_gem_path(EncodingSanitizer.scrub(fallback), root)
         rescue => e
           nil
         end

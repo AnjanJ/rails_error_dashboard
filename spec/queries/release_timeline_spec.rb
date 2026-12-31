@@ -471,6 +471,50 @@ RSpec.describe RailsErrorDashboard::Queries::ReleaseTimeline do
       end
     end
 
+    # A delete claims its groups first: each gets a hash of its own, so an error
+    # that recurs meanwhile opens a second group with the first one's old hash.
+    describe "a group that is being deleted" do
+      let(:timeline) { described_class.call(30, application_id: app.id) }
+      let(:new_errors) { timeline[:releases].to_h { |release| [ release[:version], release[:new_error_count] ] } }
+
+      def claim(*groups)
+        RailsErrorDashboard::RetentionCleanupJob.send(:claim, RailsErrorDashboard::ErrorLog.where(id: groups.map(&:id)))
+        expect(groups.map { |group| group.reload.error_hash }).to all(start_with("deleting:"))
+      end
+
+      before { versioned_error(application: app, app_version: "1.0.0", error_hash: "hash_a", occurred_at: 5.days.ago) }
+
+      it "is no new error beside the group its recurrence opened (hardening-1-0-rc2/REQ-160)" do
+        claim(versioned_error(application: app, app_version: "2.0.0", error_hash: "hash_b", occurred_at: 2.days.ago))
+        versioned_error(application: app, app_version: "2.0.0", error_hash: "hash_b", occurred_at: 1.day.ago)
+
+        expect(new_errors).to eq("1.0.0" => 1, "2.0.0" => 1)
+        expect(timeline[:releases].first).to include(version: "2.0.0", total_errors: 1)
+        expect(timeline[:releases].first[:git_shas].size).to eq(1)
+      end
+
+      it "leaves no release that only it was seen in (hardening-1-0-rc2/REQ-160)" do
+        claim(versioned_error(application: app, app_version: "2.0.0", error_hash: "hash_b", occurred_at: 2.days.ago))
+
+        expect(new_errors).to eq("1.0.0" => 1)
+        expect(timeline[:summary]).to include(total_releases: 1, current_version: "1.0.0")
+      end
+
+      it "isn't counted where the occurrences carry no release either (hardening-1-0-rc2/REQ-160)" do
+        stub_column_names(RailsErrorDashboard::ErrorOccurrence, without: [ "app_version" ])
+        claim(versioned_error(application: app, app_version: "2.0.0", error_hash: "hash_b", occurred_at: 2.days.ago))
+
+        expect(timeline[:releases].map { |release| release.slice(:version, :total_errors) }).to eq([ { version: "1.0.0", total_errors: 1 } ])
+      end
+
+      it "takes no group without a fingerprint with it (hardening-1-0-rc2/REQ-160)" do
+        versioned_error(application: app, app_version: "2.0.0", occurred_at: 1.day.ago).update_columns(error_hash: nil)
+
+        expect(new_errors).to eq("1.0.0" => 1, "2.0.0" => 0)
+        expect(timeline[:releases].first).to include(version: "2.0.0", total_errors: 1)
+      end
+    end
+
     context "column guards" do
       it "returns empty results when app_version column does not exist" do
         stub_column_names(RailsErrorDashboard::ErrorLog, only: [])

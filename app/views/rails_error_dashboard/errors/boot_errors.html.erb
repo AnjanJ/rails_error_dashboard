@@ -45,7 +45,7 @@
       <div class="col-md-4">
         <div class="card text-center">
           <div class="card-body">
-            <div class="display-6 text-danger"><%= @unresolved_count %></div>
+            <div class="display-6 text-danger"><%= red_number(@unresolved_count) %></div>
             <small class="text-muted"><%= red_t("red.errors.boot_errors_page.unresolved") %></small>
           </div>
         </div>
@@ -53,7 +53,7 @@
       <div class="col-md-4">
         <div class="card text-center">
           <div class="card-body">
-            <div class="display-6 text-warning"><%= @entry_count %></div>
+            <div class="display-6 text-warning"><%= red_number(@entry_count) %></div>
             <small class="text-muted"><%= red_t("red.errors.boot_errors_page.boot_crashes") %></small>
           </div>
         </div>
@@ -61,7 +61,7 @@
       <div class="col-md-4">
         <div class="card text-center">
           <div class="card-body">
-            <div class="display-6 text-info"><%= @total_occurrences %></div>
+            <div class="display-6 text-info"><%= red_number(@total_occurrences) %></div>
             <small class="text-muted"><%= red_t("red.errors.boot_errors_page.failed_boots") %></small>
           </div>
         </div>
@@ -73,9 +73,9 @@
         <h5 class="mb-0">
           <i class="bi bi-power text-danger me-2"></i>
           <%= red_t("red.errors.boot_errors_page.all_title") %>
-          <span class="badge bg-danger"><%= @entry_count %></span>
+          <span class="badge bg-danger"><%= red_number(@entry_count) %></span>
         </h5>
-        <small class="text-muted"><%== @pagy.info_tag %></small>
+        <small class="text-muted"><%== red_pager_info(@pagy) %></small>
       </div>
       <div class="card-body p-0">
         <div class="table-responsive">
@@ -101,7 +101,7 @@
                   </td>
                   <td><% if entry[:file].present? %><code><%= entry[:file] %></code><% else %><span class="text-muted">&mdash;</span><% end %></td>
                   <td><% if entry[:constant].present? %><code><%= entry[:constant] %></code><% else %><span class="text-muted">&mdash;</span><% end %></td>
-                  <td><strong><%= entry[:count] %></strong></td>
+                  <td><strong><%= red_number(entry[:count]) %></strong></td>
                   <td><%= local_time_ago(entry[:first_seen]) %></td>
                   <td><%= local_time_ago(entry[:last_seen]) %></td>
                   <td>

@@ -64,6 +64,7 @@ RSpec.describe "Capture query budget" do
     # Worst case: every cache is cold, so this capture pays for spike
     # detection and the broadcast's column-visibility scans.
     cache.clear
+    RailsErrorDashboard::Services::ErrorBroadcaster.forget_columns
 
     statements = count_queries { RailsErrorDashboard::Commands::LogError.call(exception, {}) }
 
@@ -98,8 +99,8 @@ end
 # parent is the usual one).
 #
 # The reads that stay, and why:
-#   - the application, by its cached id: without it a capture would be dropped
-#     when the cached application row has gone;
+#   - the application, by its name: an id kept from an earlier capture would be
+#     wrong once the row had gone or been renamed (REQ-112);
 #   - the group, three times: a wont_fix row, an open one, a resolved one.
 #     Three exclusive states, each read under a lock, in priority order
 #     (FindOrIncrementError says why beside each);
@@ -118,7 +119,7 @@ RSpec.describe "Capture query budget: what one capture reads" do
     config.async_logging = false
     config.sampling_rate = 1.0
     allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
-    # The application exists and its id is cached, as after a host's first capture.
+    # The application is stored, as after a host's first capture.
     log_error.call(boom("warm_up"), {})
   end
 
@@ -136,7 +137,7 @@ RSpec.describe "Capture query budget: what one capture reads" do
     run = QueryGrowth.measure { yield }
     run.lookups.map do |sql|
       case sql
-      when /FROM \W?#{applications}\W? WHERE \W?#{applications}\W?\.\W?id\W? = / then :application_by_id
+      when /FROM \W?#{applications}\W? WHERE \W?#{applications}\W?\.\W?name\W? = / then :application_by_name
       when /\ASELECT \W?#{error_logs}\W?\.\* FROM \W?#{error_logs}\W? WHERE .*error_hash/m then :group
       when /COUNT\(DISTINCT \W?#{error_logs}\W?\.\W?user_id/ then :users_reached
       when /\ASELECT \W?#{contexts}\W?\.\W?id\W? FROM/ then :contexts_to_trim
@@ -146,19 +147,19 @@ RSpec.describe "Capture query budget: what one capture reads" do
   end
 
   it "reads the application once and the group three times for a new error: 4 SELECTs" do
-    expect(reads { log_error.call(boom("fresh"), {}) }).to eq(application_by_id: 1, group: 3)
+    expect(reads { log_error.call(boom("fresh"), {}) }).to eq(application_by_name: 1, group: 3)
     expect(RailsErrorDashboard::ErrorLog.where(message: "budget fresh").count).to eq(1)
   end
 
   it "reads one thing more for a new error with a user id: 5 SELECTs" do
     expect(reads { log_error.call(boom("with_user"), { user_id: 42 }) })
-      .to eq(application_by_id: 1, group: 3, users_reached: 1)
+      .to eq(application_by_name: 1, group: 3, users_reached: 1)
   end
 
   it "reads the application once and the group twice for a recurrence: 3 SELECTs" do
     log_error.call(boom("again"), {})
 
-    expect(reads { log_error.call(boom("again"), {}) }).to eq(application_by_id: 1, group: 2)
+    expect(reads { log_error.call(boom("again"), {}) }).to eq(application_by_name: 1, group: 2)
     expect(RailsErrorDashboard::ErrorLog.find_by!(message: "budget again").occurrence_count).to eq(2)
   end
 
@@ -166,14 +167,14 @@ RSpec.describe "Capture query budget: what one capture reads" do
     before { config.enable_system_health = true }
 
     it "stores a new error's context without reading its occurrence or its error again" do
-      expect(reads { log_error.call(boom("context"), {}) }).to eq(application_by_id: 1, group: 3, contexts_to_trim: 1)
+      expect(reads { log_error.call(boom("context"), {}) }).to eq(application_by_name: 1, group: 3, contexts_to_trim: 1)
       expect(RailsErrorDashboard::ErrorOccurrenceContext.count).to eq(1)
     end
 
     it "stores a recurrence's context without reading its occurrence or its error again" do
       log_error.call(boom("context_again"), {})
 
-      expect(reads { log_error.call(boom("context_again"), {}) }).to eq(application_by_id: 1, group: 2, contexts_to_trim: 1)
+      expect(reads { log_error.call(boom("context_again"), {}) }).to eq(application_by_name: 1, group: 2, contexts_to_trim: 1)
       expect(RailsErrorDashboard::ErrorOccurrenceContext.count).to eq(2)
     end
 

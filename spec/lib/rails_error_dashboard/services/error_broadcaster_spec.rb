@@ -180,8 +180,8 @@ RSpec.describe RailsErrorDashboard::Services::ErrorBroadcaster do
       row = create(:error_log, environment: "production")
       allow(described_class).to receive(:render_partial).and_return("<tr></tr>")
       # Column visibility is cached for a minute (creating the rows above
-      # already broadcast, and cached "one environment").
-      Rails.cache.clear
+      # already broadcast, and kept "one environment").
+      described_class.forget_columns
 
       described_class.broadcast_new(row)
 
@@ -305,8 +305,7 @@ RSpec.describe RailsErrorDashboard::Services::ErrorBroadcaster do
         .with("rails_error_dashboard/errors/error_row", hash_including(show_application: false))
     end
 
-    it "runs no DISTINCT scan per broadcast once column visibility is cached" do
-      allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+    it "runs no DISTINCT scan per broadcast once column visibility is known" do
       described_class.broadcast_update(row)
 
       statements = []

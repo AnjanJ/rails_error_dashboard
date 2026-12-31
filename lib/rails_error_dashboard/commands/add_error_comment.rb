@@ -16,12 +16,16 @@ module RailsErrorDashboard
       end
 
       def call
-        error = ErrorLog.find(@error_id)
-        error.comments.create!(
-          author_name: @author_name,
-          body: @body
-        )
-        error
+        # The error is found inside, so a write that is tried again builds the
+        # comment on a new one: the association keeps every comment it built.
+        ErrorLog.write_transaction do
+          error = ErrorLog.find(@error_id)
+          error.comments.create!(
+            author_name: @author_name,
+            body: @body
+          )
+          error
+        end
       end
     end
   end

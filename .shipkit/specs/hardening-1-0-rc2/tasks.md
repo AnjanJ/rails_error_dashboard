@@ -1259,7 +1259,7 @@ Rules for these tasks, on top of the ones above:
     (macOS's bash 3.2 can't parse the script). Full suite: 8,103 examples, 0 failures, 29 pending. A
     plain `bin/pre-release-test all` under the global Ruby 4.1.0: 7 apps, 1,742 assertions, 0 failed.
 
-- [ ] **T87** The chaos tests stop where `rails new` fails, with its error → REQ-105
+- [x] **T87** The chaos tests stop where `rails new` fails, with its error → REQ-105
   - Files: bin/pre-release-test, a spec beside spec/integration/chaos_pinned_ruby_spec.rb
   - Test: with a `rails` that fails, `create_app` stops the app at once, prints what `rails new` printed,
     and the run fails; nothing reports "App created". Today nothing checks the subshell's status and
@@ -1269,6 +1269,7 @@ Rules for these tasks, on top of the ones above:
   - After: T86
   - Done when: the spec and `bin/pre-release-test all` → 0 failures; deliberate breaks caught
 
+    Done 2026-12-29 (`bf0ef89b`): create_app checks rails new and bundle install; the run then ran `all`, 1,742 assertions.
 - [x] **T88** The token expiry example issues at a pinned second → REQ-106
   - Files: spec/services/live_stream_token_spec.rb
   - Test: issue at a fixed instant, verify one second before the lifetime ends (accepted) and at the
@@ -1335,7 +1336,7 @@ Rules for these tasks, on top of the ones above:
     failures under three seeds; full suite 8,104, 0 failures; CI System Tests green, with read-chrome
     reading 456 MB in 7.6 s (run 52125386596).
 
-- [ ] **T92** The collision benchmark example runs on MySQL now that MySQL has the unique index
+- [x] **T92** The collision benchmark example runs on MySQL now that MySQL has the unique index
   - Files: spec/benchmark/scenarios_spec.rb
   - Test: `scenarios_spec.rb:188` skips on MySQL because "MySQL has no partial indexes", but #387 gave
     MySQL the unique index. Find whether a reopen can collide on MySQL now: if it can, run the example
@@ -1344,7 +1345,8 @@ Rules for these tasks, on top of the ones above:
   - Done when: the example passes on MySQL, or its skip names the true reason
     Agreed 2026-12-27 ("yes to all", item 5); due before 1.0.0.
 
-- [ ] **T93** A failed download of actionlint doesn't turn the audit job red
+    Done 2026-12-29 (`d17d5b5c`): the reopen collides on MySQL since #387; the example runs there.
+- [x] **T93** A failed download of actionlint doesn't turn the audit job red
   - Files: .github/workflows/ci.yml
   - Test: the download retries on a 5xx or a dropped connection, and still fails on a checksum mismatch.
     A 504 (42454763206) and a `curl: (56)` (42471968271) turned `audit` red with nothing wrong in RED.
@@ -1352,6 +1354,7 @@ Rules for these tasks, on top of the ones above:
   - Done when: actionlint passes on the workflow and the audit job is green
     Agreed 2026-12-27 ("yes to all", item 5); due before 1.0.0.
 
+    Done 2026-12-29 (`78223e92`): curl retries; and the changes gates no longer pipe into `grep -q` (a pipefail race, SC2337).
 - [ ] **T94** Decide how CI resolves gems, so a gem release can't turn main red unseen
   - Files: .github/workflows/test.yml, .github/workflows/ci.yml, .gitignore
   - Test: `Gemfile.lock` is git-ignored, so every run resolves the newest gems; Cuprite 0.21 turned main
@@ -1362,7 +1365,8 @@ Rules for these tasks, on top of the ones above:
   - Done when: the maintainer has chosen and the change is in, with CI green
     Agreed 2026-12-27 ("yes to all", item 5); due before 1.0.0.
 
-- [ ] **T95** Find every example that fails at some time of day, and fix each → REQ-106
+    Chosen 2026-12-29: keep resolving fresh; a scheduled run on main each day → REQ-123.
+- [x] **T95** Find every example that fails at some time of day, and fix each → REQ-106
   - Files: to be found
   - Test: run the suite in a process whose clock starts at 00:00:30 UTC, at 00:59:59 UTC and at 23:59:59
     UTC (libfaketime or the like, so the clock still runs and examples' own time travel still works; not
@@ -1370,7 +1374,9 @@ Rules for these tasks, on top of the ones above:
     two that failed in the first hour of the UTC day (51867963890); no search for others was made.
   - After: none
   - Done when: the suite passes at each of those times
-    Agreed 2026-12-27 ("yes to all", item 5); due before 1.0.0.
+    Agreed 2026-12-27 ("yes to all", item 5); due before 1.0.0. Moved before rc.3 2026-12-30 ("yes to
+    all"): libfaketime from Homebrew, loaded with DYLD_INSERT_LIBRARIES into mise's Ruby on macOS.
+    Done 2026-12-30 on SQLite: 8,413 examples, 0 failures at 00:00:30, 00:59:59 and 2026-12-31 23:59:59 UTC, and at 23:56:30 and 00:56:30 (crossing midnight and 01:00 mid-suite); seeds 9501-9505. Control: with #407's two noon travels removed, 2 failures at 00:00:30 and 23:59:59, 0 at noon. The first run hung on libfaketime (no macOS hook for pthread_cond_timedwait when the faked clock is ahead); a 20-line hook fixed it. PostgreSQL and MySQL: T134. The harness: T135.
 
 - [x] **T96** A stub of a model's columns leaves nothing behind → REQ-107
   - Files: spec/support/column_stubs.rb, spec/integration/column_stub_cleanup_spec.rb, and the eleven spec
@@ -1472,55 +1478,505 @@ Rules for these tasks, on top of the ones above:
     Done 2026-12-29 (`ae4169bf`, `0f746e90`): Releases at 365 days and 50,000 groups 1,417 ms and +402 MB
     before, 153 ms and +28 MB after; co-occurring with 3,000 neighbours +84 MB before, +9 MB after; same
     answers. Found on the way and fixed (`f9f3d5f8`): a release stored with invalid bytes listed no SHAs.
-- [ ] **T103** Decide how cascade patterns stay bounded → (new requirement once decided)
-  - Files: to be decided
-  - Test: to be decided
-  - After: the maintainer's decision
-  - Done when: decided, and the change is in with its test
-    The performance test found every pair seen 3 or more times stored (64,535 patterns from one heavy
-    hour) and `CascadeDetector::MIN_CASCADE_PROBABILITY` read by nothing. Applying it at detection would hide
-    the 0.5 to 0.7 cascades the error page shows (`ErrorCascades` defaults to 0.5), and probability is only
-    known once a pattern is stored. Brought to the maintainer 2026-12-29.
-    Decided 2026-12-29 ("yes"): due before 1.0.0, not rc.3; likely retention of patterns below the display
-    threshold not detected for some days, options to the maintainer first. For rc.3 only the model's two
-    copies of 0.7 and 3 read the detector's constants (`43e5bc2f`), so nothing shown changes.
-- [ ] **T104** A sync capture doesn't wait out a long storm flush's row lock
-  - Files: to be found (flush transaction size, or a lock timeout on the capture's write)
-  - Test: a sync capture behind a flush holding its group's lock returns within the capture budget
-  - After: none
-  - Done when: the test on PostgreSQL → 0 failures
-    Found 2026-12-29 by the pre-release performance test (1.51 s behind a 1.5 s lock). Also in rc.2.
-    Agreed 2026-12-29: due before 1.0.0, not rc.3.
-- [ ] **T105** Searching for a common word doesn't rescan the table to count it
-  - Files: to be found (a stored search column, or a capped count)
-  - Test: the count's plan on PostgreSQL uses an index at 50,000 groups, or the count is capped
-  - After: none
-  - Done when: the error list search specs → 0 failures and the 50,000-group time measured
-    Found 2026-12-29 (1.5 to 2.4 s at 50,000 groups). Also in rc.2. Due before 1.0.0, not rc.3.
-- [ ] **T106** The breadcrumb and system-health pages aggregate without parsing every row in Ruby
-  - Files: the eight queries of T99
-  - Test: to be designed per adapter
-  - After: none
-  - Done when: their specs pass on SQLite, PostgreSQL and MySQL, and the 50,000-group time is measured
-    Found 2026-12-29 (0.5 to 1.2 s at 50,000 groups, 2.3 s over 365 days). Also in rc.2. Due before 1.0.0.
-- [ ] **T107** Occurrence retention writes its buckets a batch at a time
-  - Files: app/jobs/rails_error_dashboard/retention_cleanup_job.rb
-  - Test: statements per 1,000 occurrences don't grow with the buckets they fall in
-  - After: none
-  - Done when: the retention specs → 0 failures and the 100,000-row time measured
-    Found 2026-12-29 (35 s for 100,000 rows, about 4 statements per occurrence). Also in rc.2. Due before 1.0.0.
+## Before rc.3 (the pre-release performance test's findings, 2026-12-29)
+The maintainer moved T103 to T108 before rc.3 on 2026-12-29 ("fix everything before rc 3") and agreed the
+designs ("yes to all"); T109 and T110 are new the same day. Each is test-first: the test fails on main,
+passes with the fix, and fails again with the fix deliberately broken, on SQLite and PostgreSQL (MySQL where
+the code is adapter-specific). No migration.
 
-- [ ] **T108** Storm flushes keep one lock order through an upgrade and a dashboard change mid-flush → REQ-110
-  - Files: lib/rails_error_dashboard/commands/flush_storm_counts.rb, and any code that locks several groups
-    in one transaction
-  - Test: a flush whose group moves from its v1 to its v2 hash, or is resolved or deleted on the dashboard,
-    between another flush's read and its lock, still takes shared rows in one order; and a read of every
-    other place that locks more than one group in one transaction
+T87, T92, T93, T94 and T95 also go in before rc.3 (maintainer, 2026-12-29, "yes to all"), after the
+tasks below. T94 waits for the maintainer's choice of how CI resolves gems.
+
+- [x] **T110** Two processes creating one application both get the stored row → REQ-112
+  - Files: lib/rails_error_dashboard/commands/find_or_create_application.rb, its spec,
+    spec/integration (a concurrency spec on PostgreSQL)
+  - Test: two first storm flushes at once on PostgreSQL (two threads, two connections, a barrier before the
+    INSERT) both store every count; two first sync captures at once with a second application in the
+    database both land under their own application; the lookup inside an outer transaction on MySQL returns
+    the other process's row; each fails on main
   - After: none
-  - Done when: the cases reproduced or shown impossible, each fixed with its test, on PostgreSQL
-    Found 2026-12-29 by reading the code during T101, not reproduced. A deadlock in a job rolls back and
-    retries; at exit the loss is logged (T101). Due before 1.0.0, not rc.3 (maintainer's rule: a gap found
-    during work is a task due before the next release; told 2026-12-29).
+  - Done when: the specs on SQLite, PostgreSQL and MySQL, the storm and capture specs → 0 failures
+    Done 2026-12-29 (`d34f6fd4`): 30 of 30 rounds failed before on PostgreSQL and MySQL, 0 after.
+- [x] **T109** The window counts' untracked remainder is filtered in SQL → REQ-113
+  - Files: lib/rails_error_dashboard/queries/event_volume.rb, its spec
+  - Test: the same answers as main for every window method; the rows the query returns stay at the
+    untracked groups while the tracked groups in the window grow (fails on main)
+  - After: none
+  - Done when: the EventVolume, dashboard query-growth and analytics specs on SQLite, PostgreSQL and MySQL →
+    0 failures, and Overview's memory at 50,000 groups measured
+    Done 2026-12-29 (`4c9d9cb7`): Overview with 100 of 50,000 untracked 66.8 MB to 2.9 MB; all untracked on MySQL +36 ms, accepted.
+- [x] **T103** Cascade patterns below the shown probability are deleted after 30 days undetected, and
+  detection reads its window in slices → REQ-114, REQ-115
+  - Files: app/jobs/rails_error_dashboard/retention_cleanup_job.rb,
+    lib/rails_error_dashboard/services/cascade_detector.rb, lib/rails_error_dashboard/queries/error_cascades.rb
+    (the 0.5 becomes a named constant), their specs
+  - Test: (a) retention deletes a pattern under 0.5 or with no probability last detected 31 days ago, and
+    keeps one at 0.5, one under 0.5 detected 29 days ago, and the page's patterns; (b) with the slice made
+    small, detection finds the same patterns, counts and average delays as one pass (pairs across a slice
+    boundary included, once), and the rows and delays it holds stay within one slice while the window grows
+    (fails on main)
+  - After: none
+  - Done when: the specs on SQLite and PostgreSQL → 0 failures; detection at 20,000 occurrences an hour
+    measured against main's +290 MB
+    History: found 2026-12-29 (64,535 patterns from one heavy hour; `MIN_CASCADE_PROBABILITY` read by
+    nothing). For rc.3 the model's two copies of 0.7 and 3 already read the detector's constants
+    (`43e5bc2f`).
+    Part (a) lands after T115 (2026-12-30).
+    Part (b) done 2026-12-29 (`fb34bb8c`, `4dea0b0c`, `a6ea6ed8`): 24 h at 20,000 occurrences an hour +3,192 MB to +23 MB, same pairs. Part (a) chosen 2026-12-29: delete at the end of each detection and in retention whatever `retention_days` is; detection and the delete lock both groups by id (T108 (b)).
+- [x] **T104** A storm flush commits in chunks of about 100 groups, each applied exactly once → REQ-116,
+  REQ-110
+  - Files: lib/rails_error_dashboard/commands/flush_storm_counts.rb,
+    app/models/rails_error_dashboard/storm_flush_batch.rb, their specs
+  - Test: on PostgreSQL a sync capture of a group in a 1,000-group flush returns within one chunk's time
+    (fails on main, about 2 s); a flush that fails in its third chunk and is retried stores every count
+    once; a replayed flush stores nothing; a batch applied whole under rc.2's one-row digest is skipped;
+    two flushes in opposite order still don't deadlock (REQ-110's examples)
+  - After: none
+  - Done when: the storm, ledger, lock-order and capture specs on SQLite and PostgreSQL → 0 failures, and
+    the capture's wait behind a 1,000-group flush measured
+    Done 2026-12-29 (`35c2e99a`): a capture behind a 1,000-group flush waited 4.80 s, now 0.35 to 0.48 s.
+- [x] **T105** The search count stops at 1,001 and paging goes on past it → REQ-117
+  - Files: app/controllers/rails_error_dashboard/errors_controller.rb, lib/rails_error_dashboard/queries/errors_list.rb,
+    the list view and its eleven locales, their specs
+  - Test: 1,001 matches show "1,000+" and page 41 shows rows 1,001 on; 999 matches show the exact count and
+    page numbers; the count statement has a LIMIT 1001 (fails on main)
+  - After: none
+  - Done when: the error list and search specs and a system spec on SQLite and PostgreSQL → 0 failures, and
+    the all-matching search at 50,000 groups measured against main's 1,133 ms
+    Done 2026-12-29 (`96262d89`): an all-matching word at 50,000 groups 1,104 ms to 91 ms.
+- [x] **T106** The breadcrumb and system-health pages read only rows that can hold what they show → REQ-118
+  - Files: the eight queries of T99, docs/guides/DATABASE_OPTIMIZATION.md and `_guides/database-optimization.md`
+    if their table changes, their specs
+  - Test: each page shows what it shows on main for rows written by the sync and async capture paths, and
+    reads none of the rows without its category or key (fails on main)
+  - After: none
+  - Done when: their specs and query_loops_docs_spec on SQLite, PostgreSQL and MySQL → 0 failures; each page
+    measured at 50,000 groups; a page still over 1 s goes to the maintainer with options before more code
+    Filter done 2026-12-29 (`b15be656`): rare categories 1.6 to 1.9 s down to 0.25 to 0.6 s; N+1 5.3 s, Database 1.8 s, Cache 1.3 s, Job 1.0 s still over 1 s. Chosen 2026-12-29: the scrub checks only loaded columns, `normalize_sql` is remembered per statement for a page load, LLM Health reads one pattern; then measure, and a page still over 1 s goes to the maintainer.
+    Done 2026-12-30 (`a55dc353`, `81169d9b`, `e7b8e2b0`): N+1 5.1 to 1.56 s, Database Health 1.75 to 0.87 s, Cache 1.34 to 0.60 s, Job 1.10 to 0.56 s. N+1 at 1.56 s accepted by the maintainer 2026-12-30; the memo stays at 50,000 entries.
+- [x] **T107** Occurrence retention writes a batch's buckets in one statement → REQ-119
+  - Files: app/jobs/rails_error_dashboard/retention_cleanup_job.rb, its spec
+  - Test: the statements per batch are the same for 1 bucket and for 1,000 (fails on main); the window
+    totals before and after retention are equal, with buckets that already hold counts; a failed write
+    rolls the batch back and stops the pass, as now
+  - After: none
+  - Done when: the retention and EventVolume specs on SQLite, PostgreSQL and MySQL → 0 failures, and
+    100,000 rows timed against main's 35 s
+    Done 2026-12-29 (`5a0104e8`, `f572425a`, `19e836ec`): 100,000 rows on PostgreSQL 84.9 s to 9.1 s; MySQL 8.0.19+ uses the row alias.
+- [x] **T108** Storm flushes keep one lock order through an upgrade and a dashboard change mid-flush → REQ-110
+  - Files: lib/rails_error_dashboard/commands/flush_storm_counts.rb, and any code that writes several groups
+    in one transaction
+  - Test: on PostgreSQL, with T104's chunks: a group moving from its v1 to its v2 hash between another
+    flush's read and its lock; a group resolved, or deleted, on the dashboard mid-flush; and the audit's
+    candidates (batch resolve, assign, mute and delete in errors_controller, merges, retention's
+    delete_with_dependents, the backfill commands) each run against a flush of the same groups
+  - After: T104
+  - Done when: each case reproduced and fixed test-first, or shown impossible with the reason written here
+    → 0 failures on PostgreSQL
+    History: found 2026-12-29 by reading the code during T101, not reproduced. A deadlock in a job rolls
+    back and retries; at exit the loss is logged (T101).
+
+    Done 2026-12-29 (`63776531`, `48b2bc0b`, `d8b5b2ef`, `012dcde2`): nine deadlocks reproduced and fixed by locking groups by id (design: "A storm flush locks its groups by id"). Single-row dashboard actions, batch resolve and mute, the encoding scrub, the throttler and the rake tasks can't deadlock (one row a statement or a transaction). Left, chosen 2026-12-29: (a) a capture holding two groups retries once on Deadlocked; (b) cascade detection locks both groups by id; (c) the guide says `isolate_capture_writes = false` lets two captures in one host transaction deadlock a flush; (d) snooze with a reason updates the group before it inserts the comment.
+    (a) to (d) done 2026-12-30: (a) `a348715d`, (b) `ddde9f3d`, (c) `30b939b7`, (d) `13f45cc1`. A batch delete losing a deadlock is T122.
+- [x] **T111** Times the database returns as text are read as UTC → REQ-120
+  - Files: lib/rails_error_dashboard/queries/event_volume.rb, swallowed_exception_summary.rb,
+    release_timeline.rb, their specs
+  - Test: in a zone west and one east of UTC, an untracked event, a release's first and last seen and a
+    swallowed exception's last seen near midnight UTC land on the day and hour they do on PostgreSQL; each
+    fails on SQLite on main where the code is affected
+  - After: T109
+  - Done when: the specs on SQLite, PostgreSQL and MySQL → 0 failures
+    Done 2026-12-29 (`eafd0601`).
+- [x] **T112** A capture whose application lookup fails isn't filed under another application → REQ-112 (superseded by T128, landed)
+  - Files: lib/rails_error_dashboard/commands/log_error.rb, spec/commands/log_error_application_lookup_spec.rb
+  - Test: to be written once the maintainer chooses: on a lookup error other than a connection timeout,
+    `LogError#find_or_create_application` falls back to `Application.first`, which in a database shared by
+    several applications files the error under another one (REQ-21's spec pins the fallback today)
+  - After: the maintainer's choice
+  - Done when: chosen, and the change is in with its test on SQLite, PostgreSQL and MySQL
+    Found 2026-12-29 by T110's agent.
+
+    Chosen 2026-12-29: read the application by name; `Application.first` only when it is the only one; otherwise give the capture up with its failure line.
+    Done 2026-12-29 (`5cc69ab5`). Follow-up done 2026-12-30 (`71526b1d`), then superseded the same evening by T128's lookup without the cache. Follow-up chosen 2026-12-30: with no application stored at all, create it once under its real name, and give up only if that fails; test: a lookup failure on an empty applications table stores the capture under its real name, and a failing create gives it up; fails before.
+- [x] **T113** RED's own cache traffic stays out of a capture's breadcrumbs → REQ-121
+  - Files: lib/rails_error_dashboard/subscribers/breadcrumb_subscriber.rb, its spec
+  - Test: a sync capture with breadcrumbs on stores no crumb for RED's cache keys and keeps the host's; fails on main
+  - After: none
+  - Done when: the breadcrumb and capture specs on SQLite and PostgreSQL → 0 failures
+    Done 2026-12-29 (`c2b28569`). RED's own transaction statements are T117.
+- [x] **T114** A flush that reopens a group another open group's identity holds stores its counts → REQ-122
+  - Files: lib/rails_error_dashboard/commands/flush_storm_counts.rb, its spec
+  - Test: a resolved group and a stale open group with one identity (NULL group_window), flushed: every count
+    stored, no rollback; fails on main on PostgreSQL and MySQL
+  - After: none
+  - Done when: the storm specs on SQLite, PostgreSQL and MySQL → 0 failures
+    Done 2026-12-29 (`22c92127`). The same collision when a flush sets an environment is T116.
+- [x] **T115** Find out what cascade probability and frequency mean, and bring the maintainer a design → REQ-114 (superseded by T115b, landed)
+  - Files: to be found (CalculateCascadeProbability, UpsertCascadePattern, IncrementCascadeDetection)
+  - Test: none until decided. Found by T103: probability can pass 1.0 (one parent with several children
+    counts once each; a spec expects 2.0), and a known pattern's frequency rises by 1 a run while a new one
+    gets the full count, so which patterns fall under 0.5 depends on history
+  - After: none
+  - Done when: the maintainer has chosen, and the change is in with its tests
+    Chosen 2026-12-30 ("yes to all"): a running share (design: "Cascade probability is a running share of
+    the parent's occurrences"), with that record's tests, then T103 (a)'s delete (`f5968e99`), which then
+    calls `DeleteCascadePatterns` from `RetentionCleanupJob.delete_cascade_patterns_of`. Waits for the
+    maintainer on the record's open points (i) and (ii).
+    Researched and decided 2026-12-30 (evening): N gets its own column and runs record `counted_until`; built as T115b.
+
+## Before rc.3, second round (2026-12-30)
+The maintainer agreed these on 2026-12-30 ("yes to all"). Each defect is reproduced first, then fixed
+test-first: the test fails before the fix, passes after, and fails again with the fix deliberately broken,
+on SQLite and PostgreSQL (MySQL where the code is adapter-specific). No migration.
+
+- [x] **T116** A flush that gives a group the entry's environment stores its counts when an open group holds
+  that identity → REQ-125
+  - Files: lib/rails_error_dashboard/commands/flush_storm_counts.rb, its spec
+  - Test: an environment-less open group and an open group holding the identity with the entry's
+    environment, flushed: every count stored, no rollback; fails before on PostgreSQL and MySQL
+  - After: none
+  - Done when: the storm specs on SQLite, PostgreSQL and MySQL → 0 failures
+    Done 2026-12-30 (`771e94e8`): 0 of 500 counts stored before, 500 of 500 after, SQLite, PostgreSQL, MySQL.
+- [x] **T117** RED's own transaction statements stay out of a capture's breadcrumbs → REQ-121
+  - Files: lib/rails_error_dashboard/subscribers/breadcrumb_subscriber.rb, its spec
+  - Test: reproduce first: a sync capture with breadcrumbs on stores no BEGIN, SAVEPOINT, RELEASE, COMMIT or
+    ROLLBACK of RED's own writes, and keeps the host's own transaction statements as today
+  - After: none
+  - Done when: reproduced (or shown impossible, with the reason here), and the breadcrumb and capture specs
+    on SQLite and PostgreSQL → 0 failures
+    Done 2026-12-30 (`5e1e4efa`): 8 of 40 slots before, 0 after. Its mechanism is replaced by T130's scope.
+- [x] **T118** Muting with a comment stores both or neither → REQ-128
+  - Files: lib/rails_error_dashboard/commands/mute_error.rb, its spec
+  - Test: the group's update fails: no comment is left; run once inside an outer transaction of the test's
+    own (lessons.md: the suite's transaction hides a missing savepoint)
+  - After: none
+  - Done when: the mute specs on SQLite and PostgreSQL → 0 failures
+    Done 2026-12-30 (`30c2ad8d`). BatchMuteErrors is T129; long text is T132.
+- [x] **T119** A batch delete doesn't fail on a foreign key when a capture writes to its groups → REQ-127
+  - Files: lib/rails_error_dashboard/commands/batch_delete_errors.rb and `delete_with_dependents`, their specs
+  - Test: reproduce first on PostgreSQL: a capture adds an occurrence or a comment to a group between the
+    delete of its dependents and the delete of the group; the delete succeeds and leaves nothing behind
+  - After: none
+  - Done when: reproduced (or shown impossible, with the reason here), and the delete and retention specs on
+    SQLite and PostgreSQL → 0 failures
+    Reproduced 2026-12-30 (50 of 50 rounds); the held fix `38a412df` is reworked by T123's claim.
+- [x] **T120** Cascade follow-ups → REQ-129, REQ-114, REQ-130
+  - Files: app/views/rails_error_dashboard/errors/_error_cascades.html.erb and the eleven locales,
+    docs/guides/ADVANCED_ERROR_GROUPING.md and its `_guides/` copy, lib/tasks (retention_cleanup), the
+    cascade detector, their specs
+  - Test: the card says what is measured, in all eleven locales (i18n-check clean); a docs spec pins the
+    guide's slice wording; the rake task deletes hidden patterns and its preview counts them (after T103 (a));
+    on SQLite under Rails 7.2 and 8.0, a detection chunk and a capture at once both complete (reproduce first)
+  - After: T103 (a) for the rake task
+  - Done when: each part's specs on SQLite and PostgreSQL → 0 failures, and REQ-130 reproduced and fixed or
+    shown impossible with the reason here
+    Card and guides done 2026-12-30 (`82d09569`, `92af0e8b`). REQ-130 is T126; the rake task lands with T103 (a); the rest of the wording is T133.
+    Rake task done 2026-12-31 (`50441666`): it always finishes stopped deletes and deletes hidden patterns, and its preview counts both (also REQ-133).
+- [x] **T121** The pager and the unresolved count use thousands separators → REQ-117 (superseded by T121b, landed)
+  - Files: the error list view and its helper, their specs
+  - Test: 1,234 matches show "1,234" in the pager's total and "1,201 to 1,225" on its page; the unresolved
+    count shows its separator; in a locale whose separator differs, that locale's
+  - After: none
+  - Done when: the error list specs and a system spec on SQLite and PostgreSQL → 0 failures
+    Pager and unresolved count done 2026-12-30 (`6c5460b0`); widened to every count by REQ-142 (T121b).
+- [x] **T122** A batch delete that loses a deadlock to a capture tries once more → REQ-126
+  - Files: lib/rails_error_dashboard/commands/batch_delete_errors.rb, its spec
+  - Test: on PostgreSQL a capture holding a group deadlocks the delete once: the delete succeeds; twice:
+    `success: false`; fails before (`success: false` on the first)
+  - After: T119 (same command)
+  - Done when: the delete specs on SQLite and PostgreSQL → 0 failures
+    Held fix `d21a3fdd` is reworked by T123; its count by T125.
+
+## Before rc.3, third round (2026-12-30, evening)
+Chosen by the maintainer after the research in `.shipkit/research/rc3-round2/`. rc.3 waits for every task here and in the rounds above
+("we need to complete all above 17 tasks and only then release rc3"). Each is test-first: fails before, passes
+after, fails with the fix broken, on SQLite and PostgreSQL, MySQL where adapter-specific; the full suites on both
+and chaos on the combined branch before a push.
+
+- [x] **T115b** (T115 redefined) Cascade probability with its own N and `counted_until` → REQ-124, REQ-131, REQ-114
+  - Files: a migration and spec/dummy/db/schema.rb, cascade_detector.rb, upsert_cascade_pattern.rb,
+    calculate_cascade_probability.rb, increment_cascade_detection.rb, queries/error_cascades.rb, the card and eleven
+    locales, cascade_detection_job.rb, the guides and UPGRADING.md, spec/db/migrations/round_trip_spec.rb, their specs
+  - Test: the cases of `cascades.md` (1440/1440 hourly, 3/10 with lookback 24, a rerun after one chunk 3/3, a run
+    inside another, an rc.2 row hidden then restarted, unmigrated detection logs once); the chance rule's planted
+    cascade among random errors; detection at 20,000/h measured; each fails before
+  - After: none
+  - Done when: the cascade, migration and schema-parity specs on SQLite, PostgreSQL and MySQL → 0 failures
+- [x] **T103a** lands on T115b (`f5968e99`), also deleting `counted_until IS NULL` after 30 days → REQ-114
+- [x] **T123** Deletes claim their groups first (reworks the held T119 `38a412df` and T122 `d21a3fdd`) → REQ-133, REQ-127, REQ-126, REQ-134
+  - Files: retention_cleanup_job.rb, batch_delete_errors.rb, find_or_increment_error.rb, their specs
+  - Test: a survivor is never stripped (PostgreSQL, MySQL); capture wait at 200,000 occurrences; a crash's claim is
+    finished by retention with `retention_days` nil; a capture refused by a claimed group is stored; T119's and
+    T122's examples
+  - After: none
+  - Done when: the delete, retention, storm and capture specs on SQLite, PostgreSQL and MySQL → 0 failures
+- [x] **T124** Orphans and double counts in retention and occurrence contexts → REQ-135, REQ-136
+  - Files: retention_cleanup_job.rb, the occurrence and context writes in log_error.rb, their specs
+  - Test: two retention runs count one event once; no bucket outlives a deleted group; no context outlives its
+    occurrence; reproduced first on PostgreSQL and MySQL
+  - After: T123
+  - Done when: the specs on SQLite, PostgreSQL and MySQL → 0 failures
+- [x] **T125** A failed batch delete reports what it deleted → REQ-126
+  - Files: batch_delete_errors.rb, retention_cleanup_job.rb, their specs
+  - Test: 1,500 ids failing after the first 1,000 return count 1,000 and one plugin event (fails before: 0)
+  - After: T123
+  - Done when: the specs on SQLite and PostgreSQL → 0 failures
+- [x] **T126** One write transaction for SQLite before Rails 8 (replaces the held `fc98ae5d`) → REQ-130
+  - Files: error_logs_record.rb, every RED write transaction, the guides, their specs
+  - Test: the held branch's sqlite_busy specs and load probes on Rails 7.2 and 8.1; a spec listing RED's
+    `.transaction` calls; the host's busy timeout put back
+  - After: T123, T124 (same writers)
+  - Done when: the specs on SQLite under Rails 7.2, 8.0 and 8.1, and PostgreSQL → 0 failures
+- [x] **T127** Chaos runs use their own ports → REQ-140
+  - Files: bin/pre-release-test, bin/full-integration-test, test/pre_release/, CLAUDE.md's gotcha, .claude/skills/chaos/SKILL.md
+  - Test: two `full_http` runs at once in two worktrees both pass (fail today); a listener on 3098 survives a run
+  - After: none
+  - Done when: `bin/pre-release-test all` passes alone and twice at once
+- [x] **T128** One application lookup without the cache, and the crash import keeps what the store refused → REQ-112, REQ-137
+  - Files: find_or_create_application.rb, log_error.rb, flush_storm_counts.rb, crash_capture.rb, the dump code, the
+    breadcrumb subscriber's key list, the guides, their specs
+  - Test: a raising cache stores every capture and storm count under the right application; a shared cache can't
+    file B under A; 5 crash files with the database down are imported on the next boot; one crash counted once
+  - After: none
+  - Done when: the specs on SQLite, PostgreSQL and MySQL → 0 failures
+- [x] **T129** BatchMuteErrors stores row and comment together → REQ-128
+  - Files: batch_mute_errors.rb, its spec
+  - Test: a refused comment leaves the row unmuted, inside an outer transaction too (fails before)
+  - After: none
+  - Done when: the specs on SQLite, PostgreSQL and MySQL → 0 failures
+- [x] **T130** One scope keeps RED's own activity off the trail → REQ-121, REQ-139
+  - Files: breadcrumb_collector.rb, breadcrumb_subscriber.rb, error_logs_record.rb, log_error.rb,
+    capture_write_guard.rb, application_job.rb, the dashboard controllers, rate_limiter.rb, user_model_detector.rb,
+    their specs
+  - Test: Solid Cache, Solid Queue, the user count and RED's inline job leave no RED crumb; host callbacks' activity
+    stays; the deferred capture keeps the host's statements; T113's and T117's specs pass on the new mechanism
+  - After: none
+  - Done when: the breadcrumb and capture specs on SQLite and PostgreSQL → 0 failures
+- [x] **T131** Dashboard pages treat a cache error as a miss → REQ-138
+  - Files: a cache helper, analytics_stats.rb, dashboard_stats.rb, rate_limiter.rb, the live-update cache calls, their specs
+  - Test: a raising store: analytics answers 200, pages answer with rate limiting on (fail before)
+  - After: T130 (rate limiter)
+  - Done when: the specs on SQLite and PostgreSQL → 0 failures
+- [x] **T132** Long text never answers 500 → REQ-141
+  - Files: the dashboard forms, errors_controller.rb, the mute command, eleven locales, their specs
+  - Test: each field over its limit on PostgreSQL, SQLite and MySQL answers with the message (fails before)
+  - After: T129
+  - Done when: the specs on SQLite, PostgreSQL and MySQL → 0 failures
+- [x] **T121b** (T121 widened) RED's own number format everywhere → REQ-142, REQ-117
+  - Files: the eleven locales, i18n_store.rb, the private backend, helpers, views, the pager helper, their specs
+  - Test: 1,234 on each listed page in English, German and French; `%{id}` stays raw; plural forms unchanged; a
+    static spec rejects number_with_delimiter in views
+  - After: none
+  - Done when: the specs and a system spec on SQLite and PostgreSQL → 0 failures
+- [x] **T133** "Often follows" everywhere → REQ-129
+  - Files: the generator's initializer template, the guides and their Jekyll copies, locale strings, code comments, a docs spec
+  - Test: the docs spec rejects the old phrases (fails before)
+  - After: T115b
+  - Done when: the docs and i18n specs → 0 failures
+
+- [x] **T141** One group whether an error arrives live or as text through a symlink → REQ-143
+  - Files: lib/rails_error_dashboard/services/error_hash_generator.rb, its spec, spec/integration (a symlinked root), design.md's recipe note
+  - Test: from a checkout under a symlink, live and text captures of one error share a hash (fails today: G5); a live
+    capture's hash is unchanged for app/, a symlinked folder and a script through current/; a client-reported path
+    never reaches the filesystem; the realpath cache is bounded and a raising realpath falls back; then
+    `bin/pre-release-test full_sync` from a /tmp checkout passes, which is the only way its red record clears
+  - After: none
+  - Done when: the hash and capture specs on SQLite and PostgreSQL, and full_sync from /tmp → 0 failures
+- [x] **T136** CI's separate-database app runs async → REQ-144
+  - Files: bin/full-integration-test, its spec
+  - Test: a spec fails while the script calls a BSD-only `sed -i ''`; CI's log shows async_logging true for that app
+  - After: T127 (same script)
+  - Done when: CI's integration job passes with the app async
+- [x] **T137** RED's jobs are never deferred to the host's commit → REQ-145
+  - Files: app/jobs/rails_error_dashboard/application_job.rb, its spec
+  - Test: with enqueue_after_transaction_commit on, Rails 7.2 and 8.0, RED's job enqueued in a host transaction
+    puts nothing on the trail and reaches the queue at once (fails today, PostgreSQL)
+  - After: T130
+  - Done when: the specs on Rails 7.2, 8.0, 8.1, SQLite and PostgreSQL → 0 failures
+- [x] **T138** The error page keeps the session's language → REQ-146
+  - Files: app/controllers/rails_error_dashboard/application_controller.rb, its spec
+  - Test: "fr" chosen, a 400 page renders in French with lang="fr" (fails today)
+  - After: T130 (same controller)
+  - Done when: the specs on SQLite and PostgreSQL → 0 failures
+- [x] **T139** Research: groups that change on every deploy, and stored deploy paths → REQ-147
+  - Files: none (research); `.shipkit/research/rc3-round2/`
+  - Test: reproduce on a releases/<ts> layout; options with regrouping impact measured, brought to the maintainer
+  - After: T141
+  - Done when: the maintainer has chosen, before 1.0.0
+- [x] **T140** Crash files are per application and written whole → REQ-148
+  - Files: lib/rails_error_dashboard/services/crash_capture.rb, configuration.rb (default path), the guides, its spec
+  - Test: two apps on one machine import only their own crash files; a reader during a write never sees half a
+    file; two crashes with the same pid leave two files, and two set aside leave two .failed (REQ-148 amended);
+    reproduced first
+  - After: T128
+  - Done when: the specs on SQLite, PostgreSQL and MySQL → 0 failures
+- [x] **T142** One AI request and a streamed answer on Rails 7.2 → REQ-149
+  - Files: app/controllers/rails_error_dashboard/errors_controller.rb (ai_help), spec/requests/ai_help_streaming_spec.rb, errors_show_quick_actions_spec.rb
+  - Test: real Puma and a fake provider: one request, first words before the provider finishes (2 requests and no streaming on 7.2 before)
+  - After: none
+  - Done when: the specs on Rails 7.2, 8.0, 8.1 with SQLite, PostgreSQL and MySQL → 0 failures, and CI's 7.2 rows green
+- [x] **T143** RED boots without Active Job → REQ-150
+  - Files: app/jobs/rails_error_dashboard/, lib/rails_error_dashboard/engine.rb, the job callers, a boot spec
+  - Test: a `rails new --minimal` app (no active_job/railtie) boots in production and development with RED installed, and a
+    capture is stored sync (fails today); the async setting is refused or ignored with one log line
+  - After: T137 (application_job.rb)
+  - Done when: the boot spec and chaos's API app → 0 failures
+- [x] **T144** Runtime paths are never read as glob patterns → REQ-151
+  - Files: crash_capture.rb, install_generator.rb, i18n_store.rb, solid_queue_config_check.rb, application_controller.rb (Pagy locales), their specs
+  - Test: each reader under a directory named `[eu]` and `{eu}` finds its files (fails before); an installer re-run copies nothing twice
+  - After: T140
+  - Done when: the touched specs on SQLite, PostgreSQL and MySQL → 0 failures
+- [x] **T145** Concurrent storm flushes of one episode both count → REQ-152
+  - Files: flush_storm_counts.rb, the storm event model, their specs
+  - Test: two flushes at once lose no episode count on PostgreSQL and MySQL (fails before)
+  - After: T126
+  - Done when: the specs on SQLite, PostgreSQL and MySQL, Rails 7.2 and 8.1 → 0 failures
+- [x] **T146** Storm flushes opening new groups don't deadlock on MySQL → REQ-153
+  - Files: event_count.rb (accumulate), its specs
+  - Test: 200 flushes on 4 connections that open their groups together: no refusal on MySQL (70 before)
+  - After: T145
+  - Done when: the specs on SQLite, PostgreSQL and MySQL, Rails 7.2 and 8.1 → 0 failures
+- [x] **T147** Frames under a release directory are relative to it (option 2) → REQ-147, REQ-154
+  - Files: error_hash_generator.rb, backtrace_processor.rb, the frame readers (View Source, repository links, categories), crash_capture.rb, the async job's arguments, their specs, docs
+  - Test: the research's six-error repro on releases/<ts>, releases/<n> and app-<sha>: 0 new groups on a later deploy (5 before); a fixed-path live hash unchanged; engine lib/ crashes keep their group; a job queued on one release and stored on the next keeps the old release's paths
+  - After: T141
+  - Done when: the specs on SQLite, PostgreSQL and MySQL → 0 failures, and chaos
+- [x] **T148** A capture survives two deadlocks during a delete on MySQL → REQ-155
+  - Files: log_error.rb, find_or_increment_error.rb, their specs
+  - Test: measure at a realistic delete rate, then the 25 s stress loses 0 captures on MySQL (1-10 before)
+  - After: T123
+  - Done when: the specs on all three → 0 failures
+- [x] **T149** A backdated capture finds its group → REQ-156
+  - Files: find_or_increment_error.rb (window_for_attributes), its spec
+  - Test: a backdated capture joins its group on PostgreSQL (lost before)
+  - After: none
+  - Done when: the specs on all three → 0 failures
+- [x] **T150** A partial batch delete says how many went → REQ-157
+  - Files: errors_controller.rb, the eleven locales, its spec
+  - Test: the flash names the count after a failure part way (fails before)
+  - After: T125
+  - Done when: the specs on all three → 0 failures
+- [x] **T151** expire_errors reports a partial failure → REQ-158
+  - Files: retention_cleanup_job.rb, its spec
+  - Test: after a failure past the first batch it returns the count and clears the cache (fails before)
+  - After: T125
+  - Done when: the specs on all three → 0 failures
+- [x] **T152** Claims a retention run finishes count as the delete's → REQ-159
+  - Files: batch_delete_errors.rb, retention_cleanup_job.rb, their specs
+  - Test: a delete whose claim retention finishes counts and announces all its groups (fails before)
+  - After: T123
+  - Done when: the specs on all three → 0 failures
+- [x] **T153** The release timeline and webhooks ignore claimed groups → REQ-160
+  - Files: the release timeline query, the webhook payload builder, their specs
+  - Test: a claimed group adds no new error to the timeline and no deleting: hash to a payload (fails before)
+  - After: T123
+  - Done when: the specs on all three → 0 failures
+- [x] **T154** A connection lost mid-query keeps the crash file → REQ-161
+  - Files: crash_capture.rb, its spec
+  - Test: ConnectionFailed during an import keeps the file and stops (fails before)
+  - After: T140
+  - Done when: the specs on all three → 0 failures
+- [x] **T155** Crash files are 0600 → REQ-162
+  - Files: crash_capture.rb, the guides, its spec
+  - Test: a written crash file is mode 0600 (0644 before); the guide's shared-directory note
+  - After: T140
+  - Done when: the specs on SQLite → 0 failures
+- [x] **T156** A capture's cache reads are bounded → REQ-163
+  - Files: the live-update cache calls, dashboard_cache.rb, their specs
+  - Test: with a store that hangs, a sync capture with live updates on waits at most the bound (4 s before)
+  - After: T131
+  - Done when: the specs on all three → 0 failures
+- [x] **T157** The upgrade notes name the 7.2 job change → REQ-164
+  - Files: docs/UPGRADING.md and its Jekyll copy, a docs spec
+  - Test: the note is there (fails before)
+  - After: T137
+  - Done when: spec/docs → 0 failures
+- [x] **T158** Research: SQLite's default write wait before Rails 8 → REQ-165
+  - Files: none (research); .shipkit/research/rc3-round2/
+  - Test: T126's load harness at 0.1, 0.25, 0.5 and 1 s, and the immediate-mode recipe; options with host-visible cost
+  - After: T126
+  - Done when: the maintainer has chosen
+- [x] **T159** Chat and issue text formats counts → REQ-166
+  - Files: the channel message builders, the issue comment builder, their specs
+  - Test: 1,234 in each human-readable text, the raw field unchanged (fails before)
+  - After: T121b
+  - Done when: the specs on all three → 0 failures
+- [x] **T160** The retention task previews everything it prunes → REQ-167
+  - Files: lib/tasks/error_dashboard.rake, its spec, the docs
+  - Test: every pruned table is counted in the preview, and the job runs after a yes even when only those have rows (fails before)
+  - After: T120
+  - Done when: the specs on all three → 0 failures
+- [x] **T161** A crash file that can't be deleted is imported once → REQ-168
+  - Files: crash_capture.rb, its spec, the guides
+  - Test: three boots with an undeletable crash file give occurrence_count 1 (3 before)
+  - After: T155
+  - Done when: the specs on SQLite, PostgreSQL and MySQL → 0 failures
+- [x] **T162** Research: a hung Action Cable on the capture thread → REQ-169
+  - Files: none (research)
+  - Test: a capture's wait with a pubsub that sleeps 1 s or refuses; options with cost and risk
+  - After: T156
+  - Done when: the maintainer has chosen
+- [x] **T163** Live updates pause after a failed publish, and never loop → REQ-169 amended, REQ-170
+  - Files: error_broadcaster.rb, the capture's broadcast call, REAL_TIME_UPDATES.md and its copy, their specs
+  - Test: a refused publish sets the 60 s pause (it doesn't today); a Solid Cable writer failure stores 1 occurrence, not 601
+  - After: T156
+  - Done when: the specs on SQLite, PostgreSQL and MySQL → 0 failures
+- [x] **T164** An engine's app/ crash frame keeps the engine's name → REQ-171
+  - Files: crash_capture.rb (from_attributes), backtrace_processor.rb if needed, their specs
+  - Test: an engine's and the host's app/models/x.rb crash with the same class and message make two groups (one today);
+    an existing crash group of the host's app/ file is unchanged
+  - After: T147
+  - Done when: the specs on SQLite, PostgreSQL and MySQL → 0 failures
+- [x] **T165** One retry limit per capture → REQ-172
+  - Files: find_or_increment_error.rb, log_error.rb, their specs
+  - Test: a capture whose group and occurrence writes both deadlock starts no retry after capture_connection_timeout
+    from the first refusal (0.2 s today)
+  - After: T148
+  - Done when: the specs on SQLite, PostgreSQL and MySQL → 0 failures
+- [x] **T166** The guides state the accepted limits → REQ-173
+  - Files: docs/guides (batch operations, notifications/issue tracking, database options), docs/UPGRADING.md,
+    docs/TROUBLESHOOTING.md and their Jekyll copies, a docs spec
+  - Test: a docs spec pins each limit's sentence (fails before)
+  - After: T148, T152, T153, T158
+  - Done when: spec/docs → 0 failures
+- [x] **T167** Research: rows created without a hash → REQ-174
+  - Files: none (research), or the guides if the answer is "none in practice"
+  - Test: every caller of ErrorLog.create/insert and of the callback's path, read and probed; each named with whether it sets a hash
+  - After: T164
+  - Done when: the limit is documented, or options are with the maintainer
+- [x] **T168** Engine frames keep the engine's name, and the readers use it → REQ-175
+  - Files: backtrace_processor.rb, backtrace_parser.rb, source_code_reader.rb, github_link_generator.rb, their specs, the guides
+  - Test: an engine beside the app (no release directory) stores `<engine>:app/...`-style frames; View Source shows the
+    engine's file, never the host's same-named one; links point at the engine; every live and stored hash unchanged
+  - After: T164
+  - Done when: the specs on SQLite, PostgreSQL and MySQL → 0 failures, and chaos
+- [x] **T169** A crash is stored under the environment that raised it → REQ-176
+  - Files: crash_capture.rb, its specs, PUBLIC_API.md, FEATURES.md, UPGRADING.md and their copies
+  - Test: a crash file records its environment and the import stores it; an old file takes the importer's (9 of 10 failed before)
+  - After: T167
+  - Done when: the specs on SQLite, PostgreSQL and MySQL → 0 failures
+- [x] **T170** The crash recipe is a 1.x promise → REQ-177
+  - Files: docs/PUBLIC_API.md, spec/docs/crash_recipe_stability_spec.rb
+  - Test: the page says the crash recipe is stable for all of 1.x (fails before)
+  - After: T169
+  - Done when: spec/docs → 0 failures
+- Reworks of held branches, before they land (done 2026-12-31, all landed on fix/rc3-known-defects): T132 (REQ-141 amended: no form limit on links, the column's limit,
+  the NUL byte, the issue number and the dump note); T130 (the two lambdas wrapped); T128 (the two name chains,
+  the atomic crash write moves to T140); T115b (upgrade-note line, REQ-131 note); REQ-137's note in the guide.
+- [x] **T135** The time-of-day harness is a script in the repo → REQ-106
+  - Files: bin/time-of-day-test (from T95's wrapper and pthread_cond_timedwait hook), a spec for it, the testing guide
+  - Test: the script refuses to run when libfaketime is missing; its probe proves `Thread#join(0.1)` takes 0.1 s at a
+    start ahead of and behind the real clock before the suite starts; the #407 control (two noon travels removed)
+    fails at 00:00:30 and passes at noon
+  - After: none
+  - Done when: `bin/time-of-day-test` reproduces T95's three SQLite runs → 0 failures
+- [x] **T134** The suite at those times on PostgreSQL and MySQL, with the database server's clock faked too → REQ-106
+  - Files: bin/time-of-day-test, to be found
+  - Test: a PostgreSQL and a MySQL server of their own (never the machine's running services), started under the
+    same faked clock as Ruby, so SQL now() and Ruby agree (proved first); the suite at 00:00:30, 00:59:59 and
+    23:59:59 UTC on each; every example that fails is fixed at its cause
+  - After: T135, batch 1 of the third round (the machine's load)
+  - Done when: the suite passes at each time on PostgreSQL and MySQL
 
 ## After the gate
 Release steps, not tasks: each needs the maintainer's yes.

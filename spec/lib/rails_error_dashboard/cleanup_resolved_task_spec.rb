@@ -67,4 +67,68 @@ RSpec.describe "rails_error_dashboard:cleanup_resolved rake task" do
     expect(output).to include("Cleanup cancelled")
     expect(RailsErrorDashboard::ErrorLog.exists?(old_resolved.id)).to be true
   end
+
+  # Errors are deleted 1,000 at a time, so those before a failure are gone.
+  describe "when it fails part way" do
+    let(:logs) { RailsErrorDashboard::ErrorLog }
+    let(:retention) { RailsErrorDashboard::RetentionCleanupJob }
+    let(:cache) { RailsErrorDashboard::Services::AnalyticsCacheManager }
+
+    before do
+      template = old_resolved.reload.attributes.except("id", *logs.columns.select(&:virtual?).map(&:name))
+      logs.insert_all(Array.new(1_199) { |i| template.merge("error_hash" => format("%016x", i + 1)) })
+      allow(cache).to receive(:clear)
+    end
+
+    # The dependents of the nth 1,000 errors can't be deleted.
+    def fail_at(nth)
+      claims = 0
+      allow(retention).to receive(:claim).and_wrap_original { |original, batch| original.call(batch).tap { claims += 1 } }
+      allow(retention).to receive(:delete_dependents_of).and_wrap_original do |original, ids|
+        raise ActiveRecord::ConnectionFailed, "gone away" if claims == nth
+
+        original.call(ids)
+      end
+    end
+
+    # What the task printed, and how it ended.
+    def run_failing_task
+      allow($stdin).to receive(:gets).and_return("y\n")
+      stdout, stderr = $stdout, $stderr
+      $stdout, $stderr = StringIO.new, StringIO.new
+      ended = begin
+        task.invoke
+      rescue SystemExit, StandardError => e
+        e
+      end
+      [ $stdout.string, $stderr.string, ended ]
+    ensure
+      $stdout, $stderr = stdout, stderr
+    end
+
+    it "says how many errors went, clears the cache and exits with a failure (hardening-1-0-rc2/REQ-158)" do
+      fail_at(2)
+
+      output, errors, ended = run_failing_task
+
+      expect(logs.count).to eq(201)
+      expect(output).to include("Deleted: 1000 errors")
+      expect(output).not_to include("Cleanup complete")
+      expect(errors).to include("Cleanup failed: ActiveRecord::ConnectionFailed - gone away")
+      expect(ended).to be_a(SystemExit).and have_attributes(status: 1)
+      expect(cache).to have_received(:clear).once
+    end
+
+    it "says so when none went, and leaves the cache (hardening-1-0-rc2/REQ-158)" do
+      fail_at(1)
+
+      output, errors, ended = run_failing_task
+
+      expect(logs.count).to eq(1_201)
+      expect(output).to include("Deleted: 0 errors")
+      expect(errors).to include("Cleanup failed: ActiveRecord::ConnectionFailed - gone away")
+      expect(ended).to be_a(SystemExit).and have_attributes(status: 1)
+      expect(cache).not_to have_received(:clear)
+    end
+  end
 end

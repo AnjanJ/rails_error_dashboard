@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "concurrent/map"
+
 module RailsErrorDashboard
   module Services
     # Infrastructure service: Turbo Stream broadcasting for real-time UI updates
@@ -38,6 +40,18 @@ module RailsErrorDashboard
         updates: "rails_error_dashboard:error_updates"
       }.freeze
 
+      # A publish runs on the thread that commits the row, in the host's request
+      # for a sync capture. One that fails, or takes longer than SLOW_PUBLISH,
+      # pauses live updates for PUBLISH_PAUSE (hardening-1-0-rc2/REQ-169).
+      # Healthy adapters take a few milliseconds.
+      SLOW_PUBLISH = 0.5 # seconds
+      PUBLISH_PAUSE = 60 # seconds
+
+      # A frame of a cable adapter: Rails' own and most gems' are under
+      # action_cable/subscription_adapter/, and Solid Cable's writer is under
+      # solid_cable/.
+      CABLE_ADAPTER_FRAME = %r{(?:^|/)(?:action_cable/subscription_adapter|solid_cable)/}
+
       # Column visibility (which optional cells a row has) used to be two
       # SELECT DISTINCT scans per broadcast. It changes about never.
       COLUMN_VISIBILITY_TTL = 60.seconds
@@ -67,15 +81,16 @@ module RailsErrorDashboard
       # @param error_log [ErrorLog] The newly created error
       def self.broadcast_new(error_log)
         return unless error_log
-        return unless available?
-        return unless calm?
+        return unless publishable?(error_log)
 
         each_row_html(error_log) do |application_id, html|
-          Turbo::StreamsChannel.broadcast_prepend_to(
-            stream_name(:list, application_id),
-            target: "error_list",
-            html: html
-          )
+          publish do
+            Turbo::StreamsChannel.broadcast_prepend_to(
+              stream_name(:list, application_id),
+              target: "error_list",
+              html: html
+            )
+          end
         end
       rescue => e
         Rails.logger.error("[RailsErrorDashboard] Failed to broadcast new error: #{e.class} - #{e.message}")
@@ -86,15 +101,16 @@ module RailsErrorDashboard
       # @param error_log [ErrorLog] The updated error
       def self.broadcast_update(error_log)
         return unless error_log
-        return unless available?
-        return unless calm?
+        return unless publishable?(error_log)
 
         each_row_html(error_log) do |application_id, html|
-          Turbo::StreamsChannel.broadcast_replace_to(
-            stream_name(:updates, application_id),
-            target: "error_#{error_log.id}",
-            html: html
-          )
+          publish do
+            Turbo::StreamsChannel.broadcast_replace_to(
+              stream_name(:updates, application_id),
+              target: "error_#{error_log.id}",
+              html: html
+            )
+          end
         end
       rescue => e
         Rails.logger.error("[RailsErrorDashboard] Failed to broadcast error update: #{e.class} - #{e.message}")
@@ -116,7 +132,7 @@ module RailsErrorDashboard
       def self.rows_for_broadcast(errors)
         rows = errors.to_a
         begin
-          if rows.any? && available? && calm? && column_visibility(nil)[:application]
+          if rows.any? && available? && calm? && !publishing_paused? && column_visibility(nil)[:application]
             ActiveRecord::Associations::Preloader.new(records: rows, associations: :application).call
           end
         rescue => e
@@ -146,22 +162,42 @@ module RailsErrorDashboard
       end
 
       # Which optional columns the index table shows, for the global view or for
-      # one application -- the same rule the index itself applies. Cached for
-      # COLUMN_VISIBILITY_TTL and keyed on the cache generation, so a user
-      # action that could change it (a batch delete) refreshes it at once.
+      # one application -- the same rule the index itself applies. Kept in this
+      # process for COLUMN_VISIBILITY_TTL, or until a user action that could
+      # change it (a batch delete, AnalyticsCacheManager.clear); another
+      # process's answer is at most the TTL old.
+      #
+      # Never through Rails.cache (hardening-1-0-rc2/REQ-163). This runs on the
+      # capture's thread, where a store that hangs holds the host's request for
+      # as long as the store's own timeouts let it, once for each call.
       def self.column_visibility(application_id)
-        key = [ "red/columns", AnalyticsCacheManager.generation, application_id || "all" ].join("/")
+        # Held from before the queries: an answer read while forget_columns runs
+        # goes into the map it dropped.
+        kept = @columns
+        now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        columns, read_at = kept[application_id]
+        return columns if columns && now - read_at < COLUMN_VISIBILITY_TTL
 
-        Rails.cache.fetch(key, expires_in: COLUMN_VISIBILITY_TTL) do
-          scope = application_id ? ErrorLog.where(application_id: application_id) : ErrorLog.all
-          {
-            platform: scope.platform_listed.distinct.pluck(:platform).compact.size > 1,
-            environment: ErrorLog.column_names.include?("environment") &&
-              scope.distinct.pluck(:environment).compact.size > 1,
-            application: application_id.nil? && Application.count > 1
-          }
-        end
+        read_columns(application_id).tap { |fresh| kept[application_id] = [ fresh, now ].freeze }
       end
+
+      # The next broadcast in this process reads the columns again.
+      def self.forget_columns
+        @columns = Concurrent::Map.new
+        nil
+      end
+      forget_columns
+
+      def self.read_columns(application_id)
+        scope = application_id ? ErrorLog.where(application_id: application_id) : ErrorLog.all
+        {
+          platform: scope.platform_listed.distinct.pluck(:platform).compact.size > 1,
+          environment: ErrorLog.column_names.include?("environment") &&
+            scope.distinct.pluck(:environment).compact.size > 1,
+          application: application_id.nil? && Application.count > 1
+        }.freeze
+      end
+      private_class_method :read_columns
 
       # Live updates are a convenience; during a storm they are load. While the
       # breaker is anything but :closed nothing is broadcast -- the page catches
@@ -172,6 +208,112 @@ module RailsErrorDashboard
       rescue StandardError
         true
       end
+
+      # Whether this row goes out now.
+      #
+      # The row of a failure inside the cable adapter never does
+      # (hardening-1-0-rc2/REQ-170). Solid Cable writes on a thread of its own
+      # and reports a failed write to Rails.error, so publishing the row of that
+      # failure makes the next one, without end. It is stored like any other
+      # error; the list shows it on its next load.
+      def self.publishable?(error_log)
+        return false unless available? && calm? && !publishing_paused?
+        return true unless error_log.backtrace.to_s.match?(CABLE_ADAPTER_FRAME)
+
+        # Captured just now, not an old one that somebody resolves.
+        if error_log.previously_new_record? || error_log.saved_change_to_occurrence_count?
+          pause_publishing("the cable adapter failed: #{error_log.error_type}")
+        end
+        false
+      end
+      private_class_method :publishable?
+
+      # Runs the block, one publish to the cable, and pauses live updates if it
+      # fails or is slow. While they pause, it does nothing.
+      #
+      # One at a time in a process. A Redis client sends one command at a time,
+      # so with a Redis that hung, five threads waited 2, 4, 6, 8 and 10 s. Now
+      # one finds out, and the others give up after SLOW_PUBLISH.
+      def self.publish
+        return if publishing_paused? || !take_publish_turn
+
+        begin
+          started = monotonic_now
+          yield
+          took = monotonic_now - started
+          pause_publishing("a publish took #{took.round(1)} s") if took > SLOW_PUBLISH
+        rescue => e
+          pause_publishing("a publish failed: #{e.class}") unless row_too_long?(e)
+          raise
+        ensure
+          @publish_lock.synchronize do
+            @publisher = nil
+            @publish_done.signal
+          end
+        end
+      end
+      private_class_method :publish
+
+      # @return [Boolean] false when this publish is to be left out
+      def self.take_publish_turn
+        me = [ Thread.current, Fiber.current ]
+        @publish_lock.synchronize do
+          # A host's code that runs inside the publish may capture an error.
+          return false if @publisher == me
+
+          give_up_at = monotonic_now + SLOW_PUBLISH
+          # A publisher that is not alive was another thread's before a fork.
+          while @publisher && @publisher.first.alive?
+            left = give_up_at - monotonic_now
+            if left <= 0
+              pause_publishing("a publish has taken over #{SLOW_PUBLISH} s")
+              return false
+            end
+            @publish_done.wait(@publish_lock, left)
+          end
+          if publishing_paused?
+            @publish_done.signal # the next one waiting has to leave too
+            return false
+          end
+
+          @publisher = me
+          true
+        end
+      end
+      private_class_method :take_publish_turn
+
+      # PostgreSQL's NOTIFY takes at most 8,000 bytes: its adapter refuses a row
+      # with a long message, and nothing is wrong with the cable.
+      def self.row_too_long?(error)
+        error.class.name == "PG::InvalidParameterValue"
+      end
+      private_class_method :row_too_long?
+
+      def self.publishing_paused?
+        paused_until = @publishing_paused_until
+        !paused_until.nil? && monotonic_now < paused_until
+      end
+
+      def self.pause_publishing(reason)
+        return if publishing_paused?
+
+        @publishing_paused_until = monotonic_now + PUBLISH_PAUSE
+        Rails.logger.warn("[RailsErrorDashboard] Live updates pause for #{PUBLISH_PAUSE} s: #{reason}")
+      end
+      private_class_method :pause_publishing
+
+      # Ends a pause.
+      def self.resume_publishing
+        @publishing_paused_until = nil
+      end
+
+      def self.monotonic_now
+        Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      end
+      private_class_method :monotonic_now
+
+      @publish_lock = Mutex.new
+      @publish_done = ConditionVariable.new
 
       # Render a partial using the engine's controller renderer.
       # This ensures engine route helpers (error_path, etc.) are available,

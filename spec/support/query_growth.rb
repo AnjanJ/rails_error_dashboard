@@ -100,8 +100,9 @@ module QueryGrowth
     Measurement.new(statements, catalog, lookups, n_plus_ones)
   end
 
-  # ActiveRecord asks the database for a table's existence, columns, primary
-  # key and attribute names once per process and keeps the answers. Left alone, the first
+  # ActiveRecord asks the database for a table's existence, columns, indexes
+  # (for an upsert), primary key and attribute names once per process and keeps
+  # the answers. Left alone, the first
   # measurement to touch a table includes those queries and a later one
   # doesn't, so two measurements of the same code differ by which examples
   # happened to run earlier: a spec that passes in the suite and fails alone.
@@ -112,13 +113,24 @@ module QueryGrowth
       next unless model < ActiveRecord::Base && !model.abstract_class?
       next unless model.table_exists?
 
+      # The model's and the connection's: a model keeps its columns and its
+      # primary key when a migration spec empties the schema cache, and an
+      # upsert asks the cache (on Rails 7.2 for the columns too: PRAGMA
+      # table_xinfo and the table's sql, seed 19037).
       model.columns_hash
+      model.connection.schema_cache.columns_hash(model.table_name)
       model.primary_key
+      model.connection.schema_cache.primary_keys(model.table_name)
+      model.connection.schema_cache.indexes(model.table_name)
       # The first record a process builds of a model defines its attribute
       # methods, which asks whether the table exists. EventCount answers that
       # from the database every time, on purpose, so it shows as a query.
       model.attribute_names
       model.define_attribute_methods
+      # Kept on each connection: PostgreSQL is asked for its longest identifier
+      # (SHOW max_identifier_length) at the connection's first column alias,
+      # which a grouped query makes.
+      model.connection.table_alias_length
     end
   end
 

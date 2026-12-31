@@ -217,5 +217,24 @@ RSpec.describe RailsErrorDashboard::Queries::NplusOneSummary do
       result = described_class.call(30)
       expect(result[:patterns]).to eq([])
     end
+
+    # hardening-1-0-rc2/REQ-118
+    it "normalizes a statement once in a page load, and again in the next" do
+      sql = %(SELECT "memo_probes".* FROM "memo_probes" WHERE "memo_probes"."id" = 1)
+      4.times { create(:error_log, breadcrumbs: breadcrumbs_json(*Array.new(3) { sql_crumb(sql) }), occurred_at: 1.day.ago) }
+      normalized = []
+      allow(RailsErrorDashboard::Services::NplusOneDetector).to receive(:normalize_sql).and_wrap_original do |original, statement|
+        normalized << statement
+        original.call(statement)
+      end
+
+      loads = Array.new(2) do
+        normalized.clear
+        patterns = described_class.call(30)[:patterns]
+        [ normalized.count(sql), patterns.sum { |pattern| pattern[:count] } ]
+      end
+
+      expect(loads).to eq([ [ 1, 12 ], [ 1, 12 ] ])
+    end
   end
 end

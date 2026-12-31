@@ -57,6 +57,7 @@ require "rails_error_dashboard/services/priority_score_calculator"
 require "rails_error_dashboard/services/error_broadcaster"
 require "rails_error_dashboard/services/live_stream_token"
 require "rails_error_dashboard/services/analytics_cache_manager"
+require "rails_error_dashboard/services/dashboard_cache"
 require "rails_error_dashboard/services/pearson_correlation"
 require "rails_error_dashboard/services/statistical_classifier"
 require "rails_error_dashboard/services/source_code_reader"
@@ -69,6 +70,7 @@ require "rails_error_dashboard/services/cause_chain_extractor"
 require "rails_error_dashboard/services/environment_snapshot"
 require "rails_error_dashboard/services/system_health_snapshot"
 require "rails_error_dashboard/services/encoding_sanitizer"
+require "rails_error_dashboard/services/stored_time"
 require "rails_error_dashboard/services/capture_limits"
 require "rails_error_dashboard/services/capture_write_guard"
 require "rails_error_dashboard/services/capture_failure_log"
@@ -148,11 +150,10 @@ require "rails_error_dashboard/commands/batch_mute_errors"
 require "rails_error_dashboard/commands/batch_unmute_errors"
 require "rails_error_dashboard/commands/update_error_status"
 require "rails_error_dashboard/commands/add_error_comment"  # Used internally by workflow commands (snooze, mute, status changes)
-require "rails_error_dashboard/commands/increment_cascade_detection"
-require "rails_error_dashboard/commands/calculate_cascade_probability"
 require "rails_error_dashboard/commands/find_or_increment_error"
 require "rails_error_dashboard/commands/find_or_create_application"
 require "rails_error_dashboard/commands/upsert_cascade_pattern"
+require "rails_error_dashboard/commands/delete_cascade_patterns"
 require "rails_error_dashboard/commands/upsert_baseline"
 require "rails_error_dashboard/commands/flush_swallowed_exceptions"
 require "rails_error_dashboard/commands/flush_rack_attack_events"
@@ -242,8 +243,10 @@ module RailsErrorDashboard
 
   # The name errors are filed under: config.application_name, then the
   # APPLICATION_NAME variable, then the Rails app's module name. Capture, the
-  # storm and event flushers, and the backfill all use this one chain, or the
-  # same app's rows end up under two Applications, or under none.
+  # storm and event flushers, the crash import, the diagnostic dumps and the
+  # backfill all use this one chain, or the same app's rows end up under two
+  # Applications, or under none. The storm and burst messages, the tracer and
+  # the dashboard name the app with it too (hardening-1-0-rc2/REQ-112).
   #
   # @return [String]
   def self.resolved_application_name

@@ -12,7 +12,9 @@ module RailsErrorDashboard
     # - Every subscriber wrapped in rescue => e; nil
     # - Never raise from subscriber callbacks
     # - Skip if buffer is nil (not in a request context)
-    # - Filter out internal gem queries to avoid recursion
+    # - A trail is what the host did. The gem's own work runs with the trail set
+    #   aside (BreadcrumbCollector.without_trail), so nothing here has to tell
+    #   the gem's events from the host's
     class BreadcrumbSubscriber
       SQL_MESSAGE_MAX = 200
 
@@ -132,15 +134,10 @@ module RailsErrorDashboard
         #
         # AsyncErrorLoggingJob descends from ActiveJob::Base, so it runs
         # through the around_perform above like any host job. Opening a buffer
-        # for it collects the gem's own write traffic -- its cache reads for
-        # the application record, its SAVEPOINT/RELEASE SAVEPOINT pairs -- and
-        # the anti-recursion filter does not catch those (it is a substring
-        # test for "rails_error_dashboard_" against the SQL text, and
-        # transaction control carries no table name).
-        #
-        # Today that noise is discarded because the envelope wins in LogError.
-        # Once a failing job's buffer is snapshotted and stored, it would
-        # become the trail on the gem's own failure path. Never open one.
+        # for it would start a trail inside the gem's own work, which without_trail
+        # can't set aside: it wasn't open when the job began. A failing job's
+        # buffer is snapshotted and stored, and would become the trail on the
+        # gem's own failure path. Never open one.
         # @param job [ActiveJob::Base]
         # @return [Boolean]
         def capture_job?(job)
@@ -233,11 +230,13 @@ module RailsErrorDashboard
           return unless payload
 
           # Skip SCHEMA queries (e.g., "SCHEMA" name during migrations/introspection)
-          return if payload[:name].to_s == "SCHEMA"
+          name = payload[:name].to_s
+          return if name == "SCHEMA"
 
           sql = payload[:sql].to_s
 
-          # Skip internal gem queries to avoid recursion
+          # A net below without_trail: a query on one of the gem's tables is
+          # left out even when a host calls the gem's models itself
           return if sql.include?("rails_error_dashboard_")
 
           # Truncate SQL for storage

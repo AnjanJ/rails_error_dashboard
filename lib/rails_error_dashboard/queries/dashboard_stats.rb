@@ -24,7 +24,7 @@ module RailsErrorDashboard
         # Cache dashboard stats for 1 minute to reduce database load
         # Dashboard is viewed frequently, so short cache prevents stale data
         begin
-          Rails.cache.fetch(cache_key, expires_in: 1.minute) do
+          Services::DashboardCache.fetch(cache_key, expires_in: 1.minute) do
             {
               # EVENTS, not groups. An ErrorLog row is a group whose
               # occurrence_count says how many times it happened, so counting
@@ -69,8 +69,8 @@ module RailsErrorDashboard
             }
           end
         rescue => e
-          # If Rails.cache or any stats query fails, return empty stats hash
-          # This prevents broadcast failures in API-only mode or when cache is unavailable
+          # If a stats query fails, return an empty stats hash, so that neither
+          # the page nor a broadcast fails. A cache error is only a miss.
           RailsErrorDashboard::Logger.error("DashboardStats failed: #{e.class} - #{e.message}")
           RailsErrorDashboard::Logger.debug("Backtrace: #{e.backtrace&.first(3)&.join("\n")}")
 

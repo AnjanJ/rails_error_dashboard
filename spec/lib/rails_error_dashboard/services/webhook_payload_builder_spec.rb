@@ -45,6 +45,12 @@ RSpec.describe RailsErrorDashboard::Services::WebhookPayloadBuilder do
       expect(error[:occurrence_count]).to eq(3)
     end
 
+    it "leaves a large occurrence count a number, in every language (hardening-1-0-rc2/REQ-166)" do
+      error_log.occurrence_count = 1_234
+
+      expect(described_class.call(error_log, locale: "de")[:error][:occurrence_count]).to eq(1_234)
+    end
+
     it "includes request info" do
       request = payload[:error][:request]
       expect(request[:url]).to eq("http://example.com/orders")
@@ -65,6 +71,17 @@ RSpec.describe RailsErrorDashboard::Services::WebhookPayloadBuilder do
       metadata = payload[:error][:metadata]
       expect(metadata[:error_hash]).to eq(error_log.error_hash)
       expect(metadata[:dashboard_url]).to include("/error_dashboard/errors/#{error_log.id}")
+    end
+
+    # A delete that has claimed the error has overwritten its fingerprint.
+    it "has no fingerprint for an error that is being deleted (hardening-1-0-rc2/REQ-160)" do
+      RailsErrorDashboard::RetentionCleanupJob.send(:claim, RailsErrorDashboard::ErrorLog.where(id: error_log.id))
+      claimed = error_log.reload
+      expect(claimed.error_hash).to eq("deleting:#{error_log.id}")
+
+      expect(payload[:error][:metadata]).to include(error_hash: nil)
+      expect(payload.to_json).not_to include("deleting:")
+      expect(payload[:error]).to include(id: error_log.id, type: "ArgumentError")
     end
 
     it "includes resolved status" do

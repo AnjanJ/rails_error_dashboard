@@ -2,6 +2,7 @@
 
 require "rails_helper"
 require "socket"
+require "tempfile"
 
 # hardening-1-0-rc2/REQ-105. The chaos tests start a Rails server in
 # production mode and wait for it before they send requests. They waited a
@@ -12,14 +13,18 @@ require "socket"
 # server answers, its process has exited, or a deadline long enough for a slow
 # machine has passed.
 RSpec.describe "The chaos tests' wait for a server they started" do
-  let(:script) { RailsErrorDashboard::Engine.root.join("bin/pre-release-test").read }
-  let(:function) { script[/^wait_for_server\(\) \{\n.*?^\}\n/m] }
+  let(:library) { RailsErrorDashboard::Engine.root.join("test/pre_release/lib/server.sh").read }
+  let(:function) { library[/^wait_for_server\(\) \{\n.*?^\}\n/m] }
 
-  # Runs wait_for_server in a shell of its own. Returns [exit status, seconds].
+  # Runs wait_for_server in a shell of its own, on a log that says Puma listens
+  # on the port. Returns [exit status, seconds].
   # A wait that never returns is killed after a minute and reported as nil.
   def wait_for_server(port, pid, deadline)
+    log = Tempfile.create("server_log")
+    log.write("=> Booting Puma\n* Listening on http://0.0.0.0:#{port}\nUse Ctrl-C to stop\n")
+    log.close
     started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-    shell = Process.spawn("bash", "-c", "#{function}\nwait_for_server #{port} #{pid} #{deadline}", out: File::NULL, err: File::NULL)
+    shell = Process.spawn("bash", "-c", "#{function}\nwait_for_server #{log.path} #{pid} #{deadline}", out: File::NULL, err: File::NULL)
     elapsed = -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) - started }
     sleep 0.05 until Process.wait(shell, Process::WNOHANG) || elapsed.call > 60
     return [ $?.exitstatus, elapsed.call ] if $?&.pid == shell && $?.exited?
@@ -27,6 +32,8 @@ RSpec.describe "The chaos tests' wait for a server they started" do
     Process.kill("KILL", shell)
     Process.wait(shell)
     [ nil, elapsed.call ]
+  ensure
+    File.delete(log.path)
   end
 
   # A port nothing listens on.
@@ -51,11 +58,12 @@ RSpec.describe "The chaos tests' wait for a server they started" do
     end
   end
 
-  it "is one function, used for both servers the harness starts" do
+  it "is one function, used for every server the chaos scripts start" do
     expect(function).to be_present
-    expect(script.scan(/^\s+if ! wait_for_server "\$port" "\$server_pid"; then$/).size).to eq(2)
+    expect(library.scan(/^\s+if ! wait_for_server "\$log" "\$SERVER_PID"; then$/).size).to eq(1)
     # No other readiness check is left beside it.
-    expect(script.scan(%r{curl [^\n]*localhost:\$port/up}).size).to eq(1)
+    scripts = %w[bin/pre-release-test bin/full-integration-test].map { |path| RailsErrorDashboard::Engine.root.join(path).read }
+    expect([ library, *scripts ].join.scan(%r{curl [^\n]*/up\b}).size).to eq(1)
   end
 
   it "returns once a server that is slow to boot answers" do
@@ -91,6 +99,6 @@ RSpec.describe "The chaos tests' wait for a server they started" do
   end
 
   it "waits long enough for a production boot on a loaded machine" do
-    expect(script[/SERVER_BOOT_TIMEOUT:-(\d+)/, 1].to_i).to be >= 120
+    expect(library[/SERVER_BOOT_TIMEOUT:-(\d+)/, 1].to_i).to be >= 120
   end
 end

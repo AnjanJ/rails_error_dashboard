@@ -113,6 +113,7 @@ All optional features are disabled by default and can be toggled on/off at any t
 - **Pagy-powered** (40x faster than Kaminari)
 - **Configurable page size** (25, 50, 100 errors)
 - **Jump to page** functionality
+- **Capped search totals**: a search with more than 1,000 matches shows "1,000+" and pages with next and previous
 - **Responsive** on mobile and desktop
 
 ### Keyboard Shortcuts
@@ -704,7 +705,7 @@ The **Job Health** page (`/errors/job_health_summary`) aggregates the job-queue 
 - **Time range filtering** — 7, 30, or 90 day windows
 - **Active Job Guide link** — Direct link to Rails documentation
 
-This page helps identify errors that coincide with job queue problems — a failing job queue often causes cascading errors.
+This page helps identify errors that coincide with job queue problems — a failing job queue can lead to other errors.
 
 ### Database Health Page
 
@@ -1047,6 +1048,19 @@ Registers an `at_exit` hook that fires when the Ruby process exits. If the exit 
 
 On the next boot, the gem imports any crash files through the same find-or-increment path as every other capture, so a crash that repeats on every restart is one row with a count. The crash file records the app's root, and the import stores the backtrace relative to it, as every other capture stores its frames: a crash that repeats after a deploy to a new release directory stays in its group (from 1.0.0-rc.2). Runtime crashes get `platform: "crash_capture"`; boot crashes get `platform: "boot_crash"`. Severity follows the error class like any other row (`Zeitwerk::NameError` is critical).
 
+**Crash files** (from 1.0.0-rc.3): each crash is a file of its own, `red_crash_<app>-<digest>_<time>_<pid>-<random>.json`, in the system's temp directory or `crash_capture_path`. The app is the name errors are filed under (`application_name`), and the digest covers that name and the Rails environment. An app imports only its own files, also from a directory it shares with other apps. Where two apps have the same name and environment, a file is left to the app whose directory it names while that directory exists; release directories (`releases/<id>`) of one app count as one. If you rename an app, crashes it wrote under the old name are not imported. The file is written under another name (`.json.tmp`) and renamed once complete, so a booting process never reads half of one. No crash replaces another, even in a container, where the process has pid 1 on every start. The temp directory of a container is lost with the container: set `crash_capture_path` to a mounted volume if yours are replaced rather than restarted.
+
+Files that earlier versions wrote, `red_crash_<pid>.json`, are still imported from a `crash_capture_path`. From the temp directory, where any app may have written them, only those that name this app's directory are; files from before 1.0.0-rc.2 name none and are left there. Apps on the same machine that still run an earlier version import every `red_crash_*.json` in a directory they share, so upgrade them all or give each its own `crash_capture_path`.
+
+**A crash's environment** (from 1.0.0-rc.3): the crash file records the environment that raised it (`config.environment`, or `Rails.env`), and the crash is stored under it, so the same crash in two environments makes two groups, and the dashboard's environment filter finds each. A file from an earlier version names none: its crash gets the environment of the process that imports it.
+
+**Who can read them** (from 1.0.0-rc.3): only the user that wrote a crash file can read it (mode 0600), whatever the umask and wherever it is written, because a crash's message and backtrace can hold data that the machine's other users shouldn't see. A process that runs as another user, such as a job worker with a user of its own, leaves the file where it is, and the web server imports it on its own next boot. If the worker should import the web server's crashes too:
+
+- Run both as the same user. In separate containers, also set `crash_capture_path` to a directory on a volume both mount.
+- Or keep two users, and set `crash_capture_path` to a directory that a group they share can write to, without the sticky bit: an import deletes the file it has stored. The directory's permissions don't open the files in it, so also give the group each file before the worker boots, for example in the script that starts it, as the web server's user or root: `find /var/lib/shop/crashes -name 'red_crash_*.json' -exec chgrp shop {} + -exec chmod 660 {} +`.
+
+**When the import fails** (from 1.0.0-rc.3): a crash file the database can't take, because it is down or refuses the write, stays where it is and is tried again on the next boot, until it is 7 days old. The first time no connection can be had, or one is lost, ends the import for that boot, so a boot waits for the database once, not once per file. A file that can't be read or parsed, or that the database still refuses after 7 days, is renamed with `.failed` added; an earlier `.failed` file is never replaced. So is a file already over 7 days old the first time the database refuses it, for example after a long stop: it gets no further boots. The renamed file is kept as it was written. Failures are written to the log as `Capture failure in Services::CrashCapture.import!`, at most one line a minute for each kind. Processes that boot together, such as a web server and a job worker, import each file once. So is a file RED can read but not delete, such as another user's in the temp directory or one in a read-only directory: its crash is counted once, however often the app boots, and each boot logs that the file can't be deleted until you remove it.
+
 ### Boot Errors
 
 The hook is registered from an engine initializer that runs right after your `config/initializers` and before Rails' `eager_load!` finisher. That ordering is what makes boot crashes visible: a `Zeitwerk::NameError` from a file that defines the wrong constant, a `SyntaxError` in a model, an initializer that raised — all of them kill the process before `config.after_initialize` runs, so a hook registered there (as this one was until 0.15) never saw exactly the crashes a boot check exists for. "Works in development, crashes in production" is this class of failure: autoloading is lazy in development and eager in production.
@@ -1066,7 +1080,7 @@ A crash captured while `Rails.application.initialized?` is still false is marked
 ```ruby
 RailsErrorDashboard.configure do |config|
   config.enable_crash_capture = true      # Master switch (default: false)
-  config.crash_capture_path = nil         # Custom path for crash files (default: Dir.tmpdir)
+  config.crash_capture_path = nil         # Directory for crash files (default: Dir.tmpdir)
 end
 ```
 
@@ -1246,14 +1260,14 @@ config.enable_git_blame = true               # Git blame integration (NEW!)
 - **Detect errors that happen together** in time
 - **Configurable time window** (default: 5 minutes)
 - **Frequency analysis** for related errors
-- **Help identify cascading failures**
+- **Help identify errors that follow one another**
 
 ### Error Cascade Detection
-- **Identify potential parent → child error chains**
+- **Find errors that often follow another** (parent → child) within 60 seconds
 - **Detect when one error is followed by another** — temporal association, not proven causation
 - **Average delay calculation** between related errors
 - **Cascade probability scoring**
-- **Background analysis job** — `RailsErrorDashboard::CascadeDetectionJob`, scheduled by you like the other periodic jobs (hourly, with a one-hour lookback)
+- **Background analysis job** — `RailsErrorDashboard::CascadeDetectionJob`, scheduled by you like the other periodic jobs (hourly, with a 24-hour lookback)
 
 ### Baseline Monitoring & Anomaly Detection
 - **Statistical baseline calculation** (hourly, daily, weekly)

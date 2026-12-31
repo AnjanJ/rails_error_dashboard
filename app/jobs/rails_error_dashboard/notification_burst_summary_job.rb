@@ -30,13 +30,17 @@ module RailsErrorDashboard
         timestamp: Time.now.utc.iso8601,
         limit: limit,
         window_seconds: window_seconds,
-        application: app_name(config)
+        application: RailsErrorDashboard.resolved_application_name
       })
     rescue => e
       Rails.logger.error("[RailsErrorDashboard] NotificationBurstSummaryJob failed: #{e.class} - #{e.message}")
     end
 
     private
+
+    def number(value, locale)
+      Services::NotificationHelpers.number(value, locale)
+    end
 
     # Whole sentences joined, never fragments: see StormNotificationJob.
     # ":warning:" is Slack/Discord emoji shortcode, not text.
@@ -49,7 +53,7 @@ module RailsErrorDashboard
       end
 
       ":warning: " \
-        "#{t("red.notifications.burst.suppressed", locale, application: app_name(config), limit: limit, window: window_seconds)} " \
+        "#{t("red.notifications.burst.suppressed", locale, application: RailsErrorDashboard.resolved_application_name, limit: number(limit, locale), window: number(window_seconds, locale))} " \
         "#{t("red.notifications.burst.still_recorded", locale)}#{link}"
     end
   end

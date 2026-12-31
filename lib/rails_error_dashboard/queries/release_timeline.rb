@@ -46,7 +46,18 @@ module RailsErrorDashboard
         scope = ErrorLog.where("occurred_at >= ?", @start_date)
                         .where.not(app_version: [ nil, "" ])
         scope = scope.where(application_id: @application_id) if @application_id.present?
-        scope
+        without_claimed(scope)
+      end
+
+      # Without the groups a delete has claimed (hardening-1-0-rc2/REQ-160).
+      # They are going, and their error_hash is the claim's: beside the group a
+      # recurrence opened, one counted as a second new error. A group with no
+      # error_hash stays: NOT LIKE alone drops NULLs.
+      def without_claimed(scope)
+        return scope unless has_error_hash_column?
+
+        error_hash = "#{ErrorLog.table_name}.error_hash"
+        scope.where("#{error_hash} IS NULL OR #{error_hash} NOT LIKE ?", "#{RetentionCleanupJob::CLAIM_PREFIX}%")
       end
 
       def build_releases
@@ -116,16 +127,12 @@ module RailsErrorDashboard
 
         rows.each_with_object({}) do |row, result|
           version = row.app_version
-          first_seen = row.first_seen_at
-          last_seen = row.last_seen_at
-          first_seen = Time.zone.parse(first_seen) if first_seen.is_a?(String)
-          last_seen = Time.zone.parse(last_seen) if last_seen.is_a?(String)
 
           result[version] = {
             total_errors: row.total_count.to_i,
             unique_error_types: row.unique_types.to_i,
-            first_seen: first_seen,
-            last_seen: last_seen,
+            first_seen: Services::StoredTime.read(row.first_seen_at),
+            last_seen: Services::StoredTime.read(row.last_seen_at),
             git_shas: sha_map[version] || []
           }
         end
@@ -147,7 +154,7 @@ module RailsErrorDashboard
                                .where("#{occurrences}.occurred_at >= ?", @start_date)
                                .where.not(occurrences => { app_version: [ nil, "" ] })
         scope = scope.where(ErrorLog.table_name => { application_id: @application_id }) if @application_id.present?
-        scope
+        without_claimed(scope)
       end
 
       def aggregate_occurrence_stats
@@ -175,16 +182,11 @@ module RailsErrorDashboard
         sha_map.each_value(&:uniq!)
 
         rows.each_with_object({}) do |row, result|
-          first_seen = row.first_seen_at
-          last_seen = row.last_seen_at
-          first_seen = Time.zone.parse(first_seen) if first_seen.is_a?(String)
-          last_seen = Time.zone.parse(last_seen) if last_seen.is_a?(String)
-
           result[row.app_version] = {
             total_errors: row.total_count.to_i,
             unique_error_types: row.unique_types.to_i,
-            first_seen: first_seen,
-            last_seen: last_seen,
+            first_seen: Services::StoredTime.read(row.first_seen_at),
+            last_seen: Services::StoredTime.read(row.last_seen_at),
             git_shas: sha_map[row.app_version] || []
           }
         end

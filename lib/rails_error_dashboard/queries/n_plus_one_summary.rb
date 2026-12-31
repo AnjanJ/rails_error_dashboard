@@ -25,19 +25,20 @@ module RailsErrorDashboard
 
       def base_query
         scope = ErrorLog.where("occurred_at >= ?", @start_date)
-                        .where.not(breadcrumbs: nil)
+                        .with_breadcrumb("sql")
         scope = scope.where(application_id: @application_id) if @application_id.present?
         scope
       end
 
       def aggregated_patterns
         results = {}
+        fingerprints = Services::NplusOneDetector::Fingerprints.new
 
         base_query.select(:id, :breadcrumbs, :occurred_at).find_each(batch_size: 500) do |error_log|
           crumbs = parse_breadcrumbs(error_log.breadcrumbs)
           next if crumbs.empty?
 
-          patterns = Services::NplusOneDetector.call(crumbs)
+          patterns = Services::NplusOneDetector.call(crumbs, fingerprints: fingerprints)
           next if patterns.empty?
 
           patterns.each do |pattern|

@@ -7,6 +7,53 @@ module RailsErrorDashboard
     before_action :set_application_context
     before_action :check_default_credentials
     before_action :load_storm_banner, except: :live_streams
+    before_action :drop_nested_text, only: %i[resolve assign snooze mute update_status link_issue batch_action create_diagnostic_dump]
+    before_action :refuse_nul_in_form, only: %i[resolve assign snooze mute update_status link_issue batch_action create_diagnostic_dump]
+    before_action :refuse_nul_in_filter, only: :index
+    around_action :refuse_text_over_limit, only: %i[resolve snooze mute update_status link_issue batch_action create_diagnostic_dump]
+
+    # Longest name the actor columns take: MySQL's limit for a string column,
+    # and a comment's for its author. A longer one is cut, as an assignee's is.
+    ACTOR_NAME_LIMIT = 255
+
+    # Longest text each form takes, in characters (hardening-1-0-rc2/REQ-141):
+    # the forms stop there, and refuse_text_over_limit refuses what comes past
+    # them. A reason or a comment is stored in an ErrorComment, 10,000 at most,
+    # after the words the command puts before it, so the longest of those comes
+    # off. 16,000 four-byte characters fit MySQL's 65,535-byte text column.
+    #
+    # A lambda is what the field's column holds on this database: 255 on MySQL,
+    # nil for no limit on PostgreSQL and SQLite. Its form has no maxlength,
+    # which cuts a pasted link without a word, and half a link is wrong.
+    COMMENT_LIMIT = 10_000
+    TEXT_LIMITS = {
+      "resolve" => { resolution_reference: -> { ErrorLog.columns_hash["resolution_reference"]&.limit }, resolution_comment: 16_000 },
+      "snooze" => { reason: COMMENT_LIMIT - "Snoozed for #{Commands::SnoozeError::MAX_SNOOZE_HOURS} hours: ".length },
+      "mute" => { reason: COMMENT_LIMIT - "Muted notifications: ".length },
+      "update_status" => { comment: COMMENT_LIMIT - "Status changed to in_progress: ".length },
+      "link_issue" => { issue_url: -> { ErrorLog.columns_hash["external_issue_url"]&.limit } },
+      "create_diagnostic_dump" => { note: -> { DiagnosticDump.columns_hash["note"]&.limit } }
+    }.freeze
+
+    # The fields above that are stored in a comment.
+    COMMENT_FIELDS = %i[reason comment].freeze
+
+    # Every text field of the forms, and the key of its name in a message.
+    TEXT_FIELDS = {
+      reason: :reason,
+      comment: :comment,
+      resolution_comment: :resolution_comment,
+      resolution_reference: :resolution_reference,
+      issue_url: :issue_url,
+      note: :note,
+      resolved_by_name: :name,
+      muted_by: :name,
+      assigned_to: :assigned_to
+    }.freeze
+
+    # A flash is kept in the session, by default a cookie of 4 KB, and a
+    # reason in one can repeat a stored link of any length.
+    MAX_FLASH_REASON = 500
 
     FILTERABLE_PARAMS = %i[
       error_type
@@ -50,6 +97,9 @@ module RailsErrorDashboard
     # "nothing" is remembered for the TTL like any other answer.
     NO_PLATFORM_DATA = "none"
 
+    # Past any real page, and small enough that its OFFSET fits every database.
+    MAX_COUNTLESS_PAGE = 1_000_000_000
+
     # The initializer every "not enabled" notice points at. A path, not prose.
     INITIALIZER_PATH = "config/initializers/rails_error_dashboard.rb"
 
@@ -92,14 +142,7 @@ module RailsErrorDashboard
       errors_query = Queries::ErrorsList.call(filter_params)
       errors_query = errors_query.includes(:application) if show_application_column?
 
-      # Paginate with Pagy. raise_range_error makes pagy 43.x raise Pagy::RangeError
-      # on out-of-range pages (e.g. ?page=999999) so application_controller.rb's
-      # rescue_from can redirect to a valid page. Without this, pagy 43.x silently
-      # returns an empty result and users see "All clear!" instead of their data.
-      @pagy, @errors = pagy(:offset, errors_query, limit: per_page_param, raise_range_error: true)
-      # Loaded here, so the view's `any?` reads the page it is about to list
-      # instead of asking the database a question of its own first.
-      @errors.load
+      @pagy, @errors = paginate_errors(errors_query)
 
       # Get dashboard stats using Query (pass application filter)
       @stats = Queries::DashboardStats.call(application_id: @current_application_id)
@@ -208,7 +251,7 @@ module RailsErrorDashboard
       result = Commands::SnoozeError.call(params[:id], hours: params[:hours], reason: params[:reason],
                                                         actor_name: dashboard_actor_name)
       unless result[:success]
-        flash[:alert] = red_t("red.flash.snooze.invalid_hours", max: Commands::SnoozeError::MAX_SNOOZE_HOURS)
+        flash[:alert] = red_t("red.flash.snooze.invalid_hours", max: red_number(Commands::SnoozeError::MAX_SNOOZE_HOURS))
       end
       redirect_to error_path(result[:error], **app_context_params)
     end
@@ -259,7 +302,7 @@ module RailsErrorDashboard
         flash[:notice] = red_t("red.flash.issue.created")
         flash[:new_issue_url] = result[:issue_url]
       else
-        flash[:alert] = red_t("red.flash.issue.create_failed", reason: result[:error])
+        flash[:alert] = red_t("red.flash.issue.create_failed", reason: result[:error].to_s.truncate(MAX_FLASH_REASON))
       end
       redirect_to error_path(params[:id], anchor: "issue-tracking", **app_context_params)
     end
@@ -290,7 +333,7 @@ module RailsErrorDashboard
       if question.length > AI_HELP_QUESTION_LIMIT
         render json: {
           error: red_t("red.flash.ai_help.question_too_long",
-                       limit: helpers.number_with_delimiter(AI_HELP_QUESTION_LIMIT))
+                       limit: red_number(AI_HELP_QUESTION_LIMIT))
         }, status: :unprocessable_entity
         return
       end
@@ -302,6 +345,11 @@ module RailsErrorDashboard
       response.headers["Content-Type"] = "text/event-stream"
       response.headers["Cache-Control"] = "no-cache"
       response.headers["X-Accel-Buffering"] = "no"
+      # Rack::ETag reads a whole body to digest it unless the response has a
+      # validator. On Rails 7.2 it takes this one for an array: the answer came
+      # in one piece, and the server then read the body again, which sent the
+      # question to the provider twice.
+      response.headers["Last-Modified"] = Time.now.httpdate
 
       self.response_body = Enumerator.new do |stream|
         begin
@@ -411,7 +459,19 @@ module RailsErrorDashboard
           red_t("red.commands.invalid_action")
         end
       else
-        flash[:alert] = red_t("red.flash.batch.failed", reason: result[:errors].join(", "))
+        # A batch command reports a refused write instead of raising it, so the
+        # comment refuse_text_over_limit would name is named here.
+        field = text_over_limit(stored: true)
+        reason = result[:errors].join(", ")
+        flash[:alert] = if field
+          text_over_limit_alert(field)
+        elsif action_type == "delete" && result[:count] > 0
+          # Those can't be got back, so the count is said
+          # (hardening-1-0-rc2/REQ-157).
+          red_tp("red.flash.batch.deleted_before_failure", count: result[:count], reason: reason)
+        else
+          red_t("red.flash.batch.failed", reason: reason)
+        end
       end
 
       redirect_to errors_path(**app_context_params)
@@ -766,19 +826,16 @@ module RailsErrorDashboard
       end
 
       dump = Services::DiagnosticDumpGenerator.call
+      application = Commands::FindOrCreateApplication.call
 
-      app_name = RailsErrorDashboard.configuration.application_name ||
-                 ENV["APPLICATION_NAME"] ||
-                 (defined?(Rails) && Rails.application.class.module_parent_name) ||
-                 "Unknown"
-      app = Commands::FindOrCreateApplication.call(app_name)
-
-      DiagnosticDump.create!(
-        application_id: app.id,
-        dump_data: dump.to_json,
-        captured_at: Time.current,
-        note: params[:note].presence
-      )
+      DiagnosticDump.write_transaction do
+        DiagnosticDump.create!(
+          application_id: application.id,
+          dump_data: dump.to_json,
+          captured_at: Time.current,
+          note: params[:note].presence
+        )
+      end
 
       flash[:notice] = red_t("red.flash.diagnostic_dump.captured")
       redirect_to diagnostic_dumps_errors_path
@@ -895,6 +952,41 @@ module RailsErrorDashboard
       scalar_params(FILTERABLE_PARAMS)
     end
 
+    # The list's page of rows, loaded: the view's `any?` then reads the page it
+    # is about to list instead of asking the database a question of its own.
+    #
+    # raise_range_error makes pagy 43.x raise Pagy::RangeError on out-of-range
+    # pages (e.g. ?page=999999) so application_controller.rb's rescue_from can
+    # redirect to a valid page. Without this, pagy 43.x silently returns an
+    # empty result and users see "All clear!" instead of their data.
+    #
+    # A search is counted up to a cap (hardening-1-0-rc2/REQ-117). Above it the
+    # last page is unknown, so Pagy's countless paginator reads one row past the
+    # page to learn whether there is a next one, and @pagy.count stays nil.
+    def paginate_errors(errors_query)
+      options = { limit: per_page_param, raise_range_error: true }
+
+      if filter_params[:search].present?
+        count = Queries::ErrorsList.search_count(errors_query)
+        if count > Queries::ErrorsList::SEARCH_COUNT_CAP
+          return pagy(:countless, errors_query, page: countless_page_param, **options)
+        end
+
+        options[:count] = count
+      end
+
+      pagy_object, errors = pagy(:offset, errors_query, **options)
+      [ pagy_object, errors.load ]
+    end
+
+    # The page as an Integer. Left to read the param itself, the countless
+    # paginator also takes the last page from it ("2+9999" in the URL) and
+    # numbers pages that may not exist; and before pagy 43.9 it passes a page
+    # of any size on to the database, which refuses the OFFSET.
+    def countless_page_param
+      params[:page].to_s.to_i.clamp(1, MAX_COUNTLESS_PAGE)
+    end
+
     # True when NotificationThrottler claimed a notification for this error
     # at or after +since+. The claim is an update_all, so the row is re-read.
     def notified_since?(error_log, since)
@@ -968,8 +1060,95 @@ module RailsErrorDashboard
       red_t("red.flash.open_duplicate.named", id: open_error.id)
     end
 
-    # Longest name the actor columns take: MySQL's limit for a string column.
-    ACTOR_NAME_LIMIT = 255
+    # reason[]=... or reason[x]=... is not text: no limit counts it, and its
+    # comment was refused with a 500. The form counts as having sent none.
+    def drop_nested_text
+      TEXT_FIELDS.each_key do |key|
+        params.delete(key) if params[key].is_a?(Array) || params[key].is_a?(ActionController::Parameters)
+      end
+    end
+
+    # A NUL byte is refused on every database (hardening-1-0-rc2/REQ-141).
+    # PostgreSQL stores none and searches for none, and raises an ArgumentError
+    # for either; MySQL and SQLite would keep one nobody can see.
+    def refuse_nul_in_form
+      field = TEXT_FIELDS.keys.find { |key| nul?(params[key]) }
+      redirect_to_form(nul_alert(TEXT_FIELDS[field])) if field
+    end
+
+    # Back to the list without the filters that have one.
+    def refuse_nul_in_filter
+      refused, kept = filter_params.partition { |_, value| nul?(value) }
+      return if refused.empty?
+
+      flash[:alert] = nul_alert(refused.any? { |key, _| key == :search } ? :search : :filter)
+      redirect_to errors_path(kept.to_h)
+    end
+
+    def nul?(text)
+      text.is_a?(String) && text.include?("\0")
+    end
+
+    def nul_alert(name)
+      red_t("red.flash.text_nul", field: red_t("red.flash.text_too_long.fields.#{name}"))
+    end
+
+    # The one place a form's text over its limit is answered: back to the page it
+    # came from, with a message naming the field and its limit, and nothing
+    # stored. Asked before the command runs, so that every database answers the
+    # same, and counted as the form counts it: a line break is one character
+    # there and two in the request. A comment is stored with both, so one the
+    # form let through can still be refused by the write, which is the rescue.
+    def refuse_text_over_limit
+      field = text_over_limit
+      return redirect_text_over_limit(field) if field
+
+      yield
+    rescue ActiveRecord::RecordInvalid, ActiveRecord::ValueTooLong
+      # Refused for anything else: the dashboard's error page, as before.
+      raise unless (field = text_over_limit(stored: true))
+
+      redirect_text_over_limit(field)
+    end
+
+    # The first field over its limit, or nil. stored: true counts a comment's
+    # line breaks as the two characters it stores.
+    def text_over_limit(stored: false)
+      text_limits.find do |field, limit|
+        text = params[field]
+        next unless text.is_a?(String)
+
+        text = text.gsub("\r\n", "\n") unless stored && COMMENT_FIELDS.include?(field)
+        text.length > limit
+      end&.first
+    end
+
+    # A batch takes the text its action takes for one error. A field with no
+    # limit here is left out.
+    def text_limits
+      limits = TEXT_LIMITS.fetch(action_name == "batch_action" ? params[:action_type].to_s : action_name, {})
+      limits.transform_values { |limit| limit.respond_to?(:call) ? limit.call : limit }.compact
+    end
+
+    def redirect_text_over_limit(field)
+      redirect_to_form(text_over_limit_alert(field))
+    end
+
+    # Back to the page the form is on, with why nothing was stored.
+    def redirect_to_form(alert)
+      flash[:alert] = alert
+      return redirect_to(errors_path(**app_context_params)) if action_name == "batch_action"
+      return redirect_to(diagnostic_dumps_errors_path) if action_name == "create_diagnostic_dump"
+
+      anchor = { anchor: "issue-tracking" } if action_name == "link_issue"
+      redirect_to error_path(params[:id], **anchor.to_h, **app_context_params)
+    end
+
+    def text_over_limit_alert(field)
+      red_t("red.flash.text_too_long.#{COMMENT_FIELDS.include?(field) ? "with_lines" : "single"}",
+            field: red_t("red.flash.text_too_long.fields.#{TEXT_FIELDS.fetch(field)}"),
+            limit: red_number(text_limits.fetch(field)))
+    end
 
     # The name to record for a resolve, a mute or a status change, and whether it is verified:
     # config.dashboard_actor's answer for whoever is signed in when it gives one,
@@ -977,7 +1156,10 @@ module RailsErrorDashboard
     # the assignee is who should investigate, not who acted.
     def recorded_actor(typed)
       name = dashboard_actor_name
-      name ? [ name, true ] : [ typed.presence, false ]
+      return [ name, true ] if name
+
+      typed = typed.strip.truncate(ACTOR_NAME_LIMIT, omission: "") if typed.is_a?(String)
+      [ typed.presence, false ]
     end
 
     # config.dashboard_actor, run in this controller as authenticate_with is, so
@@ -987,7 +1169,8 @@ module RailsErrorDashboard
       actor = RailsErrorDashboard.configuration.dashboard_actor
       return unless actor
 
-      instance_exec(&actor).to_s.strip.presence&.truncate(ACTOR_NAME_LIMIT, omission: "")
+      name = Services::BreadcrumbCollector.with_trail { instance_exec(&actor) } # host code
+      name.to_s.strip.presence&.truncate(ACTOR_NAME_LIMIT, omission: "")
     rescue => e
       Rails.logger.error("[RailsErrorDashboard] dashboard_actor raised #{e.class}: #{e.message}")
       nil
@@ -1029,7 +1212,7 @@ module RailsErrorDashboard
       # `return nil unless client` used to leave the METHOD, so the block never
       # finished and nothing was written; a raising client skipped the write the
       # same way. Either meant one API attempt (and its timeout) per page view.
-      cached = Rails.cache.fetch(cache_key, expires_in: 60.seconds) do
+      cached = Services::DashboardCache.fetch(cache_key, expires_in: 60.seconds) do
         fetch_issue_state(error) || NO_PLATFORM_DATA
       end
       cached == NO_PLATFORM_DATA ? nil : cached
@@ -1054,7 +1237,7 @@ module RailsErrorDashboard
       # Cache for 60 seconds to avoid API hammering on page refreshes
       cache_key = issue_cache_key("issue_comments", error)
       # (an empty list is cached like any other answer -- see fetch_platform_issue)
-      Rails.cache.fetch(cache_key, expires_in: 60.seconds) do
+      Services::DashboardCache.fetch(cache_key, expires_in: 60.seconds) do
         fetch_issue_comments(error)
       end || []
     rescue => e

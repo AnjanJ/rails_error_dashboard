@@ -103,6 +103,10 @@ When reviewing changes to the capture path (`middleware/`, `error_reporter.rb`, 
       (`ObjectSpace.count_objects` is O(1) and allowed — see Rule 8)
 - [ ] Feature-gated with config check
 - [ ] Performance measured and within budget
+- [ ] A new RED entry point (a job, a page, a middleware, a subscriber) runs its own work inside
+      `Services::BreadcrumbCollector.without_trail`, and wraps the host code it calls (a plugin, a
+      callback, a setting's lambda) in `with_trail`, so the host's breadcrumbs hold the host's activity
+      only (hardening-1-0-rc2/REQ-121)
 
 ## Memory-Bounding Patterns (all three original issues now fixed)
 
@@ -118,9 +122,9 @@ worked examples, because the same mistake is easy to reintroduce. All three live
    what is loaded. **Pattern: push data loading out to the caller; keep analysis pure.**
 3. **`services/cascade_detector.rb`** — nested query loops with no LIMIT. Now `pluck`s
    `(error_log_id, occurred_at)` and runs an O(N + pairs) two-pointer sweep over the time-sorted
-   rows. Its own comment records why: ~16 bytes/row instead of ~5KB/row, because the host app
-   schedules this job and the lookback window may be large. **Pattern: pluck the two columns you
-   need, never load the row.**
+   rows, an hour (`READ_SLICE`) at a time. Only one slice, and the 60 seconds after it, is in memory
+   however long the lookback, because the host app schedules this job and chooses the lookback.
+   **Pattern: pluck the two columns you need, never load the row, and read a long window in slices.**
 
 When adding any query that could touch an unbounded number of rows, pick one of these three shapes.
 

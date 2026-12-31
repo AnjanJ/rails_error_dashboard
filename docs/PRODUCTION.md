@@ -58,10 +58,10 @@ Nothing in the gem schedules these four jobs. Run them from your app's scheduler
 
 | Job | Without it |
 |---|---|
-| `RailsErrorDashboard::RetentionCleanupJob` | Nothing is ever deleted. It deletes errors not seen for `config.retention_days` (90 by default, `nil` keeps everything). |
+| `RailsErrorDashboard::RetentionCleanupJob` | No error is ever deleted. It deletes errors not seen for `config.retention_days` (90 by default, `nil` keeps every error). With `nil` too, it deletes the cascade patterns the error page doesn't show, once not detected for 30 days, and finishes any delete of errors a stopped process left half done. |
 | `RailsErrorDashboard::BaselineCalculationJob` | No baselines are calculated, so baseline alerts never fire. |
 | `RailsErrorDashboard::ScheduledDigestJob` | No digest emails. It sends only when `config.enable_scheduled_digests` is on and there are recipients. |
-| `RailsErrorDashboard::CascadeDetectionJob` | The Cascades card on the error page stays empty. It runs only when `config.enable_error_cascades` is on; give it a lookback equal to its interval. |
+| `RailsErrorDashboard::CascadeDetectionJob` | The Cascades card on the error page stays empty. It runs only when `config.enable_error_cascades` is on; run it hourly with a lookback of 24 hours: nothing is counted twice. |
 
 With Solid Queue, add them to `config/recurring.yml`, under the same environment key as the tasks
 already there:
@@ -80,7 +80,7 @@ production:
     schedule: every day at 8am
   red_cascades:
     class: RailsErrorDashboard::CascadeDetectionJob
-    args: [ { lookback_hours: 1 } ]
+    args: [ { lookback_hours: 24 } ]
     schedule: every hour
 ```
 
@@ -95,11 +95,14 @@ process, with no worker involved:
 bin/rails runner 'RailsErrorDashboard::RetentionCleanupJob.perform_now'
 bin/rails runner 'RailsErrorDashboard::BaselineCalculationJob.perform_now'
 bin/rails runner 'RailsErrorDashboard::ScheduledDigestJob.perform_now(period: "daily")'
-bin/rails runner 'RailsErrorDashboard::CascadeDetectionJob.perform_now(lookback_hours: 1)'   # hourly
+bin/rails runner 'RailsErrorDashboard::CascadeDetectionJob.perform_now(lookback_hours: 24)'   # hourly
 ```
 
 Don't schedule the `rails_error_dashboard:retention_cleanup` rake task: it asks for confirmation before
-deleting, so it can't run unattended.
+deleting, so it can't run unattended. It counts what the same job will delete: errors, occurrences,
+unfinished deletes, hidden cascade patterns and, with `retention_days` set, old diagnostic dumps, swallowed
+exceptions, missing translations, Rack Attack events, storm flush batches and event timing gaps. If any
+count is above 0 and you answer yes, it runs the job.
 
 ## 3. Run migrations on every deploy
 

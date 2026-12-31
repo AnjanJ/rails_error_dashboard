@@ -65,6 +65,20 @@ RSpec.describe RailsErrorDashboard::NotificationBurstSummaryJob do
     )
   end
 
+  it "groups the digits in the text, and leaves the webhook's fields numbers (hardening-1-0-rc2/REQ-166)" do
+    config.enable_slack_notifications = true
+    config.slack_webhook_url = slack_url
+    config.enable_webhook_notifications = true
+    config.webhook_urls = [ webhook_url ]
+    stub_request(:post, slack_url).to_return(status: 200)
+    stub_request(:post, webhook_url).to_return(status: 200)
+
+    described_class.perform_now(limit: 1_234, window_seconds: 3_600)
+
+    expect(body_of(slack_url).fetch("text")).to include("More than 1,234 new errors", "within 3,600 seconds")
+    expect(body_of(webhook_url)).to include("limit" => 1_234, "window_seconds" => 3_600)
+  end
+
   it "links to the dashboard when a base URL is configured" do
     config.enable_slack_notifications = true
     config.slack_webhook_url = slack_url

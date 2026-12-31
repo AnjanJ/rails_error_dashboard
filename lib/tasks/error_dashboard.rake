@@ -132,10 +132,7 @@ namespace :rails_error_dashboard do
     # 5. Application registration
     print "  Application registration... "
     begin
-      app_name = config.application_name ||
-                 ENV["APPLICATION_NAME"] ||
-                 (defined?(Rails) && Rails.application.class.module_parent_name) ||
-                 "Unknown"
+      app_name = RailsErrorDashboard.resolved_application_name
 
       current_app = RailsErrorDashboard::Application.find_by(name: app_name)
       if current_app
@@ -360,8 +357,10 @@ namespace :rails_error_dashboard do
     puts "Errors to backfill: #{orphaned_count}"
 
     # Find or create application
-    app = RailsErrorDashboard::Application.find_or_create_by!(name: app_name) do |a|
-      a.description = "Backfilled via rake task on #{Time.current.strftime('%Y-%m-%d %H:%M:%S')}"
+    app = RailsErrorDashboard::Application.write_transaction do
+      RailsErrorDashboard::Application.find_or_create_by!(name: app_name) do |a|
+        a.description = "Backfilled via rake task on #{Time.current.strftime('%Y-%m-%d %H:%M:%S')}"
+      end
     end
 
     puts "Using application: #{app.name} (ID: #{app.id})"
@@ -385,7 +384,9 @@ namespace :rails_error_dashboard do
     # update_all, like the update_column it replaces, runs no callback and no
     # validation.
     RailsErrorDashboard::ErrorLog.where(application_id: nil).in_batches(of: 1000) do |batch|
-      count += batch.update_all(application_id: app.id)
+      count += RailsErrorDashboard::ErrorLog.write_transaction(single_statement: true) do
+        batch.update_all(application_id: app.id)
+      end
       print "."
     end
 
@@ -545,10 +546,24 @@ namespace :rails_error_dashboard do
     start_time = Time.current
     # Dependents first, in batches: occurrences, comments and cascade patterns
     # hold foreign keys to the log, so a plain delete_all failed on them.
-    deleted = RailsErrorDashboard::RetentionCleanupJob.delete_with_dependents(scope)
+    # 1,000 errors are committed at a time, so some can have gone before a
+    # failure: they are counted all the same (hardening-1-0-rc2/REQ-158).
+    deleted = 0
+    failure = nil
+    begin
+      RailsErrorDashboard::RetentionCleanupJob.delete_with_dependents(scope) { |ids| deleted += ids.size }
+    rescue => e
+      failure = e
+    end
     # delete_all skips callbacks, and the stat cards are cached.
-    RailsErrorDashboard::Services::AnalyticsCacheManager.clear
+    RailsErrorDashboard::Services::AnalyticsCacheManager.clear if deleted.positive?
     elapsed = (Time.current - start_time).round(2)
+
+    if failure
+      puts "\n  Deleted: #{deleted} errors before the cleanup failed"
+      puts "  Run it again to delete the rest"
+      abort "\n✗ Cleanup failed: #{failure.class} - #{failure.message}"
+    end
 
     puts "\n✓ Cleanup complete!"
     puts "  Deleted: #{deleted} errors"
@@ -565,33 +580,45 @@ namespace :rails_error_dashboard do
       next
     end
 
+    # Held to its column as the dashboard's note is (ErrorsController::TEXT_LIMITS):
+    # 255 on MySQL, no limit on PostgreSQL and SQLite. In English, as this
+    # task's output is, and with a failing exit status, since nothing is saved.
+    note = RailsErrorDashboard::Services::EncodingSanitizer.scrub(ENV["NOTE"])
+    note_limit = RailsErrorDashboard::DiagnosticDump.columns_hash["note"]&.limit
+    if note && note_limit && note.length > note_limit
+      abort RailsErrorDashboard::I18nStore.translate(
+        "red.flash.text_too_long.single",
+        locale: "en",
+        field: RailsErrorDashboard::I18nStore.translate("red.flash.text_too_long.fields.note", locale: "en"),
+        limit: note_limit
+      )
+    end
+
     puts "\n" + "=" * 70
     puts "  RAILS ERROR DASHBOARD - DIAGNOSTIC DUMP"
     puts "=" * 70
 
     dump = RailsErrorDashboard::Services::DiagnosticDumpGenerator.call
 
-    app_name = RailsErrorDashboard.configuration.application_name ||
-               ENV["APPLICATION_NAME"] ||
-               (defined?(Rails) && Rails.application.class.module_parent_name) ||
-               "Unknown"
-    app = RailsErrorDashboard::Commands::FindOrCreateApplication.call(app_name)
+    app = RailsErrorDashboard::Commands::FindOrCreateApplication.call
 
-    RailsErrorDashboard::DiagnosticDump.create!(
-      application_id: app.id,
-      dump_data: dump.to_json,
-      captured_at: Time.current,
-      note: RailsErrorDashboard::Services::EncodingSanitizer.scrub(ENV["NOTE"])
-    )
+    RailsErrorDashboard::DiagnosticDump.write_transaction do
+      RailsErrorDashboard::DiagnosticDump.create!(
+        application_id: app.id,
+        dump_data: dump.to_json,
+        captured_at: Time.current,
+        note: note
+      )
+    end
 
     puts "\n" + JSON.pretty_generate(dump)
     puts "\n  Diagnostic dump saved to database."
-    puts "  Application: #{app_name}"
+    puts "  Application: #{app.name}"
     puts "  Note: #{ENV['NOTE'] || '(none)'}"
     puts "\n" + "=" * 70 + "\n"
   end
 
-  desc "Run retention cleanup (delete errors not seen for retention_days, and old occurrences with occurrence_retention_days)"
+  desc "Run retention cleanup (delete errors not seen for retention_days, old occurrences with occurrence_retention_days, hidden cascade patterns, and old diagnostic records)"
   task retention_cleanup: :environment do
     config = RailsErrorDashboard.configuration
     job_class = RailsErrorDashboard::RetentionCleanupJob
@@ -602,28 +629,37 @@ namespace :rails_error_dashboard do
 
     if config.retention_days.blank? && config.occurrence_retention_days.blank?
       puts "\n  retention_days is not configured (set it in your initializer)"
-      puts "\n" + "=" * 80 + "\n"
-      next
     end
 
     # The job's own selections, so the numbers shown are the numbers deleted.
+    # It finishes the claimed errors first, so an expired one of them is counted
+    # there, and what goes with either isn't counted again.
+    claimed = job_class.claimed_scope
+    claimed_count = claimed.count
+    going = claimed
+
     count = 0
+    records = {}
     if config.retention_days.present?
       cutoff = config.retention_days.days.ago
-      count = job_class.expired_scope(cutoff).count
+      expired = job_class.expired_scope(cutoff)
+      count = expired.where.not(id: claimed.select(:id)).count
+      going = claimed.or(expired)
 
       puts "\n  Retention policy: #{config.retention_days} days"
       puts "  Cutoff date: #{cutoff.strftime('%Y-%m-%d %H:%M:%S')}"
       puts "  Errors to delete: #{count}"
+
+      # Records that aren't errors and expire by their own age
+      # (hardening-1-0-rc2/REQ-167).
+      records = job_class::EXPIRING_RECORDS.transform_values { |scope| job_class.public_send(scope, cutoff) }
     end
 
     occurrence_count = 0
     if config.occurrence_retention_days.present?
       occurrence_cutoff = config.occurrence_retention_days.days.ago
-      occurrences = job_class.expired_occurrences(occurrence_cutoff)
-      # An expiring error's occurrences go with it, so they aren't counted twice.
-      occurrences = occurrences.where.not(error_log_id: job_class.expired_scope(cutoff).select(:id)) if cutoff
-      occurrence_count = occurrences.count
+      occurrence_count = job_class.expired_occurrences(occurrence_cutoff)
+        .where.not(error_log_id: going.select(:id)).count
 
       puts "\n  Occurrence retention: #{config.occurrence_retention_days} days, for errors still live"
       puts "  Cutoff date: #{occurrence_cutoff.strftime('%Y-%m-%d %H:%M:%S')}"
@@ -631,11 +667,22 @@ namespace :rails_error_dashboard do
       puts "  Their events stay in the dashboard's counts"
     end
 
-    if count.zero? && occurrence_count.zero?
-      if config.occurrence_retention_days.present?
+    # Whatever the two settings are (hardening-1-0-rc2/REQ-114, REQ-133).
+    pattern_count = RailsErrorDashboard::Commands::DeleteCascadePatterns.hidden_scope
+      .where.not(parent_error_id: going.select(:id))
+      .where.not(child_error_id: going.select(:id)).count
+
+    puts "\n  Unfinished deletes to finish: #{claimed_count}"
+    puts "  Hidden cascade patterns to delete: #{pattern_count}"
+
+    record_counts = records.transform_values(&:count)
+    record_counts.each { |name, expired| puts "  #{name.upcase_first} to delete: #{expired}" }
+
+    if [ count, occurrence_count, claimed_count, pattern_count, *record_counts.values ].all?(&:zero?)
+      if config.occurrence_retention_days.present? || config.retention_days.blank?
         puts "\n  Nothing to delete"
       else
-        puts "\n  No errors unseen for more than #{config.retention_days} days"
+        puts "\n  No errors unseen for more than #{config.retention_days} days, and nothing else to delete"
       end
       puts "\n" + "=" * 80 + "\n"
       next
@@ -657,8 +704,13 @@ namespace :rails_error_dashboard do
     elapsed = (Time.current - start_time).round(2)
 
     puts "\n  Retention cleanup complete!"
-    puts "  Deleted: #{deleted} errors" if config.retention_days.present?
+    puts "  Deleted: #{deleted} errors" if config.retention_days.present? || claimed_count.positive?
     puts "  Deleted: #{job.occurrences_deleted} occurrences" if config.occurrence_retention_days.present?
+    puts "  Deleted: #{job.hidden_patterns_deleted} hidden cascade patterns" if pattern_count.positive?
+    # Counted again: the job logs a cleanup that fails, and goes on.
+    record_counts.select { |_name, expired| expired.positive? }.each do |name, expired|
+      puts "  Deleted: #{expired - records[name].count} #{name}"
+    end
     puts "  Time elapsed: #{elapsed} seconds"
 
     puts "\n" + "=" * 80 + "\n"
@@ -701,7 +753,9 @@ namespace :rails_error_dashboard do
         next if digest == raw # already a digest that the SQL prefilter let through
 
         if digest
-          digested += RailsErrorDashboard::ErrorOccurrence.where(id: rows.map(&:first)).update_all(session_id: digest)
+          digested += RailsErrorDashboard::ErrorOccurrence.write_transaction(single_statement: true) do
+            RailsErrorDashboard::ErrorOccurrence.where(id: rows.map(&:first)).update_all(session_id: digest)
+          end
         else
           failed += rows.size
         end
@@ -716,6 +770,11 @@ namespace :rails_error_dashboard do
   task send_digest: :environment do
     period = ENV.fetch("PERIOD", "daily")
     app_id = ENV["APP_ID"]
+
+    unless defined?(ActionMailer::Base)
+      puts "A digest is an email, and this app doesn't load Action Mailer. Add `require \"action_mailer/railtie\"` to config/application.rb"
+      next
+    end
 
     unless RailsErrorDashboard.configuration.enable_scheduled_digests
       puts "Scheduled digests are not enabled. Set config.enable_scheduled_digests = true"

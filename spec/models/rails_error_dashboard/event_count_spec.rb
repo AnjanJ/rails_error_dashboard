@@ -130,6 +130,85 @@ RSpec.describe RailsErrorDashboard::EventCount do
     end
   end
 
+  # hardening-1-0-rc2/REQ-119. Many events, one statement.
+  describe ".accumulate_all" do
+    let(:other) { create(:error_log) }
+    let(:edge) { Time.utc(2026, 9, 19, 13, 0) }
+
+    def stored
+      described_class.order(:error_log_id, :bucket_at).pluck(:error_log_id, :bucket_at, :count)
+    end
+
+    it "tallies events by group and bucket, and adds to the counts already stored, in one statement (hardening-1-0-rc2/REQ-119)" do
+      described_class.accumulate(error_log_id: group.id, bucket_at: edge, count: 5)
+      events = [ [ group.id, edge ], [ other.id, edge + 60 ], [ group.id, edge + 899 ], [ group.id, edge + 900 ] ]
+
+      run = QueryGrowth.measure { expect(described_class.accumulate_all(events)).to eq(:written) }
+
+      expect(run.count).to eq(1)
+      expect(stored).to match_array([ [ group.id, edge, 7 ], [ group.id, edge + 900, 1 ], [ other.id, edge, 1 ] ])
+    end
+
+    it "adds again on every call (hardening-1-0-rc2/REQ-119)" do
+      3.times { described_class.accumulate_all([ [ group.id, edge ], [ group.id, edge + 1 ] ]) }
+
+      expect(stored).to eq([ [ group.id, edge, 6 ] ])
+    end
+
+    it "keeps the row's created_at and moves its updated_at (hardening-1-0-rc2/REQ-119)" do
+      travel_to(edge) { described_class.accumulate_all([ [ group.id, edge ] ]) }
+      travel_to(edge + 1.day) { described_class.accumulate_all([ [ group.id, edge ] ]) }
+
+      expect(described_class.pluck(:created_at, :updated_at)).to eq([ [ edge, edge + 1.day ] ])
+    end
+
+    it "re-raises a transient failure and degrades on a permanent one, as accumulate does (hardening-1-0-rc2/REQ-119)" do
+      allow(described_class).to receive(:write_rows).and_raise(ActiveRecord::Deadlocked, "gone")
+      expect { described_class.accumulate_all([ [ group.id, edge ] ]) }.to raise_error(ActiveRecord::Deadlocked)
+
+      allow(described_class).to receive(:write_rows).and_raise(ArgumentError, "malformed")
+      expect(described_class.accumulate_all([ [ group.id, edge ] ])).to eq(:unavailable)
+    end
+
+    # The two forms MySQL-family servers get. MySQL 8.0.19 brought the row
+    # alias that replaces VALUES(), which it deprecates; MariaDB has no alias.
+    describe "on MySQL" do
+      let!(:events) { [ [ group.id, edge ], [ group.id, edge + 1 ], [ other.id, edge ] ] }
+
+      before do
+        skip "MySQL and MariaDB only" unless described_class.connection.adapter_name.match?(/mysql|trilogy/i)
+        described_class.accumulate(error_log_id: group.id, bucket_at: edge, count: 5)
+      end
+
+      def statement_for(events)
+        run = QueryGrowth.measure { expect(described_class.accumulate_all(events)).to eq(:written) }
+        expect(run.statements.size).to eq(1)
+        run.statements.first
+      end
+
+      it "names the new row by an alias, never by VALUES(), from 8.0.19 on (hardening-1-0-rc2/REQ-119)" do
+        connection = described_class.connection
+        skip "needs MySQL 8.0.19 or later" if connection.mariadb? || connection.database_version < "8.0.19"
+
+        expect(statement_for(events)).not_to include("VALUES(")
+        expect(stored).to match_array([ [ group.id, edge, 7 ], [ other.id, edge, 1 ] ])
+      end
+
+      it "uses VALUES() where there is no row alias (hardening-1-0-rc2/REQ-119)" do
+        allow(described_class.connection).to receive(:mariadb?).and_return(true)
+
+        expect(statement_for(events)).to include("VALUES(`count`)")
+        expect(stored).to match_array([ [ group.id, edge, 7 ], [ other.id, edge, 1 ] ])
+      end
+    end
+
+    it "refuses events with no group, and an empty list (hardening-1-0-rc2/REQ-119)" do
+      expect(described_class.accumulate_all([ [ group.id, edge ], [ nil, edge ] ])).to eq(:unavailable)
+      expect(described_class.accumulate_all([])).to eq(:unavailable)
+      expect(stored).to eq([])
+    end
+  end
+
   # hardening-1-0-rc2/REQ-98. Why the callers above check for themselves: this
   # answer is never taken from ActiveRecord's schema cache.
   describe ".table_exists?" do

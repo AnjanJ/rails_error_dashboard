@@ -63,10 +63,10 @@ module RailsErrorDashboard
                         inverse_of: :error_log, dependent: :destroy
 
     # Cascade pattern associations
-    # parent_cascade_patterns: patterns where this error is the CHILD (errors that cause this error)
+    # parent_cascade_patterns: patterns where this error is the CHILD (errors this one follows)
     has_many :parent_cascade_patterns, class_name: "RailsErrorDashboard::CascadePattern",
              foreign_key: :child_error_id, dependent: :destroy
-    # child_cascade_patterns: patterns where this error is the PARENT (errors this error causes)
+    # child_cascade_patterns: patterns where this error is the PARENT (errors that follow this one)
     has_many :child_cascade_patterns, class_name: "RailsErrorDashboard::CascadePattern",
              foreign_key: :parent_error_id, dependent: :destroy
     has_many :cascade_parents, through: :parent_cascade_patterns, source: :parent_error
@@ -90,6 +90,22 @@ module RailsErrorDashboard
     scope :by_environment, ->(environment) { where(environment: environment) }
     scope :last_24_hours, -> { where("occurred_at >= ?", 24.hours.ago) }
     scope :last_week, -> { where("occurred_at >= ?", 1.week.ago) }
+
+    # The errors with a breadcrumb of one of these categories, and the errors
+    # whose system-health snapshot holds a value under this key, not null
+    # (hardening-1-0-rc2/REQ-118). For the pages that read one kind of crumb or
+    # one part of the snapshot out of every error in their window. LogError is
+    # the one writer of both columns, with to_json: no spaces, a crumb's
+    # category under "c", the snapshot's keys at the top. A quote inside a
+    # crumb's text is stored escaped, so it can't look like a category. "!"
+    # escapes the "_" of a name, as in Queries::ErrorsList#filter_by_search.
+    scope :with_breadcrumb, ->(*categories) {
+      where(([ "breadcrumbs LIKE ? ESCAPE '!'" ] * categories.size).join(" OR "),
+            *categories.map { |category| "%#{sanitize_sql_like(%("c":"#{category}"), "!")}%" })
+    }
+    scope :with_health_section, ->(key) {
+      where("system_health LIKE ? ESCAPE '!'", "%#{sanitize_sql_like(%("#{key}":{), "!")}%")
+    }
 
     # Phase 3: Workflow Integration scopes
     scope :active, -> { where("snoozed_until IS NULL OR snoozed_until < ?", Time.current) }
@@ -216,6 +232,23 @@ module RailsErrorDashboard
     # Get severity level — delegates to SeverityClassifier
     def severity
       Services::SeverityClassifier.classify(error_type)
+    end
+
+    # A scope's groups, locked until the transaction ends, in the one order
+    # every writer of several groups takes them: by id, which is the one thing
+    # about a group that never changes. Two writers that share groups wait in
+    # turn; in any other order each can hold what the other waits for, and the
+    # database kills one (hardening-1-0-rc2/REQ-110). A caller that will delete
+    # them passes true, for the lock a DELETE takes.
+    def self.lock_by_id(lock = row_lock)
+      reorder(:id).lock(lock)
+    end
+
+    # The lock an UPDATE of a group takes. On PostgreSQL FOR UPDATE is stronger:
+    # it also refuses the KEY SHARE lock that storing an occurrence, a comment
+    # or a cascade pattern takes on its group.
+    def self.row_lock
+      connection.adapter_name.downcase == "postgresql" ? "FOR NO KEY UPDATE" : true
     end
 
     # Find existing error by hash or create new one — delegates to Command
@@ -405,10 +438,10 @@ module RailsErrorDashboard
       )
     end
 
-    # Find cascade patterns (what causes this error, what this error causes)
+    # Find cascade patterns (errors this one often follows, and errors that often follow it)
     # @param min_probability [Float] Minimum cascade probability (0.0-1.0), default 0.5
     # @return [Hash] {parents: Array, children: Array} of cascade patterns
-    def error_cascades(min_probability: 0.5)
+    def error_cascades(min_probability: Queries::ErrorCascades::DEFAULT_MIN_PROBABILITY)
       return { parents: [], children: [] } unless persisted?
       return { parents: [], children: [] } unless RailsErrorDashboard.configuration.enable_error_cascades
       return { parents: [], children: [] } unless defined?(Queries::ErrorCascades)

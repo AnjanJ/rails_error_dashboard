@@ -51,6 +51,21 @@ RSpec.configure do |config|
     # last minute (hardening-1-0-rc2, REQ-54).
     RailsErrorDashboard::Services::CaptureFailureLog.reset!
 
+    # Likewise per process: which columns a live update's row has
+    # (hardening-1-0-rc2/REQ-163).
+    RailsErrorDashboard::Services::ErrorBroadcaster.forget_columns
+    # Likewise per process: whether live updates pause after a failed publish
+    # (hardening-1-0-rc2/REQ-169).
+    RailsErrorDashboard::Services::ErrorBroadcaster.resume_publishing
+    # Likewise per process: whether the pubsub was out of reach in the last
+    # minute, as an example of that leaves it.
+    RailsErrorDashboard::Services::ErrorBroadcaster.instance_variable_set(:@broadcast_unavailable_until, nil)
+    # Likewise per process: the engines loaded from outside Rails.root, and which
+    # directories are in one (hardening-1-0-rc2/REQ-175). An app remembers them
+    # once it has booted, and no app boots again; an example can.
+    RailsErrorDashboard::Services::BacktraceProcessor.instance_variable_set(:@engine_directories, nil)
+    RailsErrorDashboard::Services::BacktraceProcessor.instance_variable_set(:@engine_prefixes, {})
+
     # async_logging is forced off for the same reason, and it is the more
     # dangerous leak of the two: when it escapes, LogError enqueues
     # AsyncErrorLoggingJob instead of writing a row, so any example asserting

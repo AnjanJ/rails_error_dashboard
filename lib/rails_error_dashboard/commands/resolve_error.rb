@@ -30,7 +30,7 @@ module RailsErrorDashboard
         if ErrorLog.column_names.include?("resolved_by_verified")
           attributes[:resolved_by_verified] = @resolution_data[:resolved_by_verified] == true
         end
-        error.update!(attributes)
+        ErrorLog.write_transaction { error.update!(attributes) }
         # The stat cards are cached; a user action must show up at once.
         Services::AnalyticsCacheManager.clear
 

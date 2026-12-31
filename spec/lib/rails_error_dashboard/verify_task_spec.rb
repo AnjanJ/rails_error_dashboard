@@ -49,6 +49,17 @@ RSpec.describe "rails_error_dashboard:verify rake task" do
       expect(output).to include("Application registration...")
     end
 
+    # It had a name chain of its own, and with a blank setting looked for "".
+    it "looks for the application that errors are filed under (hardening-1-0-rc2/REQ-112)" do
+      saved = RailsErrorDashboard.configuration.application_name
+      RailsErrorDashboard.configuration.application_name = ""
+      own = create(:application, name: RailsErrorDashboard.resolved_application_name)
+
+      expect(capture_stdout { task.invoke }).to include(%(This app: "#{own.name}" (ID: #{own.id})))
+    ensure
+      RailsErrorDashboard.configuration.application_name = saved
+    end
+
     it "checks error data count" do
       output = capture_stdout { task.invoke }
       expect(output).to include("Error data...")

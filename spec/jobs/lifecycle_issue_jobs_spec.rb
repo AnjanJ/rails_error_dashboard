@@ -51,6 +51,18 @@ RSpec.describe RailsErrorDashboard::ReopenLinkedIssueJob do
 
     described_class.perform_now(error_log.id)
   end
+
+  it "groups the digits of the count in its comment (hardening-1-0-rc2/REQ-166)" do
+    error_log.update_columns(occurrence_count: 1_234)
+    stub_request(:patch, "https://api.github.com/repos/user/repo/issues/42").to_return(status: 200, body: {}.to_json)
+    comment = stub_request(:post, "https://api.github.com/repos/user/repo/issues/42/comments")
+      .with { |request| JSON.parse(request.body)["body"].include?("- **Occurrences:** 1,234\n") }
+      .to_return(status: 201, body: { html_url: "https://github.com/..." }.to_json)
+
+    described_class.perform_now(error_log.id)
+
+    expect(comment).to have_been_requested.once
+  end
 end
 
 RSpec.describe RailsErrorDashboard::AddIssueRecurrenceCommentJob do
@@ -78,5 +90,17 @@ RSpec.describe RailsErrorDashboard::AddIssueRecurrenceCommentJob do
 
     # Should not make any API call
     described_class.perform_now(error_log.id)
+  end
+
+  it "groups the digits of the count in its comment (hardening-1-0-rc2/REQ-166)" do
+    error_log.update_columns(occurrence_count: 1_234)
+    stub_request(:patch, "https://api.github.com/repos/user/repo/issues/42").to_return(status: 200, body: {}.to_json)
+    comment = stub_request(:post, "https://api.github.com/repos/user/repo/issues/42/comments")
+      .with { |request| JSON.parse(request.body)["body"].include?("(1,234 total occurrences)") }
+      .to_return(status: 201, body: { html_url: "https://github.com/..." }.to_json)
+
+    described_class.perform_now(error_log.id)
+
+    expect(comment).to have_been_requested.once
   end
 end

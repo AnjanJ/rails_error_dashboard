@@ -96,7 +96,9 @@ module RailsErrorDashboard
             if ErrorLog.column_names.include?("external_issue_repo")
               link[:external_issue_repo] = existing.external_issue_repo
             end
-            error_log.update_columns(link)
+            ErrorLog.write_transaction(single_statement: true) do
+              error_log.update_columns(link)
+            end
             return false
           end
 

@@ -41,7 +41,7 @@
                 <div class="mt-4 mb-3">
                   <h6 class="text-muted mb-2">
                     <i class="bi bi-link-45deg"></i> <%= red_t("red.errors.info.cause_chain.title") %>
-                    <span class="badge bg-secondary ms-1"><%= cause_chain.length %></span>
+                    <span class="badge bg-secondary ms-1"><%= red_number(cause_chain.length) %></span>
                   </h6>
                   <div class="cause-chain">
                     <% cause_chain.each_with_index do |cause, index| %>
@@ -95,7 +95,7 @@
                 <% app_frames = filter_app_code(frames) %>
                 <% framework_frames = filter_framework_code(frames) %>
                 <small class="text-muted">
-                  <%= red_t("red.errors.info.backtrace.frame_counts", app: app_frames.count, framework: framework_frames.count) %>
+                  <%= red_t("red.errors.info.backtrace.frame_counts", app: red_number(app_frames.count), framework: red_number(framework_frames.count)) %>
                 </small>
               <% end %>
             </h6>

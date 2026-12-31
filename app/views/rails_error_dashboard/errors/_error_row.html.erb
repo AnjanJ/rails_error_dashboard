@@ -64,7 +64,7 @@
     <% end %>
   </td>
   <td style="padding: var(--space-3) var(--space-4); text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-primary);">
-    <%= number_with_delimiter(error.occurrence_count) %>
+    <%= red_number(error.occurrence_count) %>
   </td>
   <td style="padding: var(--space-3) var(--space-4); text-align: right; font-variant-numeric: tabular-nums; color: var(--text-secondary);">
     <% if error.user_id %>

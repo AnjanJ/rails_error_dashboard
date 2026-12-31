@@ -94,7 +94,7 @@ module RailsErrorDashboard
       return false if days.blank?
 
       key = [ "red/retention_overdue", days, Services::AnalyticsCacheManager.generation ].join("/")
-      Rails.cache.fetch(key, expires_in: 1.hour) do
+      Services::DashboardCache.fetch(key, expires_in: 1.hour) do
         RetentionCleanupJob.expired_scope((days + RETENTION_GRACE_DAYS).days.ago).exists?
       end
     rescue StandardError
@@ -223,6 +223,24 @@ module RailsErrorDashboard
       tag.span(class: [ "badge", badge, css ].compact) do
         safe_join([ tag.i(class: "bi #{icon}"), " ", label || platform.presence || "API" ])
       end
+    end
+
+    # Pagy's "Displaying items 1,201-1,225 of 1,234 in total", in Pagy's words
+    # and with RED's separators: Pagy::Offset#info_tag writes the numbers raw.
+    # The words' plural form still comes from the number.
+    # @param pagy [Pagy::Offset]
+    # @return [String] HTML
+    def red_pager_info(pagy)
+      count = pagy.count
+      return pagy.info_tag if count.nil? || count < 1_000
+
+      key = pagy.in == count ? "single_page" : "multiple_pages"
+      text = Pagy::I18n.translate("pagy.info_tag.#{key}",
+        item_name: Pagy::I18n.translate("pagy.item_name", count: count),
+        count: red_number(count), from: red_number(pagy.from), to: red_number(pagy.to))
+      %(<span class="pagy info">#{text}</span>)
+    rescue StandardError
+      pagy.info_tag
     end
 
     # Returns platform-specific color class
@@ -403,16 +421,7 @@ module RailsErrorDashboard
 
       content_tag(
         :span,
-        # Interpolated, not concatenated: several languages put the equivalent
-        # of "ago" before the duration, and some inflect it.
-        #
-        # NOTE: time_ago_in_words is Rails' own helper and translates through
-        # the HOST app's I18n, not RED's. In practice the browser replaces this
-        # text immediately (see formatRelativeTime in the layout) and it only
-        # shows for non-JS clients, so a host/dashboard locale mismatch here is
-        # cosmetic and brief. Phase 3 localizes the JS side, which is what
-        # users actually see.
-        red_t("red.time.ago", duration: time_ago_in_words(time)),  # Fallback for non-JS browsers
+        red_time_ago(time),  # Fallback for non-JS browsers
         class: "local-time-ago",
         data: {
           utc: iso_time

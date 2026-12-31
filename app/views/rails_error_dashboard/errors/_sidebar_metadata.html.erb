@@ -6,7 +6,7 @@
         <div class="card-body">
           <div class="mb-3">
             <small class="metadata-label d-block mb-1"><%= red_t("red.errors.sidebar.occurrence_count") %></small>
-            <span class="badge bg-primary fs-5"><%= error.occurrence_count %>x</span>
+            <span class="badge bg-primary fs-5"><%= red_number(error.occurrence_count) %>x</span>
             <% if error.occurrence_count > 1 %>
               <br><small class="text-muted"><%= red_tp("red.errors.sidebar.occurred_times", count: error.occurrence_count) %></small>
             <% end %>
@@ -375,25 +375,25 @@
                       <small class="text-muted"><%= red_t("red.errors.sidebar.health.memory_rss") %></small>
                       <% mem = pm[:rss_mb].to_f %>
                       <code class="ms-1 text-<%= mem > 1024 ? 'danger' : mem > 512 ? 'warning' : 'success' %>">
-                        <%= mem %> MB
+                        <%= red_number(mem) %> MB
                       </code>
                     </div>
                     <% if pm[:swap_mb].to_f > 0 %>
                       <div class="mb-1">
                         <small class="text-muted"><%= red_t("red.errors.sidebar.health.process_swap") %></small>
-                        <code class="ms-1 text-danger"><%= pm[:swap_mb] %> MB</code>
+                        <code class="ms-1 text-danger"><%= red_number(pm[:swap_mb]) %> MB</code>
                       </div>
                     <% end %>
                     <% if pm[:rss_peak_mb] %>
                       <div class="mb-1">
                         <small class="text-muted"><%= red_t("red.errors.sidebar.health.peak_rss") %></small>
-                        <code class="ms-1"><%= pm[:rss_peak_mb] %> MB</code>
+                        <code class="ms-1"><%= red_number(pm[:rss_peak_mb]) %> MB</code>
                       </div>
                     <% end %>
                     <% if pm[:os_threads] %>
                       <div class="mb-1">
                         <small class="text-muted"><%= red_t("red.errors.sidebar.health.os_threads") %></small>
-                        <code class="ms-1"><%= pm[:os_threads] %></code>
+                        <code class="ms-1"><%= red_number(pm[:os_threads]) %></code>
                         <% if health[:thread_count] %>
                           <small class="text-muted ms-1"><%= red_t("red.errors.sidebar.health.ruby_threads", count: health[:thread_count]) %></small>
                         <% end %>
@@ -404,13 +404,13 @@
                       <small class="text-muted"><%= red_t("red.errors.sidebar.health.memory_rss") %></small>
                       <% mem = health[:process_memory_mb].to_f %>
                       <code class="ms-1 text-<%= mem > 1024 ? 'danger' : mem > 512 ? 'warning' : 'success' %>">
-                        <%= mem %> MB
+                        <%= red_number(mem) %> MB
                       </code>
                     </div>
                     <% if health[:thread_count] %>
                       <div class="mb-1">
                         <small class="text-muted"><%= red_t("red.errors.sidebar.health.threads") %></small>
-                        <code class="ms-1"><%= health[:thread_count] %></code>
+                        <code class="ms-1"><%= red_number(health[:thread_count]) %></code>
                       </div>
                     <% end %>
                   <% end %>
@@ -421,7 +421,7 @@
                       <small class="text-muted"><%= red_t("red.errors.sidebar.health.file_descriptors") %></small>
                       <% fd_pct = fd[:utilization_pct].to_f %>
                       <code class="ms-1 text-<%= fd_pct > 80 ? 'danger' : fd_pct > 60 ? 'warning' : 'success' %>">
-                        <%= fd[:open] %> / <%= fd[:limit] %> (<%= fd_pct %>%)
+                        <%= red_number(fd[:open]) %> / <%= red_number(fd[:limit]) %> (<%= red_number(fd_pct) %>%)
                       </code>
                     </div>
                   <% end %>
@@ -432,9 +432,9 @@
                       <small class="text-muted"><%= red_t("red.errors.sidebar.health.load_average") %></small>
                       <% lr = sl[:load_ratio].to_f %>
                       <code class="ms-1 text-<%= lr > 2.0 ? 'danger' : lr > 1.0 ? 'warning' : 'success' %>">
-                        <%= sl[:load_1m] %><% if sl[:cpu_count] %> / <%= sl[:cpu_count] %> CPUs<% end %>
+                        <%= red_number(sl[:load_1m]) %><% if sl[:cpu_count] %> / <%= sl[:cpu_count] %> CPUs<% end %>
                       </code>
-                      <small class="text-muted ms-1">(5m: <%= sl[:load_5m] %>, 15m: <%= sl[:load_15m] %>)</small>
+                      <small class="text-muted ms-1">(5m: <%= red_number(sl[:load_5m]) %>, 15m: <%= red_number(sl[:load_15m]) %>)</small>
                     </div>
                   <% end %>
 
@@ -444,13 +444,13 @@
                       <small class="text-muted"><%= red_t("red.errors.sidebar.health.system_memory") %></small>
                       <% used_pct = sm[:used_pct].to_f %>
                       <code class="ms-1 text-<%= used_pct > 90 ? 'danger' : used_pct > 80 ? 'warning' : 'success' %>">
-                        <%= sm[:available_mb] %> MB free / <%= sm[:total_mb] %> MB (<%= used_pct %>% used)
+                        <%= red_number(sm[:available_mb]) %> MB free / <%= red_number(sm[:total_mb]) %> MB (<%= red_number(used_pct) %>% used)
                       </code>
                     </div>
                     <% if sm[:swap_used_mb].to_i > 0 %>
                       <div class="mb-1">
                         <small class="text-muted"><%= red_t("red.errors.sidebar.health.system_swap") %></small>
-                        <code class="ms-1 text-danger"><%= sm[:swap_used_mb] %> MB used</code>
+                        <code class="ms-1 text-danger"><%= red_number(sm[:swap_used_mb]) %> MB used</code>
                       </div>
                     <% end %>
                   <% end %>
@@ -460,7 +460,7 @@
                     <div class="mb-1">
                       <small class="text-muted"><%= red_t("red.errors.sidebar.health.tcp_connections") %></small>
                       <code class="ms-1">
-                        <%= tcp[:established] %> established<% if tcp[:close_wait].to_i > 0 %>, <span class="text-danger"><%= tcp[:close_wait] %> close_wait</span><% end %><% if tcp[:time_wait].to_i > 0 %>, <span class="text-warning"><%= tcp[:time_wait] %> time_wait</span><% end %>
+                        <%= red_number(tcp[:established]) %> established<% if tcp[:close_wait].to_i > 0 %>, <span class="text-danger"><%= red_number(tcp[:close_wait]) %> close_wait</span><% end %><% if tcp[:time_wait].to_i > 0 %>, <span class="text-warning"><%= red_number(tcp[:time_wait]) %> time_wait</span><% end %>
                       </code>
                     </div>
                   <% end %>
@@ -468,11 +468,11 @@
                   <% if health[:gc] %>
                     <div class="mb-1">
                       <small class="text-muted"><%= red_t("red.errors.sidebar.health.gc_live_objects") %></small>
-                      <code class="ms-1"><%= begin; number_with_delimiter(health[:gc][:heap_live_slots]); rescue; health[:gc][:heap_live_slots]; end %></code>
+                      <code class="ms-1"><%= red_number(health[:gc][:heap_live_slots]) %></code>
                     </div>
                     <div class="mb-1">
                       <small class="text-muted"><%= red_t("red.errors.sidebar.health.major_gc_runs") %></small>
-                      <code class="ms-1"><%= health[:gc][:major_gc_count] %></code>
+                      <code class="ms-1"><%= red_number(health[:gc][:major_gc_count]) %></code>
                     </div>
                   <% end %>
 
@@ -491,7 +491,7 @@
                     <div class="mb-1">
                       <small class="text-muted"><%= red_t("red.errors.sidebar.health.connection_pool") %></small>
                       <code class="ms-1">
-                        <%= cp[:busy] %>/<%= cp[:size] %> busy, <%= cp[:idle] %> idle<% if cp[:dead].to_i > 0 %>, <span class="text-danger"><%= cp[:dead] %> dead</span><% end %><% if cp[:waiting].to_i > 0 %>, <span class="text-warning"><%= cp[:waiting] %> waiting</span><% end %>
+                        <%= red_number(cp[:busy]) %>/<%= red_number(cp[:size]) %> busy, <%= red_number(cp[:idle]) %> idle<% if cp[:dead].to_i > 0 %>, <span class="text-danger"><%= red_number(cp[:dead]) %> dead</span><% end %><% if cp[:waiting].to_i > 0 %>, <span class="text-warning"><%= red_number(cp[:waiting]) %> waiting</span><% end %>
                       </code>
                     </div>
                   <% end %>
@@ -501,7 +501,7 @@
                     <div class="mb-1">
                       <small class="text-muted"><%= red_t("red.errors.sidebar.health.puma_threads") %></small>
                       <code class="ms-1">
-                        <%= ps[:running] %>/<%= ps[:max_threads] %> running, <%= ps[:pool_capacity] %> capacity<% if ps[:backlog].to_i > 0 %>, <span class="text-warning"><%= ps[:backlog] %> backlog</span><% end %>
+                        <%= red_number(ps[:running]) %>/<%= red_number(ps[:max_threads]) %> running, <%= red_number(ps[:pool_capacity]) %> capacity<% if ps[:backlog].to_i > 0 %>, <span class="text-warning"><%= red_number(ps[:backlog]) %> backlog</span><% end %>
                       </code>
                     </div>
                   <% end %>
@@ -513,11 +513,11 @@
                       <code class="ms-1">
                         <% case jq[:adapter] %>
                         <% when "sidekiq" %>
-                          <%= jq[:enqueued] %> enqueued, <%= jq[:workers] %> workers<% if jq[:dead].to_i > 0 %>, <span class="text-danger"><%= jq[:dead] %> dead</span><% end %><% if jq[:retry].to_i > 0 %>, <span class="text-warning"><%= jq[:retry] %> retry</span><% end %>
+                          <%= red_number(jq[:enqueued]) %> enqueued, <%= red_number(jq[:workers]) %> workers<% if jq[:dead].to_i > 0 %>, <span class="text-danger"><%= red_number(jq[:dead]) %> dead</span><% end %><% if jq[:retry].to_i > 0 %>, <span class="text-warning"><%= red_number(jq[:retry]) %> retry</span><% end %>
                         <% when "solid_queue" %>
-                          <%= jq[:ready] %> ready, <%= jq[:claimed] %> claimed, <%= jq[:scheduled] %> scheduled<% if jq[:failed].to_i > 0 %>, <span class="text-danger"><%= jq[:failed] %> failed</span><% end %><% if jq[:blocked].to_i > 0 %>, <span class="text-warning"><%= jq[:blocked] %> blocked</span><% end %>
+                          <%= red_number(jq[:ready]) %> ready, <%= red_number(jq[:claimed]) %> claimed, <%= red_number(jq[:scheduled]) %> scheduled<% if jq[:failed].to_i > 0 %>, <span class="text-danger"><%= red_number(jq[:failed]) %> failed</span><% end %><% if jq[:blocked].to_i > 0 %>, <span class="text-warning"><%= red_number(jq[:blocked]) %> blocked</span><% end %>
                         <% when "good_job" %>
-                          <%= jq[:queued] %> queued, <%= jq[:finished] %> finished<% if jq[:errored].to_i > 0 %>, <span class="text-danger"><%= jq[:errored] %> errored</span><% end %>
+                          <%= red_number(jq[:queued]) %> queued, <%= red_number(jq[:finished]) %> finished<% if jq[:errored].to_i > 0 %>, <span class="text-danger"><%= red_number(jq[:errored]) %> errored</span><% end %>
                         <% end %>
                       </code>
                     </div>
@@ -528,16 +528,16 @@
                     <div class="mb-1">
                       <small class="text-muted"><%= red_t("red.errors.sidebar.health.vm_cache_invalidations") %></small>
                       <% invals = vm[:constant_cache_invalidations].to_i %>
-                      <code class="ms-1 <%= 'text-danger' if invals > 10_000 %>"><%= begin; number_with_delimiter(invals); rescue; invals; end %></code>
+                      <code class="ms-1 <%= 'text-danger' if invals > 10_000 %>"><%= red_number(invals) %></code>
                     </div>
                     <div class="mb-1">
                       <small class="text-muted"><%= red_t("red.errors.sidebar.health.vm_cache_misses") %></small>
-                      <code class="ms-1"><%= begin; number_with_delimiter(vm[:constant_cache_misses]); rescue; vm[:constant_cache_misses]; end %></code>
+                      <code class="ms-1"><%= red_number(vm[:constant_cache_misses]) %></code>
                     </div>
                     <% if vm[:shape_cache_size] %>
                       <div class="mb-1">
                         <small class="text-muted"><%= red_t("red.errors.sidebar.health.shape_cache_size") %></small>
-                        <code class="ms-1"><%= begin; number_with_delimiter(vm[:shape_cache_size]); rescue; vm[:shape_cache_size]; end %></code>
+                        <code class="ms-1"><%= red_number(vm[:shape_cache_size]) %></code>
                       </div>
                     <% end %>
                   <% end %>
@@ -547,26 +547,26 @@
                     <% if yj[:compiled_iseq_count] || yj[:compiled_block_count] %>
                       <div class="mb-1">
                         <small class="text-muted"><%= red_t("red.errors.sidebar.health.yjit_compiled") %></small>
-                        <code class="ms-1"><%= yj[:compiled_iseq_count] %> iseqs / <%= yj[:compiled_block_count] %> blocks</code>
+                        <code class="ms-1"><%= red_number(yj[:compiled_iseq_count]) %> iseqs / <%= red_number(yj[:compiled_block_count]) %> blocks</code>
                       </div>
                     <% end %>
                     <% if yj[:invalidation_count] %>
                       <div class="mb-1">
                         <small class="text-muted"><%= red_t("red.errors.sidebar.health.yjit_invalidations") %></small>
                         <% yj_invals = yj[:invalidation_count].to_i %>
-                        <code class="ms-1 <%= 'text-danger' if yj_invals > 100 %>"><%= yj_invals %></code>
+                        <code class="ms-1 <%= 'text-danger' if yj_invals > 100 %>"><%= red_number(yj_invals) %></code>
                       </div>
                     <% end %>
                     <% if yj[:code_region_size] %>
                       <div class="mb-1">
                         <small class="text-muted"><%= red_t("red.errors.sidebar.health.yjit_code_size") %></small>
-                        <code class="ms-1"><%= (yj[:code_region_size].to_f / 1024).round(1) %> KB</code>
+                        <code class="ms-1"><%= red_number((yj[:code_region_size].to_f / 1024).round(1)) %> KB</code>
                       </div>
                     <% end %>
                     <% if yj[:compile_time_ns] %>
                       <div class="mb-1">
                         <small class="text-muted"><%= red_t("red.errors.sidebar.health.yjit_compile_time") %></small>
-                        <code class="ms-1"><%= (yj[:compile_time_ns].to_f / 1_000_000).round(2) %> ms</code>
+                        <code class="ms-1"><%= red_number((yj[:compile_time_ns].to_f / 1_000_000).round(2)) %> ms</code>
                       </div>
                     <% end %>
                   <% end %>

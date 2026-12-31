@@ -27,7 +27,14 @@ module RailsErrorDashboard
       # :params, which is covered here.
       CONTEXT_PARAM_KEYS = %i[params additional_context metadata].freeze
 
+      # A capture is RED's own work, so the host's breadcrumb trail is set aside
+      # from start to end (hardening-1-0-rc2/REQ-121). The host code it calls
+      # (custom_fingerprint, plugins, callbacks, subscribers) gets it back.
       def self.call(exception, context = {})
+        Services::BreadcrumbCollector.without_trail { admit(exception, context) }
+      end
+
+      def self.admit(exception, context)
         # Filter FIRST (ignore list + static sampling) so ignored exceptions
         # never count toward storm state. _pre_filtered prevents the sync path
         # from re-rolling the sampling dice (rate would square otherwise).
@@ -70,6 +77,7 @@ module RailsErrorDashboard
           context = at_report_time(context) if Services::CaptureWriteGuard.transaction_open?
           Services::CaptureWriteGuard.defer { dispatch(exception, context) }
         else
+          Services::CaptureWriteGuard.send_host_begin
           dispatch(exception, context)
         end
       # ScriptError too: NotImplementedError (a queue adapter that can't do
@@ -81,6 +89,7 @@ module RailsErrorDashboard
         end
         nil
       end
+      private_class_method :admit
 
       def self.dispatch(exception, context)
         if RailsErrorDashboard.configuration.async_logging
@@ -105,7 +114,10 @@ module RailsErrorDashboard
 
         config = RailsErrorDashboard.configuration
         context = context.merge(_serialized_breadcrumbs: report_trail) if config.enable_breadcrumbs
-        context = context.merge(_serialized_system_health: Services::SystemHealthSnapshot.capture) if config.enable_system_health
+        if config.enable_system_health
+          Services::CaptureWriteGuard.send_host_begin # a queue in the host's database is counted with SQL
+          context = context.merge(_serialized_system_health: Services::SystemHealthSnapshot.capture)
+        end
         context
       end
       private_class_method :at_report_time
@@ -162,7 +174,7 @@ module RailsErrorDashboard
         # "password=[FILTERED]" are different fingerprints.
         #
         # application_id is deliberately absent. Resolving it means
-        # Application.find_or_create_by_name -- a DB write -- and this runs on
+        # FindOrCreateApplication -- a DB write -- and this runs on
         # the request thread, where the gem promises no I/O. The worker
         # completes the hash with the application resolved, exactly as
         # FlushStormCounts#canonical_hash does for storm counts -- except for a
@@ -220,6 +232,10 @@ module RailsErrorDashboard
         end
         context = context.merge(_app_version: capture_app_version) unless context.key?(:_app_version)
         context = context.merge(_git_sha: capture_git_sha) unless context.key?(:_git_sha)
+        # The root this backtrace's paths are under: a worker on the next
+        # release has another (hardening-1-0-rc2/REQ-154).
+        root = Services::BacktraceProcessor.rails_root_prefix
+        context = context.merge(_root: Services::EncodingSanitizer.scrub(root)) if root
 
         # Storm shedding: :lite captures skip ALL pre-enqueue context harvest —
         # this is request-thread CPU, the most valuable thing to shed.
@@ -561,11 +577,18 @@ module RailsErrorDashboard
       # true) isn't the host's request: it keeps the pool's own wait, and a
       # connection timeout there is retried (maintainer's decision,
       # 2026-11-24).
+      #
+      # Its writes have one time limit between them for SQLite's write lock,
+      # before Rails 8: as long as it waits for a connection in the host's
+      # request, longer in RED's own job (hardening-1-0-rc2/REQ-130).
       def call
-        return capture if @worker || !RailsErrorDashboard.configuration.isolate_capture_writes
+        wait = @worker ? ErrorLogsRecord::WRITE_WAIT : Services::CaptureWriteGuard.connection_timeout
+        ErrorLogsRecord.with_write_wait(wait) do
+          next capture if @worker || !RailsErrorDashboard.configuration.isolate_capture_writes
 
-        Services::CaptureWriteGuard.allow_writes do
-          Services::CaptureWriteGuard.lease(ErrorLogsRecord) { capture }
+          Services::CaptureWriteGuard.allow_writes do
+            Services::CaptureWriteGuard.lease(ErrorLogsRecord) { capture }
+          end
         end
       end
 
@@ -600,12 +623,16 @@ module RailsErrorDashboard
 
         error_context = ValueObjects::ErrorContext.new(@context, @context[:source])
 
-        # Find or create application (cached lookup)
-        application = find_or_create_application
+        # When the application can't be looked up, the capture ends as after
+        # any failed write, in the rescue below: one failure line and nil, or a
+        # raise in a worker, whose job tries again. It isn't filed under another
+        # application (hardening-1-0-rc2/REQ-112), nor asked for twice: on a
+        # starved pool that waits twice, on the request's thread (REQ-21).
+        application = FindOrCreateApplication.call
         span&.set_attribute("rails_error_dashboard.application", application.name.to_s) if application.respond_to?(:name)
 
         # Build error attributes
-        truncated_backtrace = Services::BacktraceProcessor.truncate(@exception.backtrace)
+        truncated_backtrace = Services::BacktraceProcessor.truncate(@exception.backtrace, root: capture_root)
         attributes = {
           application_id: application.id,
           # The reported type wins over the reconstructed class: an async
@@ -716,14 +743,15 @@ module RailsErrorDashboard
 
         # Harvest breadcrumbs (if enabled and column exists)
         if !storm_lite && ErrorLog.column_names.include?("breadcrumbs") && RailsErrorDashboard.configuration.enable_breadcrumbs
-          # The envelope wins when there is one.
+          # The envelope wins when there is one, an empty one included.
           #
-          # An async capture harvests the REQUEST's trail before enqueue and
-          # carries it here; the worker thread running this job now has a
-          # buffer of its own (jobs get one, so a failing job has a trail), and
-          # harvesting that first would show the worker's activity in place of
-          # the request's. Draining the current thread stays the sync path, and
-          # still runs below so a worker's own buffer is not left to leak.
+          # An async capture, and one that waited for the host's transaction,
+          # took its trail when it was reported and carries it here. What is on
+          # this thread's trail by now is a worker's activity, or what the host
+          # has done since the report: not this error's, so it is neither
+          # stored nor taken from the error it does belong to
+          # (hardening-1-0-rc2/REQ-139). Whoever opened that trail closes it: a
+          # job's around_perform, a request's ErrorCatcher.
           serialized = @context[:_serialized_breadcrumbs] || @context["_serialized_breadcrumbs"]
 
           # A failing job's trail, snapshotted by the around_perform on its way
@@ -734,19 +762,12 @@ module RailsErrorDashboard
           job_trail = Thread.current[Subscribers::BreadcrumbSubscriber::JOB_TRAIL_KEY]
           Thread.current[Subscribers::BreadcrumbSubscriber::JOB_TRAIL_KEY] = nil
 
-          # Still unconditional: drains a worker's own buffer so it cannot leak.
-          current = Services::BreadcrumbCollector.harvest
-
-          # The envelope stays FIRST. An async capture carries the request's
-          # trail across the queue, and neither the worker's own buffer nor a
-          # snapshot may displace it.
           raw_breadcrumbs =
-            if serialized.is_a?(Array) && serialized.any?
+            if serialized.is_a?(Array)
               serialized
-            elsif job_trail.is_a?(Array) && job_trail.any?
-              job_trail
             else
-              current
+              current = Services::BreadcrumbCollector.harvest
+              job_trail.is_a?(Array) && job_trail.any? ? job_trail : current
             end
 
           if raw_breadcrumbs.is_a?(Array) && raw_breadcrumbs.any?
@@ -823,11 +844,15 @@ module RailsErrorDashboard
         # _application is the application found above. A new group is
         # validated against it, so the capture doesn't read the row it has just
         # read (hardening-1-0-rc2/REQ-99).
+        #
+        # _retry_limit is the one time limit for the retries of this write and
+        # of the occurrence's below (hardening-1-0-rc2/REQ-172).
         attributes = ErrorLog.clamp_text_attributes(attributes)
+        retry_limit = FindOrIncrementError::RetryLimit.new
         error_log = ErrorLog.find_or_increment_by_hash(
           error_hash,
           attributes.merge(error_hash: error_hash, _error_hash_v1: error_hash_v1, _context_fidelity: storm_lite ? "lite" : nil,
-                           _application: application)
+                           _application: application, _retry_limit: retry_limit)
         )
 
         # OTel: now that the error_log exists, attach its id + dedup flag + severity
@@ -857,10 +882,7 @@ module RailsErrorDashboard
             occurrence_attrs[:git_sha] = attributes[:git_sha] if occurrence_columns.include?("git_sha")
             occurrence_attrs[:capture_source] = capture_source if occurrence_columns.include?("capture_source")
             occurrence_attrs = Services::EncodingSanitizer.scrub_deep(occurrence_attrs)
-            occurrence = ErrorOccurrence.create(ErrorOccurrence.clamp_string_attributes(occurrence_attrs))
-            # This occurrence's own copy of the context the row just got. Never
-            # raises, so a failure here is never logged as the occurrence's.
-            RecordOccurrenceContext.call(occurrence, attributes) if occurrence.persisted?
+            store_occurrence(ErrorOccurrence.clamp_string_attributes(occurrence_attrs), attributes, retry_limit)
           rescue => e
             Services::CaptureFailureLog.report("Commands::LogError#capture (occurrence)", e, @exception) do
               "Failed to create error occurrence: #{e.message}"
@@ -917,6 +939,34 @@ module RailsErrorDashboard
       private :capture
 
       private
+
+      # The occurrence and its own copy of the context the error row just got, in
+      # one transaction (hardening-1-0-rc2/REQ-136; see RecordOccurrenceContext).
+      # A deadlock ends both on MySQL, so the occurrence is then written again,
+      # alone: its context is never worth it. And again, by the rule its group is
+      # written by (FindOrIncrementError#again?): until the capture's retry_limit
+      # is over, which its group's write may have started, but not once the
+      # write was done nor inside a caller's transaction
+      # (hardening-1-0-rc2/REQ-155, REQ-172). The first deadlock always gets a
+      # second try, or the group would count an event with no row: on PostgreSQL,
+      # which finds a deadlock after a second, the group's own uses up the time.
+      def store_occurrence(occurrence_attrs, attributes, retry_limit)
+        deadlocked = false
+        begin
+          written = false
+          ErrorOccurrence.write_transaction do
+            occurrence = ErrorOccurrence.create(occurrence_attrs)
+            RecordOccurrenceContext.call(occurrence, attributes) if occurrence.persisted? && !deadlocked
+            written = true
+          end
+        rescue ActiveRecord::Deadlocked
+          over = !retry_limit.left.positive?
+          raise if written || ErrorOccurrence.current_transaction.open? || (deadlocked && over)
+
+          deadlocked = true
+          retry
+        end
+      end
 
       # Dispatch notification if error is not muted and the throttle check passes.
       # Muted errors skip notifications but still fire plugin events/callbacks.
@@ -1060,24 +1110,13 @@ module RailsErrorDashboard
         ]
       end
 
-      # A connection timeout skips the fallback: Application.first would wait
-      # on the same starved pool for checkout_timeout again, on the request's
-      # thread (hardening-1-0-rc2, REQ-21). It reaches #call's rescue, which
-      # returns nil, or re-raises it in a worker so the job retries.
-      def find_or_create_application
-        Application.find_or_create_by_name(RailsErrorDashboard.resolved_application_name)
-      rescue ActiveRecord::ConnectionTimeoutError
-        raise
-      rescue => e
-        Services::CaptureFailureLog.report("Commands::LogError#find_or_create_application", e, @exception) do
-          "Failed to find/create application: #{e.message}"
-        end
-        # Fallback: try to find any application or create default
-        Application.first || Application.create!(name: "Default Application")
+      # Trigger notification callbacks for error logging: host code, on the
+      # host's trail.
+      def trigger_callbacks(error_log)
+        Services::BreadcrumbCollector.with_trail { run_callbacks_for(error_log) }
       end
 
-      # Trigger notification callbacks for error logging
-      def trigger_callbacks(error_log)
+      def run_callbacks_for(error_log)
         # Trigger general error_logged callbacks
         RailsErrorDashboard.configuration.notification_callbacks[:error_logged].each do |callback|
           callback.call(error_log)
@@ -1112,12 +1151,15 @@ module RailsErrorDashboard
           occurred_at: error_log.occurred_at
         }
 
-        # Emit general error_logged event
-        ActiveSupport::Notifications.instrument("error_logged.rails_error_dashboard", payload)
+        # The subscribers are host code, on the host's trail.
+        Services::BreadcrumbCollector.with_trail do
+          # Emit general error_logged event
+          ActiveSupport::Notifications.instrument("error_logged.rails_error_dashboard", payload)
 
-        # Emit critical_error event if this is a critical error
-        if error_log.critical?
-          ActiveSupport::Notifications.instrument("critical_error.rails_error_dashboard", payload)
+          # Emit critical_error event if this is a critical error
+          if error_log.critical?
+            ActiveSupport::Notifications.instrument("critical_error.rails_error_dashboard", payload)
+          end
         end
       rescue => e
         # AS::Notifications re-raises subscriber exceptions to the instrumenting
@@ -1196,6 +1238,14 @@ module RailsErrorDashboard
       rescue => e
         RailsErrorDashboard::Logger.debug("Failed to build cause JSON from context: #{e.message}")
         nil
+      end
+
+      # "#{Rails.root}/" where the error was raised, as call_async sent it: this
+      # process's own for a synchronous capture, and for a job queued before the
+      # root travelled (hardening-1-0-rc2/REQ-154).
+      def capture_root
+        root = context_value(:_root)
+        root.is_a?(String) && root.end_with?("/") ? root : Services::BacktraceProcessor.rails_root_prefix
       end
 
       # The error type as REPORTED, carried across the queue by

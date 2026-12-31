@@ -136,12 +136,26 @@ module RailsErrorDashboard
         # host's repository for a file that is not there.
         return false if gem_code?(file_path) || ruby_code?(file_path)
 
+        # Outside Rails.root, in its release directory: an engine or a script
+        # deployed with the app (hardening-1-0-rc2/REQ-147), or an engine
+        # elsewhere (hardening-1-0-rc2/REQ-175)
+        return true if file_path.start_with?("../")
+
         # Match /app/ or app/ (shortened paths start without leading /), and
         # the other host directories a Rails.root-relative frame can start with
         return true if file_path.include?("/app/") || file_path.start_with?("app/", "config/", "db/")
 
         # Match /lib/ or lib/ (the host's lib/, gems and stdlib excluded above)
-        file_path.include?("/lib/") || file_path.start_with?("lib/")
+        return true if file_path.include?("/lib/") || file_path.start_with?("lib/")
+
+        engine_file?(file_path)
+      end
+
+      # A file outside Rails.root that is in neither app/ nor lib/, such as an
+      # engine's config/routes.rb, is stored with its full path
+      # (hardening-1-0-rc2/REQ-175)
+      def engine_file?(file_path)
+        file_path.start_with?("/") && !BacktraceProcessor.engine_file(file_path).nil?
       end
 
       def ruby_code?(file_path)
@@ -165,11 +179,18 @@ module RailsErrorDashboard
         # gems/activerecord-8.0.4/lib/... → activerecord/lib/...
         if (gem = GEM_FILE.match(file_path))
           "#{gem[:directory].sub(GEM_VERSION, "")}/#{gem[:path]}"
+        # ../../engines/bill/lib/bill.rb stays whole: cut at lib/, it would lose
+        # the engine's name and read as the host's lib/bill.rb
+        elsif file_path.start_with?("../") && !ruby_code?(file_path)
+          file_path
         # /path/to/app/controllers/... → app/controllers/...
         elsif file_path.include?("/app/")
           file_path.split("/app/").last.prepend("app/")
         elsif file_path.include?("/lib/") && !ruby_code?(file_path)
           file_path.split("/lib/").last.prepend("lib/")
+        # An engine's config/routes.rb: its name alone would read as the host's
+        elsif !ruby_code?(file_path) && engine_file?(file_path)
+          file_path
         # Already relative to Rails.root, as BacktraceProcessor stores the app's frames
         # (not /..., C:/... or uri:...)
         elsif !file_path.match?(%r{\A(?:/|\w+:)}) && !ruby_code?(file_path) && !gem_code?(file_path)

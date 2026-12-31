@@ -6,7 +6,7 @@ module RailsErrorDashboard
     #
     # This query analyzes error occurrences to find patterns of errors
     # that happen within the same time window, which can indicate:
-    # - Cascading failures (one error causes another)
+    # - Cascades (one error often follows another)
     # - Related errors from the same underlying issue
     # - Correlated errors from the same feature/endpoint
     #

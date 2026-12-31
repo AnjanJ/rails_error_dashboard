@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "bigdecimal"
 require "i18n"
 
 module RailsErrorDashboard
@@ -207,6 +208,59 @@ module RailsErrorDashboard
     # (Simple::Implementation::MUTEX). Reaching for that constant would couple
     # this to an internal name; RED holds its own, which is equivalent because
     # it guards writes to this backend's own translations hash.
+    # The numbers RED writes, in RED's own format (hardening-1-0-rc2/REQ-142).
+    # Always grouped from 1,000 and by three digits, as every locale RED ships
+    # does; one that groups otherwise needs its rule here.
+    #
+    # @param locale [String, Symbol]
+    # @param number [Numeric]
+    # @param precision [Integer, nil] decimals to write, or as many as it has
+    # @return [String]
+    def format_number(locale, number, precision: nil)
+      text = plain_number(number, precision)
+      # NaN, Infinity and 1.0e-05 have no digits to group.
+      whole, fraction = text.match(/\A(-?\d+)(?:\.(\d+))?\z/)&.captures
+      return text unless whole
+
+      if whole.delete_prefix("-").length > 3
+        whole = whole.gsub(/(\d)(?=(?:\d{3})+\z)/) { "#{$1}#{number_mark(locale, :delimiter, ",")}" }
+      end
+      fraction ? "#{whole}#{number_mark(locale, :decimal, ".")}#{fraction}" : whole
+    end
+
+    # A number in a string is written as red_number writes it: an Integer as
+    # %{count}, and any number with decimals. Not another Integer: %{id} is one,
+    # and "#1,234" would be wrong. The plural form was chosen before this, from
+    # the number itself.
+    def interpolate(locale, subject, values = ::I18n::EMPTY_HASH)
+      written = values.select { |name, value| decimal?(value) || (name == :count && value.is_a?(Integer)) }
+      values = values.merge(written.transform_values { |value| format_number(locale, value) }) if written.any?
+      super
+    end
+    protected :interpolate
+
+    def decimal?(value)
+      value.is_a?(Float) || value.is_a?(BigDecimal)
+    end
+    private :decimal?
+
+    def plain_number(number, precision)
+      return format("%.#{precision}f", number) if precision
+
+      number.is_a?(BigDecimal) ? number.to_s("F") : number.to_s
+    end
+    private :plain_number
+
+    # A locale without the key takes English's, as its other strings do.
+    def number_mark(locale, mark, default)
+      [ locale.to_s.to_sym, :en ].each do |name|
+        stored = translations.dig(name, :red, :number, mark)
+        return stored if stored.is_a?(String)
+      end
+      default
+    end
+    private :number_mark
+
     STORE_MUTEX = Mutex.new
     private_constant :STORE_MUTEX
   end

@@ -47,6 +47,14 @@ Every batch action needs the dashboard login, and anyone who can log in can use 
   add `per_page=100` to the URL (100 is the most), or use the console.
 - **No transaction.** Each error is saved on its own. If one fails partway through, the ones before
   it stay changed.
+- **Two deletes of the same errors at the same time can both announce them.** When two people delete
+  the same errors at once, `on_errors_batch_deleted` can come twice for the same IDs, and both can see
+  them counted as deleted. The errors are deleted once. A plugin that must act once should ignore an ID it
+  has already had.
+- **A delete can fail on a MySQL deadlock** when errors are being captured heavily at that moment. RED
+  tries once more; if that fails too, the dashboard says the delete failed and says how many errors went.
+  Delete the rest again when it is quieter. See
+  [A Deadlock on MySQL](/rails_error_dashboard/docs/reference/troubleshooting/#a-deadlock-on-mysql).
 
 ---
 
@@ -134,6 +142,9 @@ The message after "Batch operation failed:" says why:
 - **Invalid action type**: `action_type` wasn't `resolve`, `mute`, `unmute` or `delete`.
 - **Failed to resolve N errors** (or mute, unmute): saving those errors raised.
 - Anything else is the message of an exception that stopped the whole batch.
+
+When a delete fails after some errors have gone, the message is "Batch operation failed after deleting 40
+errors:" and the reason. Those 40 can't be recovered; the others can be deleted again.
 
 RED logs the details when `config.log_level` is `:error` or lower, and `:error` is the default from
 1.0.0-rc.2. If your initializer sets `config.log_level = :silent`, as the installer wrote it before

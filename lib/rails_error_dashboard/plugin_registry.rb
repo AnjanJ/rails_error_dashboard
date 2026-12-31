@@ -68,14 +68,17 @@ module RailsErrorDashboard
         plugins.find { |p| name_of(p) == plugin_name }
       end
 
-      # Dispatch an event to all registered plugins
+      # Dispatch an event to all registered plugins. A plugin is host code:
+      # what it does is on the host's trail (hardening-1-0-rc2/REQ-121).
       # @param event_name [Symbol] The event name (e.g., :on_error_logged)
       # @param args [Array] Arguments to pass to the event handler
       def dispatch(event_name, *args)
-        plugins.each do |plugin|
-          next unless enabled?(plugin)
+        Services::BreadcrumbCollector.with_trail do
+          plugins.each do |plugin|
+            next unless enabled?(plugin)
 
-          plugin.safe_execute(event_name, *args)
+            plugin.safe_execute(event_name, *args)
+          end
         end
       end
 

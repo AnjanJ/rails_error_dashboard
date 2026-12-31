@@ -38,6 +38,23 @@ module RailsErrorDashboard
       # How long an open group may go unseen before a capture starts a new one.
       GROUP_WINDOW = 24.hours
 
+      # The longest pause before a refused write is tried again, in seconds.
+      RETRY_PAUSE = 0.01
+
+      # The time in which a capture may begin to write again what the database
+      # refused: as long as it may wait for a connection, counted from the first
+      # refusal. One per capture. LogError hands the same one to the group's
+      # write and to the occurrence's (hardening-1-0-rc2/REQ-172). It bounds the
+      # tries after each write's second: a first refusal always gets that one.
+      class RetryLimit
+        # Seconds left, none or less once it is over. The first call starts it.
+        def left
+          now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+          @ends_at ||= now + Services::CaptureWriteGuard.connection_timeout
+          @ends_at - now
+        end
+      end
+
       def self.call(error_hash, attributes = {})
         new(error_hash, attributes).call
       end
@@ -56,21 +73,76 @@ module RailsErrorDashboard
 
       # attributes[:_error_hash_v1] is the same capture's rc.1 hash, if any.
       # The lookups fall back to it, and a group found by it moves to
-      # error_hash (REQ-5).
+      # error_hash (REQ-5). attributes[:_retry_limit] is the capture's
+      # RetryLimit; a caller with no other write to share it with leaves it out.
       def initialize(error_hash, attributes = {})
         @error_hash = error_hash
         @attributes = attributes
+        @retry_limit = attributes[:_retry_limit] || RetryLimit.new
         v1 = attributes[:_error_hash_v1]
         @error_hash_v1 = v1.present? && v1 != error_hash ? v1 : nil
       end
 
+      # A capture can come to hold two groups, in an order it can't choose: it
+      # reopens one and counts on another that holds the same identity, or waits
+      # for one that is resolved meanwhile and reopens another. A writer that
+      # takes both by id then deadlocks with it, and when the database ends the
+      # capture, the error would be lost. So it is written again: what it wrote
+      # was rolled back, and nothing else has happened yet. The occurrence row,
+      # the notifications and the callbacks come after this returns
+      # (hardening-1-0-rc2/REQ-110).
+      #
+      # The same, once, when the unique index refused it because of a group that
+      # was gone by the time the capture looked for it: a delete had it
+      # (hardening-1-0-rc2/REQ-134). Nothing is in the way of the second try.
+      #
+      # SQLite before Rails 8 can refuse it many times over; write_transaction
+      # runs it again for that (hardening-1-0-rc2/REQ-130).
+      #
+      # Not when the write was done and something after it raised (a commit
+      # callback): writing it again would count it twice. Nor inside a caller's
+      # transaction, which the deadlock ended too.
       def call
-        ErrorLog.transaction do
-          move_to_current_hash(find_or_create)
+        begin
+          written = false
+          ErrorLog.write_transaction do
+            move_to_current_hash(find_or_create).tap { written = true }
+          end
+        rescue ActiveRecord::Deadlocked, ActiveRecord::RecordNotUnique => error
+          raise if written || ErrorLog.current_transaction.open? || !again?(error)
+
+          retry
         end
       end
 
       private
+
+      # Whether a refused write is tried again. One that deadlocks again is, for
+      # as long as a capture may wait for a connection, counted from the first
+      # refusal: beside deletes that never pause, MySQL ended 1 in 1,000
+      # captures twice in a row (hardening-1-0-rc2/REQ-155). No try begins after
+      # that time. The first refusal starts it, and always has its second try: a
+      # capture PostgreSQL ended, a second after it began to wait, has one too.
+      #
+      # It pauses before it says yes, for a random time. Two captures that look
+      # for their groups both lock the gap the other's INSERT needs, and the one
+      # that is ended takes it again if it comes straight back: they ended each
+      # other up to eleven times, until the time was nearly over. With a pause of
+      # up to 10 ms, four at most; with 2 ms, six.
+      def again?(error)
+        left = @retry_limit.left
+        return false unless left.positive?
+        unless error.is_a?(ActiveRecord::Deadlocked)
+          return false if @refused
+
+          @refused = true
+        end
+        first = !@paused
+        @paused = true
+        sleep(rand * [ RETRY_PAUSE, left ].min)
+        # A pause can take longer than it was asked to.
+        first || @retry_limit.left.positive?
+      end
 
       def find_or_create
         # Priority 0: a wont_fix row absorbs its recurrences, at any age
@@ -105,7 +177,7 @@ module RailsErrorDashboard
       def move_to_current_hash(error)
         return error unless @error_hash_v1 && error&.error_hash == @error_hash_v1
 
-        ErrorLog.transaction(requires_new: true) { error.update_columns(error_hash: @error_hash) }
+        ErrorLog.write_transaction(requires_new: true) { error.update_columns(error_hash: @error_hash) }
         error
       rescue ActiveRecord::RecordNotUnique
         error.error_hash = @error_hash_v1
@@ -247,6 +319,12 @@ module RailsErrorDashboard
         REFRESHED_REQUEST_IDENTITY.any? { |key| !@attributes[key].nil? }
       end
 
+      # The occurred_at a new group of this capture's gets. Taken once: the
+      # INSERT's bucket and the one the retry looks in must be the same day's.
+      def group_time
+        @group_time ||= clamped_group_time(@attributes[:occurred_at])
+      end
+
       # Less than GROUP_WINDOW old, so the group this creates can still be
       # found by its own recurrences if it is read by occurred_at (a NULL
       # last_seen_at), and its group_window bucket stays near today's.
@@ -322,7 +400,7 @@ module RailsErrorDashboard
         end
 
         begin
-          ErrorLog.transaction(requires_new: true) { error.update!(attrs) }
+          ErrorLog.write_transaction(requires_new: true) { error.update!(attrs) }
           error
         rescue ActiveRecord::RecordNotUnique
           group_window = error.respond_to?(:group_window) ? error.group_window : nil
@@ -371,7 +449,7 @@ module RailsErrorDashboard
 
         # Savepoint, as in create_new_or_retry: on PostgreSQL a unique
         # violation poisons the enclosing transaction.
-        ErrorLog.transaction(requires_new: true) { error.update!(attrs) }
+        ErrorLog.write_transaction(requires_new: true) { error.update!(attrs) }
         error.just_reopened = true
         error
       rescue ActiveRecord::RecordNotUnique
@@ -393,6 +471,10 @@ module RailsErrorDashboard
       def new_record_attributes
         attrs = @attributes.reject { |key, _| key.to_s.start_with?("_") }
         attrs = attrs.reverse_merge(resolved: false)
+        # The hash the group was looked up by, whatever the caller's attributes
+        # hold: under another, the next capture wouldn't find it
+        # (hardening-1-0-rc2/REQ-174).
+        attrs[:error_hash] = @error_hash if @error_hash.present?
 
         # The GROUP's occurred_at is clamped into the matching window, even
         # when the EVENT is older. A new row's last_seen_at is now, so the
@@ -402,7 +484,7 @@ module RailsErrorDashboard
         # mobile client flushing a queue it collected offline). The event's
         # true time is preserved on its occurrence row, which is what the
         # time-window queries read.
-        attrs[:occurred_at] = clamped_group_time(attrs[:occurred_at])
+        attrs[:occurred_at] = group_time
 
         if ErrorLog.column_names.include?("context_captured_at")
           attrs[:context_captured_at] ||= @attributes[:occurred_at] || Time.current
@@ -428,7 +510,7 @@ module RailsErrorDashboard
         # Savepoint: on PostgreSQL a unique-violation poisons the enclosing
         # transaction, and the retry lookups below would fail with "current
         # transaction is aborted" instead of finding the winner's row.
-        created = ErrorLog.transaction(requires_new: true) do
+        created = ErrorLog.write_transaction(requires_new: true) do
           # The block runs before the row is validated. It hands the row the
           # application the capture holds, where it carried one: `belongs_to`
           # otherwise reads that row again, one SELECT for every new group
@@ -504,11 +586,12 @@ module RailsErrorDashboard
         conflicting
       end
 
-      # The bucket this capture would have been stamped with -- the same value
-      # ErrorLog#set_group_window computes.
+      # The bucket this capture's new group is stamped with: the value
+      # ErrorLog#set_group_window computes, from the same clamped time. The
+      # event's own day is another one when it is older than the window
+      # (hardening-1-0-rc2/REQ-156).
       def window_for_attributes
-        basis = @attributes[:occurred_at] || Time.current
-        basis.utc.strftime("%Y-%m-%d")
+        group_time.utc.strftime("%Y-%m-%d")
       rescue StandardError
         nil
       end

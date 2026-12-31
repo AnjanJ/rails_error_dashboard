@@ -44,6 +44,11 @@ module RailsErrorDashboard
       policy.style_src_attr :unsafe_inline
     end
 
+    # The dashboard is RED's own work: what a page reads is not the host's
+    # activity, and leaves no breadcrumb (hardening-1-0-rc2/REQ-121). First of
+    # the around_actions, and after authentication, whose lambda is host code.
+    around_action :without_breadcrumbs
+
     # Render pagination in the dashboard's own locale, not the host app's.
     #
     # Pagy stores its locale in Thread.current[:pagy_locale] and never resets it
@@ -70,8 +75,8 @@ module RailsErrorDashboard
       render_dashboard_error(
         icon: "bi-exclamation-triangle",
         icon_style: "background: var(--status-warning-bg); color: var(--status-warning);",
-        title: "Something went wrong",
-        message: "The Error Dashboard encountered an issue displaying this page. Your application is unaffected.",
+        title: red_t("red.errors_page.internal_error.title"),
+        message: red_t("red.errors_page.internal_error.message"),
         detail: exception.message,
         status: :internal_server_error
       )
@@ -83,8 +88,8 @@ module RailsErrorDashboard
 
       render_dashboard_error(
         icon: "bi-search",
-        title: "The requested error was not found",
-        message: "It may have been deleted or the ID is invalid.",
+        title: red_t("red.errors_page.not_found.title"),
+        message: red_t("red.errors_page.not_found.message"),
         detail: exception.message,
         status: :not_found
       )
@@ -141,10 +146,25 @@ module RailsErrorDashboard
       redirect_to target, status: :see_other
     end
 
+    # The two calls <% cache %> makes. A store that raises is a miss here too:
+    # the fragment is rendered and the page answers (hardening-1-0-rc2/REQ-138).
+    # Public, as Rails' own are: the view calls them.
+    def read_fragment(key, options = nil)
+      Services::DashboardCache.guard("fragment read") { super }
+    end
+
+    def write_fragment(key, content, options = nil)
+      Services::DashboardCache.guard("fragment write", content) { super }
+    end
+
     DEFAULT_PER_PAGE = 25
     MAX_PER_PAGE = 100
 
     private
+
+    def without_breadcrumbs(&action)
+      Services::BreadcrumbCollector.without_trail(&action)
+    end
 
     # Set the dashboard's locale for this request and restore whatever was
     # there before.
@@ -157,14 +177,15 @@ module RailsErrorDashboard
     #    dashboard a source of the very leak it is fixing.
     # 2. around_action + ensure, not before_action. A before_action would strand
     #    the dashboard's locale on the thread for the host app's next request.
-    #    The ensure also covers the rescue_from handlers above, which still
-    #    render through the view layer.
+    #    The rescue_from handlers above run after that ensure, so
+    #    rescue_with_handler sets the locale again around them.
     # 3. RED's own locale is set on RailsErrorDashboard::Current, NOT via
     #    I18n.with_locale. RED translates through a private backend
     #    (I18nStore); touching the host's I18n.locale would mutate host global
     #    state for no benefit and re-introduce exactly the coupling #148 removed.
     #
-    # Pagy's locale and RED's are resolved independently: they ship different
+    # Pagy's locale and RED's follow the same choice, the session's and then the
+    # configured one, but are resolved independently: they ship different
     # dictionaries, so a locale RED can serve but Pagy cannot must still render
     # the UI translated, with English pagination, rather than raising.
     def with_dashboard_locale
@@ -175,6 +196,17 @@ module RailsErrorDashboard
     ensure
       Thread.current[:pagy_locale] = previous_pagy
       Current.locale = nil
+    end
+
+    # Rails calls this once the around_actions have ended, so the error page had
+    # lost the session's language (hardening-1-0-rc2/REQ-146). Around the handler,
+    # not the render: the handlers translate their titles before they render.
+    # A caller who has not authenticated gets one plain line, and their session
+    # is not read for it: a host's session store may be a database.
+    def rescue_with_handler(exception)
+      return super unless @dashboard_authenticated
+
+      with_dashboard_locale { super }
     end
 
     # The locale RED renders its own strings in. Resolved against the locales
@@ -213,11 +245,14 @@ module RailsErrorDashboard
       nil
     end
 
+    # The session's language, then the configured one, then English, as
+    # dashboard_locale above. The configured one is read raw, not through RED's
+    # locales: Pagy ships languages RED does not.
     def dashboard_pagy_locale
-      configured = RailsErrorDashboard.configuration.dashboard_locale.to_s.strip
-      return "en" if configured.empty?
+      wanted = (session_locale || RailsErrorDashboard.configuration.dashboard_locale).to_s.strip
+      return "en" if wanted.empty?
 
-      self.class.resolved_pagy_locales[configured] ||= resolve_pagy_locale(configured)
+      self.class.resolved_pagy_locales[wanted] ||= resolve_pagy_locale(wanted)
     rescue StandardError
       "en"
     end
@@ -226,10 +261,12 @@ module RailsErrorDashboard
     # key inside that YAML, so "EN" finds en.yml but then reads a nil dictionary
     # and raises mid-render. Match the shipped filenames case-insensitively and
     # fall back to English for anything Pagy cannot serve.
-    def resolve_pagy_locale(configured)
-      available = Pagy::I18n.pathnames.flat_map { |dir| Dir.glob(dir.join("*.yml")) }
-                              .map { |path| File.basename(path, ".yml") }
-      available.find { |locale| locale.casecmp?(configured) } || "en"
+    def resolve_pagy_locale(wanted)
+      # base: takes the directory as it is; in the pattern, a [ or { in the
+      # gem's path would be read as one (hardening-1-0-rc2/REQ-148).
+      available = Pagy::I18n.pathnames.flat_map { |dir| Dir.glob("*.yml", base: dir) }
+                              .map { |name| File.basename(name, ".yml") }
+      available.find { |locale| locale.casecmp?(wanted) } || "en"
     end
 
     def self.resolved_pagy_locales
@@ -280,6 +317,11 @@ module RailsErrorDashboard
         return
       end
 
+      # A rescue_from handler runs once the around_actions have ended.
+      without_breadcrumbs { render_error_page(icon: icon, title: title, message: message, detail: detail, icon_style: icon_style, status: status) }
+    end
+
+    def render_error_page(icon:, title:, message:, detail:, icon_style:, status:)
       set_common_view_variables
       error_html = <<~ERB
         <div class="red-empty-state" style="margin-top: var(--space-6);">
@@ -287,7 +329,7 @@ module RailsErrorDashboard
           <div class="red-empty-state-title">#{ERB::Util.html_escape(title)}</div>
           <div class="red-empty-state-message">#{ERB::Util.html_escape(message)}</div>
           #{"<div style=\"font-size: 12px; color: var(--text-tertiary); margin-top: var(--space-2); font-family: var(--font-mono);\">" + ERB::Util.html_escape(detail) + "</div>" if detail}
-          <a href="#{errors_path}" class="red-empty-state-cta" style="margin-top: var(--space-4);"><i class="bi bi-arrow-left"></i> Back to errors</a>
+          <a href="#{errors_path}" class="red-empty-state-cta" style="margin-top: var(--space-4);"><i class="bi bi-arrow-left"></i> #{ERB::Util.html_escape(red_t("red.errors_page.back"))}</a>
         </div>
       ERB
       render html: error_html.html_safe, status: status, layout: "rails_error_dashboard"

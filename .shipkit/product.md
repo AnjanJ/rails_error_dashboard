@@ -11,9 +11,9 @@ Self-hosted Rails error tracking that runs inside the app it watches, showing th
 - Teams whose error data must stay on infrastructure they control.
 
 ## Goals this quarter
-- Ship 1.0 — metric: v1.0.0 published on RubyGems with config and public API frozen; target: released; by: 2026-12-31
-- Prove the overhead budget — metric: capture time and storm-check time, measured by a reproducible benchmark that ships in the repo; target: capture < 5ms before the response, storm check < 15µs, both on the CI benchmark's runner (the documented budgets); by: 2026-12-31
-- Grow adoption — metric: total RubyGems downloads and GitHub stars; target: 100,000 downloads and 200 stars (55,630 and 94 on 2026-10-21); by: 2026-12-31
+- Ship 1.0 — metric: v1.0.0 published on RubyGems with config and public API frozen; target: released; by: 2027-01-15
+- Prove the overhead budget — metric: capture time and storm-check time, measured by a reproducible benchmark that ships in the repo; target: capture < 5ms before the response, storm check < 15µs, both on the CI benchmark's runner (the documented budgets); by: 2027-01-15
+- Grow adoption — metric: total RubyGems downloads and GitHub stars; target: 100,000 downloads and 200 stars (55,630 and 94 on 2026-10-21); by: 2027-01-15
 
 ## Non-goals
 - **Paramount:** no feature that can raise into, block or slow the host app beyond its budget, however valuable. When RED and the host app conflict, RED gives up its data, never the host app's uptime.

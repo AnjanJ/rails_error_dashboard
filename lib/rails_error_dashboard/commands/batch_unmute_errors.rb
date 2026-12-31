@@ -30,13 +30,15 @@ module RailsErrorDashboard
 
         errors.each do |error|
           begin
-            error.update!(
-              muted: false,
-              muted_at: nil,
-              muted_by: nil,
-              muted_reason: nil,
-              **mark
-            )
+            ErrorLog.write_transaction do
+              error.update!(
+                muted: false,
+                muted_at: nil,
+                muted_by: nil,
+                muted_reason: nil,
+                **mark
+              )
+            end
             unmuted_count += 1
             unmuted_errors << error
           rescue => e

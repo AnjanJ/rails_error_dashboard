@@ -44,7 +44,7 @@
       <div class="col-md-4">
         <div class="card text-center">
           <div class="card-body">
-            <div class="display-6 text-primary"><%= @unique_channels %></div>
+            <div class="display-6 text-primary"><%= red_number(@unique_channels) %></div>
             <small class="text-muted"><%= red_t("red.health.actioncable.stats.active_channels") %></small>
           </div>
         </div>
@@ -52,7 +52,7 @@
       <div class="col-md-4">
         <div class="card text-center">
           <div class="card-body">
-            <div class="display-6 text-info"><%= @total_events %></div>
+            <div class="display-6 text-info"><%= red_number(@total_events) %></div>
             <small class="text-muted"><%= red_t("red.health.actioncable.stats.total_events") %></small>
           </div>
         </div>
@@ -60,7 +60,7 @@
       <div class="col-md-4">
         <div class="card text-center">
           <div class="card-body">
-            <div class="display-6 <%= @total_rejections > 0 ? 'text-danger' : 'text-success' %>"><%= @total_rejections %></div>
+            <div class="display-6 <%= @total_rejections > 0 ? 'text-danger' : 'text-success' %>"><%= red_number(@total_rejections) %></div>
             <small class="text-muted"><%= red_t("red.health.actioncable.stats.subscription_rejections") %></small>
           </div>
         </div>
@@ -72,9 +72,9 @@
         <h5 class="mb-0">
           <i class="bi bi-broadcast text-primary me-2"></i>
           <%= red_t("red.health.actioncable.table.title") %>
-          <span class="badge bg-primary"><%= @unique_channels %></span>
+          <span class="badge bg-primary"><%= red_number(@unique_channels) %></span>
         </h5>
-        <small class="text-muted"><%== @pagy.info_tag %></small>
+        <small class="text-muted"><%== red_pager_info(@pagy) %></small>
       </div>
       <div class="card-body p-0">
         <div class="table-responsive">
@@ -94,17 +94,17 @@
               <% @channels.each do |channel| %>
                 <tr>
                   <td><code><%= channel[:channel] %></code></td>
-                  <td><%= channel[:perform_count] %></td>
-                  <td><%= channel[:transmit_count] %></td>
-                  <td><span class="text-success"><%= channel[:subscription_count] %></span></td>
+                  <td><%= red_number(channel[:perform_count]) %></td>
+                  <td><%= red_number(channel[:transmit_count]) %></td>
+                  <td><span class="text-success"><%= red_number(channel[:subscription_count]) %></span></td>
                   <td>
                     <% if channel[:rejection_count] > 0 %>
-                      <span class="badge bg-danger"><%= channel[:rejection_count] %></span>
+                      <span class="badge bg-danger"><%= red_number(channel[:rejection_count]) %></span>
                     <% else %>
                       <span class="text-muted">0</span>
                     <% end %>
                   </td>
-                  <td><%= channel[:error_count] %></td>
+                  <td><%= red_number(channel[:error_count]) %></td>
                   <td><%= local_time_ago(channel[:last_seen]) %></td>
                 </tr>
               <% end %>

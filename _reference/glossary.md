@@ -161,7 +161,7 @@ Analyze relationships between errors and:
 - **Co-occurring errors**: Errors that happen together
 
 ### Cascade Detection
-Identify parent-child error relationships where one error triggers subsequent errors. Helps find root causes.
+Find errors that often follow another (the parent) within 60 seconds. It is a sequence in time, not a cause: a lead to check when looking for the root cause.
 
 **Example**: Database connection timeout → Multiple record not found errors
 

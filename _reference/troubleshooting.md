@@ -670,7 +670,10 @@ Set it on that command only, never in the runtime environment: while it is set, 
 
 2. **Manually clean old errors**:
    ```bash
-   # Delete errors not seen for retention_days (asks for confirmation)
+   # Delete errors not seen for retention_days, and diagnostic records older than that: dumps, swallowed
+   # exceptions, missing translations and the like. Shows how many of each, then asks for confirmation.
+   # Whatever retention_days is, it also deletes the cascade patterns the error page doesn't show,
+   # once not detected for 30 days, and finishes any delete a stopped process left half done
    bin/rails rails_error_dashboard:retention_cleanup
 
    # Delete resolved errors older than 30 days (asks for confirmation)
@@ -893,11 +896,13 @@ Set it on that command only, never in the runtime environment: while it is set, 
 
 **Solutions**:
 
-1. **Check crash file path** — look for JSON files in `Dir.tmpdir` (or your custom `crash_capture_path`).
+1. **Check crash file path** — look for `red_crash_*.json` files in `Dir.tmpdir` (or your custom `crash_capture_path`). From 1.0.0-rc.3 the name starts with the app's name and an app imports only its own files: one written under another `application_name` or Rails environment, or by an app of the same name in another directory that still exists, stays where it is. So does a `red_crash_<pid>.json` in `Dir.tmpdir` that an earlier version wrote without this app's directory in it. To import such a file, move it to this app's `crash_capture_path` as `red_crash_1.json` and restart; if it names a directory of another app that still exists, remove its `root` entry first.
 
 2. **Verify the crash was an unhandled exception** — `at_exit` only captures when `$!` is set (an exception terminated the process). Clean exits via `exit(0)` or `SIGTERM` don't trigger it.
 
-3. **Check file permissions** — the process needs write permission to the crash capture path.
+3. **Check file permissions** — the process needs write permission to the crash capture path. From 1.0.0-rc.3 a crash file can be read only by the user that wrote it (mode 0600), so a job worker that runs as another user leaves the web server's crashes to the web server's next boot. To share them, see "Who can read them" under [Process Crash Capture](/rails_error_dashboard/docs/features/#process-crash-capture-v040).
+
+4. **Look at what is left in the directory** (from 1.0.0-rc.3) — a `red_crash_*.json` file that is still there after a boot is one the database couldn't take: it is tried again on each boot until it is 7 days old, unless it is another app's, as in step 1, or another user's, as in step 3. A `.json.failed` file is one RED gave up on, at the first refusal if the file was already over 7 days old. Its contents are as they were written. To import it again, remove `.failed` from its name and restart. The log says which failure it was, in a `Capture failure in Services::CrashCapture.import!` line.
 
 ---
 
@@ -916,7 +921,8 @@ RailsErrorDashboard.configuration.enable_source_code_integration
 
 **Common Causes**:
 1. Feature not enabled in configuration
-2. File path is outside Rails.root
+2. File path is outside Rails.root, its [release directory](https://github.com/AnjanJ/rails_error_dashboard/blob/main/docs/PUBLIC_API.md#grouping) and the engines and path gems the
+   app loads
 3. Frame category is not `:app` (gem frames don't show source, except gems with an `app/`
    directory, whose viewer says "Invalid or unsafe file path")
 4. File doesn't exist or isn't readable
@@ -1228,6 +1234,31 @@ blame, repository links, links that 404, slow error pages, and clearing the cach
    bin/rails db:migrate:status | grep -i "rails error dashboard" | grep -v "^ *up"
    # Should print nothing
    ```
+
+---
+
+### A Deadlock on MySQL
+
+**Problem**: your log has "Deadlock found when trying to get lock" from RED, or a batch delete fails with it.
+
+MySQL ends one of two transactions that wait for each other. RED tries again, within limits:
+
+- **A capture's** group write and its occurrence are each tried again once after a deadlock, and further tries
+  start only for up to `capture_connection_timeout` (0.1 s) after the first deadlock. The
+  limit is on when a retry starts, not on how long it runs: a retry that has started waits for its locks as
+  any capture does. In a stress test, the longest from the first deadlock to the end of a capture was 81 ms.
+- **The first captures of a new error** can meet a lock that something else holds, such as a long
+  transaction on RED's tables. If two of them wait and that transaction holds the lock for longer than that,
+  one of the two can be lost. The error is still recorded, by the other.
+- **A batch delete** is tried once more. A batch delete says it failed when that isn't enough, and how many
+  errors went. We saw this only while errors were captured without a pause.
+
+**Solutions**:
+
+1. Delete the errors that are left again, when fewer errors are being captured.
+2. If captures are lost, look first for what holds the lock. A longer `capture_connection_timeout` loses
+   fewer, but it is also how long a request can wait for a database connection. With
+   `config.async_logging = true`, the capture runs in a job, which is retried.
 
 ---
 

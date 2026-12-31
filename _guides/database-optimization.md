@@ -147,6 +147,11 @@ RailsErrorDashboard::Queries::ErrorsList.call(search: "payment failed")
 searching all errors): 992 ms without the index, 0.012 ms with it. A common
 term looks fast either way because the query stops at the first page of hits.
 
+**The total is capped.** Counting every match of a common term would test each
+row, so on every database the list counts at most 1,001 matches of a search.
+Above 1,000 it shows "1,000+" and pages with next and previous, without
+numbering the pages ahead; every match is still reachable.
+
 **Upgrading:** installs created from the squashed migration before 0.11.8 had
 no usable search index (0.11.7 added one on `message` alone, which the search
 never matches). [Upgrade](/rails_error_dashboard/docs/upgrading/#the-upgrade) to 0.11.8 or later to
@@ -290,7 +295,7 @@ production:
 **Limitations:**
 - No partial indexes
 - No GIN indexes: the search box uses `LIKE`
-- Limited concurrency
+- Limited concurrency: see [Several writers at once](#several-writers-at-once)
 - Not recommended for production high-volume apps
 
 **Configuration:**
@@ -305,6 +310,80 @@ development:
     journal_mode: :wal
     synchronous: :normal
     cache_size: 10000
+```
+
+#### Several writers at once
+
+SQLite lets one connection write at a time. With more than one process or thread writing (Puma workers, a
+job worker, a console), use **Rails 8 or newer**: it takes the write lock when a transaction begins and waits
+for it while your other threads run.
+
+Before Rails 8, SQLite refuses a transaction that reads and then writes as soon as another one has written,
+whatever `timeout` says, and a wait that does happen stops every Ruby thread in the process. On Rails 7.2,
+RED therefore never waits inside SQLite. It asks for the lock, sleeps for a moment when it is refused, and
+starts that write again:
+
+| RED writes | It tries for up to |
+|------------|--------------------|
+| A capture, or a counter flush, on your request's own thread | `capture_connection_timeout` (0.1 s) for all of that capture's writes together, from the first refusal |
+| RED's jobs, the dashboard, webhooks and rake tasks | 5 s for each write |
+
+What to expect there:
+
+- While something else keeps the lock for longer than that, a capture is dropped, with one line in your log,
+  or its group is counted without that occurrence's own row. RED's capture job is retried. Async capture
+  (`config.async_logging = true`) waits the longer time.
+  A longer `capture_connection_timeout` loses fewer captures and can hold a request for longer.
+- Your connection's `timeout` is 0 while RED's write runs, and is put back before its `COMMIT`, so your own
+  queries and commit callbacks keep it. A busy handler of your own is left as it is, and RED's writes wait as
+  long as it does.
+- Inside a transaction of yours, with `config.isolate_capture_writes = false`, RED doesn't try again: only
+  you can start that transaction again.
+- In a journal mode other than WAL (Rails' default), `COMMIT` waits for readers inside SQLite, as any
+  write of yours does.
+
+How many captures that loses, on Rails 7.2 at the default 0.1 s. We made 1,600 captures for each number, from
+two processes with two threads each and no pause, beside a writer that held its transaction open for 4 ms at
+a time. Under the heavy load each process also had a thread that kept the CPU busy:
+
+| | Lost, log level `:info` | Lost, log level `:debug` |
+|---|---|---|
+| Lighter load | 13 (0.8%) | 8 (0.5%) |
+| Heavy load | 117 (7.3%) | 837 (52%) |
+
+Your own numbers depend on the machine and on how much your app writes. Don't run production with Rails' log
+level at `:debug` there: under the heavy load it lost half the captures.
+
+Two things lost none in the same test:
+
+- **`config.async_logging = true`**, with a [worker](/rails_error_dashboard/docs/production/#1-run-a-worker-for-reds-jobs). The
+  capture then waits in RED's job for up to 5 s, not in your request. We measured the job's writes, not a
+  real queue. With a queue kept in SQLite, adding the job is itself a write in your request, which RED doesn't
+  try again.
+- **`default_transaction_mode: immediate` with the busy handler below.** A capture then waits in the request
+  for up to your `timeout`, and your own writes wait longer too: under the heavy load at `:info`, 99th percentile
+  210 ms, against 60 ms without it.
+
+Your own writes have the same problem on Rails 7.2, and RED doesn't change those. If you can't move to Rails 8,
+give your connections both halves of what it does. `default_transaction_mode: immediate` **alone makes it
+worse**: more transactions then wait inside SQLite.
+
+```ruby
+# config/database.yml, for each SQLite database:
+#   timeout: 5000
+#   default_transaction_mode: immediate
+
+# config/initializers/sqlite_busy_handler.rb, on Rails 7.2 only
+ActiveSupport.on_load(:active_record_sqlite3adapter) do
+  prepend(Module.new do
+    private
+
+    def configure_connection
+      super
+      @raw_connection.busy_handler_timeout = @config[:timeout].to_i if @config[:timeout]
+    end
+  end)
+end
 ```
 
 ---
@@ -403,22 +482,26 @@ RED runs in your app's process, so a tool that watches your app's queries watche
 
 Every dashboard page runs the same statements whatever the amount of data, except eight that read
 the window's errors 500 at a time: Deprecations, N+1 Queries, Cache Health, Job Health, Database
-Health, Action Cable, Active Storage and LLM Health. Each of those runs one SELECT more for each 500
-errors, so its memory stays at one batch and its counts cover every error. With 1,000 or more errors
-in the window Prosopite reports that paging; allow the paths below and it doesn't. RED's suite loads
-each page at two data sizes, compares the statements, and runs Prosopite over each request, and loads
-the eight past their batch size with the paths allowed: a page that grows otherwise, or that Prosopite
-reports, fails the build. Bullet, run over the same pages, reports nothing. With the paths below
-allowed, you can open the dashboard with either tool in raise mode, in development and in your system
-tests.
+Health, Action Cable, Active Storage and LLM Health. Each of those reads only the errors that hold
+what it shows (Deprecations, the errors with a deprecation in their breadcrumbs) and runs one SELECT
+more for each 500 of them, so its memory stays at one batch and its counts cover every such error.
+From 1,000 of them in the window Prosopite reports that paging; allow the paths below and it
+doesn't. RED's suite loads each page at two data sizes, compares the statements, and runs Prosopite
+over each request, and loads the eight past their batch size with the paths allowed: a page that
+grows otherwise, or that Prosopite reports, fails the build. Bullet, run over the same pages,
+reports nothing. With the paths below allowed, you can open the dashboard with either tool in raise
+mode, in development and in your system tests.
 
 ### Jobs, Flushes and Batch Actions
 
-What these read does not grow with the entries they work through: cascade detection, the digest, the
-storm flush, the flushes of missing translations, Rack::Attack events and swallowed exceptions, and
-batch resolve, mute, unmute and delete. The baseline calculation works through 50 error types at a
+What these read does not grow with the entries they work through: the digest, the storm
+flush, the flushes of missing translations, Rack::Attack events and swallowed exceptions, and batch
+resolve, mute, unmute and delete. The baseline calculation works through 50 error types at a
 time: seven SELECTs more for each 50, whatever the number of platforms and events, which Prosopite
-reports from 100 types on and the paths below allow. Retention, the backfills, the
+reports from 100 types on and the paths below allow. Cascade detection reads its lookback an hour at a
+time, one SELECT more for each hour whatever the number of occurrences, and stores what it counted of
+each pair 25 at a time, two SELECTs more for each 25. Prosopite reports the first from two hours on and the
+second from 75 pairs on, and the paths below allow both. Retention, the backfills, the
 encoding scrub and the rake tasks that walk rows read 1,000 rows at a time: one SELECT more for each
 1,000, which Prosopite reports past two batches and the paths below allow. Where each entry needs a
 statement of its own, they write once for each: a count added by the database, a row with its own
@@ -438,17 +521,21 @@ These are the statements, and why each stays:
 
 | Statement | Where | Why it stays |
 |-----------|-------|--------------|
-| The application, by its cached id | `Commands::FindOrCreateApplication#find_from_cache` | A capture must not be dropped because the cached row has gone |
+| The application, by its name | `Commands::FindOrCreateApplication#call` | An id kept from an earlier capture could be another application's by now, or no row's |
 | The error's group: a "Won't fix" row, an open one, a resolved one | `Commands::FindOrIncrementError#find_wont_fix`, `#find_unresolved`, `#find_resolved` | Three states that exclude each other, each read under a row lock, in that order |
 | The users an error type has reached, for a capture with a user id | `Services::PriorityScoreCalculator.unique_users_affected` | The error's severity depends on it |
 | The stored contexts past the newest few, with a context feature on | `Commands::RecordOccurrenceContext#trim` | To delete them |
 | A resolved group that a storm flush reopens, read twice | `Commands::FlushStormCounts#reconcile_entry_count` | The lock is taken on the row as it is reopened, and the row is read again once its count is added |
 | An entry's own lookups of its group in a storm flush | `Commands::FlushStormCounts#wont_fix_target`, `#unresolved_target` | Only for an entry whose group an earlier entry of the batch wrote to, or whose group changed during the flush |
-| The window's errors with breadcrumbs, 500 at a time | `Queries::DeprecationWarnings#aggregated_deprecations`, `Queries::NplusOneSummary#aggregated_patterns`, `Queries::CacheHealthSummary#aggregated_entries`, `Queries::ActionCableSummary#aggregated_channels`, `Queries::ActiveStorageSummary#aggregated_services`, `Queries::LlmHealthSummary#aggregated_models` | A page's memory stays at one batch, and its counts cover every error |
-| The window's errors with system health, 500 at a time | `Queries::JobHealthSummary#aggregated_entries`, `Queries::DatabaseHealthSummary#aggregated_entries` | The same |
+| The groups of a storm flush, read once for each chunk of 100, and again if one changes before the chunk has locked it | `Commands::FlushStormCounts#known_groups`, `#in_lock_order` | A capture of a group in the flush waits for one chunk's locks, not for the whole flush |
+| The window's errors with a breadcrumb of the kind the page shows, 500 at a time | `Queries::DeprecationWarnings#aggregated_deprecations`, `Queries::NplusOneSummary#aggregated_patterns`, `Queries::CacheHealthSummary#aggregated_entries`, `Queries::ActionCableSummary#aggregated_channels`, `Queries::ActiveStorageSummary#aggregated_services`, `Queries::LlmHealthSummary#aggregated_models` | A page's memory stays at one batch, and its counts cover every error with such a breadcrumb |
+| The window's errors with job queue counts, or connection pool counts, in their system health, 500 at a time | `Queries::JobHealthSummary#aggregated_entries`, `Queries::DatabaseHealthSummary#aggregated_entries` | The same |
 | The rows retention deletes, 1,000 at a time | `RetentionCleanupJob.delete_with_dependents`, `.delete_old_occurrences`, and its other cleanups | The job's memory stays at one batch |
+| The cascade patterns the error page doesn't show, deleted 1,000 at a time by detection and by retention | `Commands::DeleteCascadePatterns.call` | The same |
 | The rows the backfills and the encoding scrub update, 1,000 at a time | `Commands::BackfillResolvedAt#call`, `Commands::BackfillEnvironments#call`, `Commands::ScrubInvalidEncoding#scrub_model` | The same |
 | The stored baselines and the event counts of 50 error types at a time | `Services::BaselineCalculator#stored_baselines`, `#events_by_pair` | The job's memory stays at one slice of the types |
+| The occurrences cascade detection looks through, an hour at a time | `Services::CascadeDetector#each_slice` | The job's memory stays at one hour of occurrences |
+| The errors of the pairs cascade detection counted, and their stored patterns, 25 pairs at a time | `Commands::UpsertCascadePattern#call` | A capture of an error in a pair waits for one chunk's locks, not for the whole run |
 
 The rake tasks that walk rows (`rails_error_dashboard:backfill_application` and `rails_error_dashboard:digest_session_ids`)
 read 1,000 rows at a time too, from `lib/tasks/error_dashboard.rake`.
@@ -464,6 +551,7 @@ Prosopite.allow_stack_paths = [
   "rails_error_dashboard/commands/flush_storm_counts",
   "rails_error_dashboard/services/priority_score_calculator",
   "rails_error_dashboard/services/baseline_calculator",
+  "rails_error_dashboard/services/cascade_detector",
   "rails_error_dashboard/queries/deprecation_warnings",
   "rails_error_dashboard/queries/n_plus_one_summary",
   "rails_error_dashboard/queries/cache_health_summary",
@@ -473,6 +561,8 @@ Prosopite.allow_stack_paths = [
   "rails_error_dashboard/queries/active_storage_summary",
   "rails_error_dashboard/queries/llm_health_summary",
   "jobs/rails_error_dashboard/retention_cleanup_job",
+  "rails_error_dashboard/commands/upsert_cascade_pattern",
+  "rails_error_dashboard/commands/delete_cascade_patterns",
   "rails_error_dashboard/commands/backfill_resolved_at",
   "rails_error_dashboard/commands/backfill_environments",
   "rails_error_dashboard/commands/scrub_invalid_encoding",

@@ -8,6 +8,20 @@
 # here that do not exist there — run bin/i18n-check after editing.
 pt-BR:
   red:
+    number:
+      delimiter: "."
+      decimal: ","
+      size:
+        bytes:
+          one: "%{count} byte"
+          many: "%{count} bytes"
+          other: "%{count} bytes"
+        kb: "%{value} KB"
+        mb: "%{value} MB"
+        gb: "%{value} GB"
+        tb: "%{value} TB"
+        pb: "%{value} PB"
+        eb: "%{value} EB"
     common:
       not_available: N/D
       close: Fechar
@@ -133,6 +147,7 @@ pt-BR:
             one: "%{value} erro"
             other: "%{value} erros"
             many: "%{value} erros"
+          capped_count: "%{count}+"
           unresolved_html: "%{value} não resolvidos"
           all_time: Todo o período
         spike:
@@ -417,8 +432,8 @@ pt-BR:
         bursts_title: Rajadas de erros
         bursts_window: "(últimos %{days} dias)"
         bursts_hint: As rajadas de erros são sequências rápidas em que vários erros
-          ocorrem em questão de minutos. Isso pode indicar falhas em cascata ou picos
-          de carga.
+          ocorrem em questão de minutos. Isso pode indicar erros que costumam
+          ocorrer em sequência ou picos de carga.
         column_start_time: Horário de início
         column_duration: Duração
         column_error_count: Número de erros
@@ -438,7 +453,7 @@ pt-BR:
         recommendation_deploys: Implantações recentes ou mudanças de configuração
           próximas às rajadas
         recommendation_load: Picos de carga ou padrões de tráfego
-        recommendation_cascades: Falhas em cascata a partir de erros relacionados
+        recommendation_cascades: Erros que costumam ocorrer em sequência
         recommendation_jobs: Falhas de jobs em segundo plano ou tempestades de novas
           tentativas
         empty: Nenhum padrão de ocorrência ou rajada detectado. Podem ser necessários
@@ -479,20 +494,22 @@ pt-BR:
         link: Vincular
       cascades:
         title: Cascatas de erros
-        hint: Relações de causa e efeito entre os erros
-        triggered_by: Disparado por
-        triggered_by_hint: "(erros que causam este)"
-        triggers: Dispara
-        triggers_hint: "(erros causados por este)"
+        hint: Um erro ocorreu depois de outro em até %{window} segundos
+        came_before: Ocorreram antes
+        came_before_hint: "(erros seguidos por este)"
+        came_after: Ocorreram depois
+        came_after_hint: "(erros que se seguiram a este)"
         column_error_type: Tipo de erro
         column_message: Mensagem
         column_probability: Probabilidade
         column_frequency: Frequência
+        frequency_of: "%{followed} de %{occurrences}"
         column_avg_delay: Intervalo méd.
         view: Ver
-        footnote: Os padrões de cascata mostram relações de causa e efeito. Probabilidade
-          (≥%{probability} %) e frequência (≥%{frequency}) altas indicam cascatas
-          fortes.
+        footnote: Uma cascata é uma sequência no tempo, não uma causa. A
+          probabilidade indica quantas vezes o erro posterior se seguiu, como
+          proporção das ocorrências do anterior. Probabilidade (≥%{probability} %)
+          e frequência (≥%{frequency}) altas indicam cascatas fortes.
       llm_summary:
         title: Chamadas de LLM
         hint: Agregadas a partir dos breadcrumbs da requisição
@@ -1088,6 +1105,13 @@ pt-BR:
       not_acceptable:
         title: "Este formato não está disponível"
         message: "O painel não consegue gerar o formato pedido por esta solicitação."
+      internal_error:
+        title: "Algo deu errado"
+        message: "O painel encontrou um problema ao exibir esta página. Sua aplicação não foi afetada."
+      not_found:
+        title: "O erro solicitado não foi encontrado"
+        message: "Ele pode ter sido excluído ou o ID é inválido."
+      back: "Voltar para os erros"
     settings:
       title: Configurações
       version: v%{version}
@@ -1191,7 +1215,6 @@ pt-BR:
           one: "%{count} dia"
           other: "%{count} dias"
           many: "%{count} dias"
-        rails_app_name_unavailable: Nome da aplicação Rails indisponível
         separate_db: 'BD separado: %{name}'
         configured_but_not_found: Configurado, mas não encontrado
         shared_db_primary: BD compartilhado (primary)
@@ -1250,7 +1273,7 @@ pt-BR:
           notificações)
         enable_similar_errors: Encontrar erros relacionados por similaridade
         enable_co_occurring_errors: Erros que ocorrem juntos
-        enable_error_cascades: Cadeias de erros de pai para filho
+        enable_error_cascades: Erros que costumam ocorrer em sequência
         enable_error_correlation: Análise por versão, usuário e horário
         enable_platform_comparison: Análise comparativa de iOS e Android
         enable_occurrence_patterns: Detecção de ciclos e rajadas
@@ -1326,6 +1349,10 @@ pt-BR:
           other: "%{count} erros excluídos com sucesso"
           many: "%{count} erros excluídos com sucesso"
         failed: 'Falha na operação em lote: %{reason}'
+        deleted_before_failure:
+          one: 'Falha na operação em lote após excluir %{count} erro: %{reason}'
+          other: 'Falha na operação em lote após excluir %{count} erros: %{reason}'
+          many: 'Falha na operação em lote após excluir %{count} erros: %{reason}'
       issue:
         created: Issue criada com sucesso
         linked: Issue vinculada com sucesso
@@ -1344,6 +1371,21 @@ pt-BR:
       open_duplicate:
         named: "Nada foi alterado: o erro #%{id} já está aberto para o mesmo grupo. Trabalhe nele."
         unknown: "Nada foi alterado: outro erro já está aberto para o mesmo grupo."
+      text_too_long:
+        single: "%{field}: o texto é longo demais. O limite é de %{limit} caracteres. Nada foi salvo."
+        with_lines: "%{field}: o texto é longo demais. O limite é de %{limit} caracteres, e uma quebra de linha pode contar como dois. Nada foi salvo."
+        fields:
+          assigned_to: "Responsável"
+          comment: "Comentário"
+          filter: "Filtro"
+          issue_url: "URL da issue"
+          name: "Nome"
+          note: "Nota"
+          reason: "Motivo"
+          resolution_comment: "Notas de resolução"
+          resolution_reference: "Referência"
+          search: "Pesquisa"
+      text_nul: "%{field}: o texto contém um caractere NUL (um byte zero invisível), que não pode ser salvo nem pesquisado. Nada foi alterado. Remova-o e tente novamente."
       not_enabled: "%{feature} não está ativado. Ative em %{file}"
       not_enabled_plural: "%{feature} não estão ativados. Ative-os em %{file}"
       not_enabled_options: "%{feature} não está ativado. Ative %{options} em %{file}"
@@ -1387,6 +1429,8 @@ pt-BR:
         already_linked: 'O erro já tem uma issue vinculada: %{url}'
         url_required: A URL da issue é obrigatória
         url_invalid: A URL da issue deve começar com http:// ou https://
+        number_too_large: "O número da issue é grande demais. O maior que pode ser salvo é %{limit}"
+        repo_too_long: "O nome do repositório na URL é longo demais. O limite é de %{limit} caracteres"
       error_not_found: 'Erro não encontrado: %{id}'
       batch_failed:
         mute:
@@ -1533,6 +1577,7 @@ pt-BR:
         dashboard: 'Painel: %{url}'
     time:
       ago: há %{duration}
+      duration_separator: ", "
       formats:
         full: "%d de %B de %Y %H:%M:%S"
         short: "%d/%m %H:%M"
@@ -2153,27 +2198,27 @@ pt-BR:
       intl_locale: pt-BR
       duration:
         seconds:
-          one: 1 segundo
+          one: "%{count} segundo"
           other: "%{count} segundos"
           many: "%{count} segundos"
         minutes:
-          one: 1 minuto
+          one: "%{count} minuto"
           other: "%{count} minutos"
           many: "%{count} minutos"
         hours:
-          one: 1 hora
+          one: "%{count} hora"
           other: "%{count} horas"
           many: "%{count} horas"
         days:
-          one: 1 dia
+          one: "%{count} dia"
           other: "%{count} dias"
           many: "%{count} dias"
         months:
-          one: 1 mês
+          one: "%{count} mês"
           other: "%{count} meses"
           many: "%{count} meses"
         years:
-          one: 1 ano
+          one: "%{count} ano"
           other: "%{count} anos"
           many: "%{count} anos"
       selected:

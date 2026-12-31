@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "rails_helper"
+require "support/lock_race"
 
 # hardening-1-0-rc2/REQ-110. Every process flushes its own buffer, in one
 # transaction that holds each group's row until it commits. Two flushes that
@@ -52,7 +53,7 @@ RSpec.describe RailsErrorDashboard::Commands::FlushStormCounts, "lock order", :n
 
   def takes_a_group?(sql)
     table = Regexp.escape(logs.table_name)
-    sql.match?(/\A(?:UPDATE|INSERT INTO) "#{table}"/) || sql.match?(/\ASELECT .*"#{table}".* FOR UPDATE/m)
+    sql.match?(/\A(?:UPDATE|INSERT INTO) "#{table}"/) || sql.match?(/\ASELECT .*"#{table}".* FOR (?:NO KEY )?UPDATE/m)
   end
 
   def flush(entries, batch_id) = described_class.new(entries: entries, batch_id: batch_id)
@@ -158,5 +159,131 @@ RSpec.describe RailsErrorDashboard::Commands::FlushStormCounts, "lock order", :n
 
     expect(flush_at_once(entries, entries.reverse)).to match(both_stored(30))
     expect(logs.order(:error_hash).pluck(:occurrence_count)).to eq([ 15, 10, 15, 15, 10, 15 ])
+  end
+
+  # A statement that takes a group's row: the flush's UPDATEs, and the reads
+  # that lock.
+  let(:taking_a_group) do
+    table = Regexp.escape(logs.table_name)
+    /\AUPDATE "#{table}"|\ASELECT .*"#{table}".* FOR (?:NO KEY )?UPDATE/m
+  end
+
+  def counts_by_hash = logs.pluck(:error_hash, :occurrence_count).to_h
+
+  # The v1 fallback changes the hash a group is stored under, once, in the
+  # flush or the capture that finds it (REQ-5). One flush read its groups
+  # before the move and the other after, so an order by the stored hash is two
+  # orders, with another group between them.
+  it "stores every count when a group moves to its v2 hash after one flush read it" do
+    v1, other, v2 = identities.first(3)
+    described_class.call(entries: [ entry(v1), entry(other) ], batch_id: "seed")
+    stale = flush([ entry(v2, v1: v1), entry(other) ], "read-before-the-move")
+    moved = false
+    allow(stale).to receive(:known_groups).and_wrap_original do |original, *args|
+      original.call(*args).tap do
+        next if moved
+
+        moved = true
+        LockRace.elsewhere { described_class.call(entries: [ entry(v2, v1: v1) ], batch_id: "the-move") }
+      end
+    end
+    fresh = -> { described_class.call(entries: [ entry(v2, v1: v1), entry(other) ], batch_id: "read-after-the-move") }
+
+    expect(LockRace.between(-> { stale.call }, fresh, pausing_after: taking_a_group)).to match(both_stored(10))
+    expect(counts_by_hash).to eq(hash_of(v2) => 20, hash_of(other) => 15)
+  end
+
+  # Two servers that run the app from different directories: one v2 identity,
+  # two v1 ones, each with its own group from rc.1. The second move to v2 waits
+  # for the first one's transaction, which waits for a group the second holds.
+  it "stores every count when two groups move to one v2 hash" do
+    v1, other, v1_elsewhere, v2 = identities.first(4)
+    described_class.call(entries: [ entry(v1), entry(other), entry(v1_elsewhere) ], batch_id: "seed")
+    here = -> { described_class.call(entries: [ entry(v2, v1: v1), entry(other) ], batch_id: "here") }
+    there = -> { described_class.call(entries: [ entry(v2, v1: v1_elsewhere), entry(other) ], batch_id: "there") }
+
+    results = LockRace.between(here, there, pausing_after: /\AUPDATE "#{logs.table_name}" SET "error_hash"/)
+
+    expect(results).to match(both_stored(10))
+    expect(logs.sum(:occurrence_count)).to eq(35)
+  end
+
+  # Deleted or resolved on the dashboard after the read, and before the locks.
+  { "deletes" => ->(group) { group.destroy! },
+    "resolves" => ->(group) { group.update!(status: "resolved", resolved: true, resolved_at: Time.current) } }.each do |action, change|
+    it "stores every count when the dashboard #{action} a group the flush has read" do
+      entries = identities.first(3).map { |identity| entry(identity) }
+      described_class.call(entries: entries, batch_id: "seed")
+      reading = flush(entries, "reading")
+      attempts = 0
+      allow(reading).to receive(:hold_groups).and_wrap_original do |original, *args|
+        attempts += 1
+        LockRace.elsewhere { change.call(logs.find_by!(error_hash: hash_of(identities[1]))) } if attempts == 1
+        original.call(*args)
+      end
+
+      expect(reading.call).to include(success: true, reconciled: 15, failed: 0)
+      expect(attempts).to eq(2)
+      expect(logs.unresolved.pluck(:error_hash)).to match_array(identities.first(3).map { |identity| hash_of(identity) })
+      expect(counts_by_hash.values.sum).to eq(action == "deletes" ? 25 : 30)
+    end
+  end
+
+  # Groups that change under every attempt: the last one stores what it can
+  # rather than start over for ever.
+  it "stores every count when its groups never hold still" do
+    entries = identities.first(2).map { |identity| entry(identity) }
+    described_class.call(entries: entries, batch_id: "seed")
+    gone = logs.find_by!(error_hash: hash_of(identities[0]))
+    LockRace.elsewhere { logs.find(gone.id).destroy! }
+    unsettled = flush(entries, "unsettled")
+    allow(unsettled).to receive(:known_groups)
+      .and_return({ wont_fix: {}, unresolved: { gone.error_hash => [ [ gone, 0 ] ] }, resolved: {} })
+
+    allow(unsettled).to receive(:hold_groups).and_call_original
+
+    expect(unsettled.call).to include(success: true, reconciled: 10, failed: 0)
+    expect(unsettled).to have_received(:hold_groups).exactly(described_class::CHUNK_ATTEMPTS).times
+    expect(counts_by_hash).to eq(hash_of(identities[0]) => 5, hash_of(identities[1]) => 10)
+  end
+
+  # The same flush, brought to its first group while the other holds the rest:
+  # it must let go of that group rather than wait with it.
+  it "stores every count when a flush meets groups another one holds, after its read" do
+    entries = identities.first(3).map { |identity| entry(identity) }
+    entries.reverse_each { |new_group| described_class.call(entries: [ new_group ]) }
+    stale = flush(entries, "stale")
+    allow(stale).to receive(:known_groups).and_return({ wont_fix: {}, unresolved: {}, resolved: {} })
+    fresh = -> { described_class.call(entries: entries, batch_id: "fresh") }
+
+    expect(LockRace.between(-> { stale.call }, fresh, pausing_after: /\AUPDATE "#{logs.table_name}"/)).to match(both_stored(15))
+    expect(logs.pluck(:occurrence_count)).to eq([ 15 ] * 3)
+  end
+
+  # Cascade detection stores a pair of groups: PostgreSQL checks both foreign
+  # keys, parent then child, with a KEY SHARE lock on each group. The flush
+  # reopens three, and is brought to where it holds only the first.
+  it "stores every count, and the pattern, when cascade detection pairs two groups it reopens" do
+    entries = identities.first(3).map { |identity| entry(identity) }
+    described_class.call(entries: entries, batch_id: "seed")
+
+    [ :itself, :reverse ].each_with_index do |direction, index|
+      logs.update_all(status: "resolved", resolved: true, resolved_at: Time.current)
+      first, middle, last = logs.order(:id).to_a
+      parent, child = [ last, first ].public_send(direction)
+      flushing = -> { described_class.call(entries: entries, batch_id: "reopening-#{index}") }
+      pairing = lambda do
+        RailsErrorDashboard::Commands::UpsertCascadePattern.call(
+          [ { parent_error_id: parent.id, child_error_id: child.id, frequency: 3, parent_occurrences: 3,
+              total_delay_seconds: 3.0, counted_from: nil } ], counted_until: 5.minutes.ago
+        )
+      end
+
+      flushed, paired = LockRace.behind(middle, flushing, pairing)
+
+      expect(flushed).to include(success: true, reconciled: 15)
+      expect(paired).to eq(created: 1, updated: 0)
+      expect(RailsErrorDashboard::CascadePattern.where(parent_error: parent, child_error: child).count).to eq(1)
+    end
   end
 end

@@ -44,27 +44,27 @@
     <div class="card">
       <div class="stat-grid">
         <div class="stat-box">
-          <div class="stat-value text-primary"><%= @digest[:stats][:new_errors] %></div>
+          <div class="stat-value text-primary"><%= red_number(@digest[:stats][:new_errors]) %></div>
           <div class="stat-label"><%= red_t("red.mailers.digest.stats.new_errors") %></div>
         </div>
         <div class="stat-box">
-          <div class="stat-value"><%= @digest[:stats][:total_occurrences] %></div>
+          <div class="stat-value"><%= red_number(@digest[:stats][:total_occurrences]) %></div>
           <div class="stat-label"><%= red_t("red.mailers.digest.stats.total_occurrences") %></div>
         </div>
         <div class="stat-box">
-          <div class="stat-value text-success"><%= @digest[:stats][:resolved] %></div>
+          <div class="stat-value text-success"><%= red_number(@digest[:stats][:resolved]) %></div>
           <div class="stat-label"><%= red_t("red.mailers.digest.stats.resolved") %></div>
         </div>
         <div class="stat-box">
-          <div class="stat-value text-warning"><%= @digest[:stats][:unresolved] %></div>
+          <div class="stat-value text-warning"><%= red_number(@digest[:stats][:unresolved]) %></div>
           <div class="stat-label"><%= red_t("red.mailers.digest.stats.unresolved") %></div>
         </div>
         <div class="stat-box">
-          <div class="stat-value text-danger"><%= @digest[:stats][:critical_high] %></div>
+          <div class="stat-value text-danger"><%= red_number(@digest[:stats][:critical_high]) %></div>
           <div class="stat-label"><%= red_t("red.mailers.digest.stats.critical_high") %></div>
         </div>
         <div class="stat-box">
-          <div class="stat-value"><%= @digest[:stats][:resolution_rate] %>%</div>
+          <div class="stat-value"><%= red_number(@digest[:stats][:resolution_rate]) %>%</div>
           <div class="stat-label"><%= red_t("red.mailers.digest.stats.resolution_rate") %></div>
         </div>
       </div>
@@ -84,8 +84,8 @@
             <span class="text-muted"><%= red_t("red.mailers.digest.comparison.versus", period: @digest[:period]) %></span>
           </div>
           <div class="delta <%= delta_class %>">
-            <%== arrow %> <%= red_tp("red.mailers.digest.comparison.delta", count: delta.abs, delta: delta > 0 ? "+#{delta}" : delta) %>
-            (<%= pct > 0 ? "+#{pct}" : pct %>%)
+            <%== arrow %> <%= red_tp("red.mailers.digest.comparison.delta", count: delta.abs, delta: delta > 0 ? "+#{red_number(delta)}" : red_number(delta)) %>
+            (<%= "+" if pct > 0 %><%= red_number(pct) %>%)
           </div>
         </div>
       </div>
@@ -143,7 +143,7 @@
                   <strong><%= error[:error_type] %></strong><br>
                   <small class="text-muted"><%= error[:message] %></small>
                 </td>
-                <td><%= error[:count] %></td>
+                <td><%= red_number(error[:count]) %></td>
                 <td>
                   <% if error[:id] %>
                     <a href="<%= @dashboard_url %>/errors/<%= error[:id] %>"><%= red_t("red.mailers.digest.view") %></a>

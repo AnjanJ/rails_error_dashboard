@@ -131,6 +131,6 @@ These principles govern HOW work is done. Follow them when the path forward is c
 
 - **Thor colors**: Only `:black`, `:red`, `:green`, `:yellow`, `:blue`, `:magenta`, `:cyan`, `:white`, `:bold` — no `:gray` or `:light_*`
 - **Ruby 4.0.1**: `ostruct` removed from default gems; sqlite3 2.8.1 doesn't compile on macOS
-- **Puma in test scripts**: Always `lsof -ti :$port | xargs kill -9` before starting. Never use `-d` (daemonize) — use `&` instead
+- **Puma in test scripts**: Start it with `start_server` and stop it with `stop_server` (`test/pre_release/lib/server.sh`): `exec bin/rails server -p 0 &`, the port read from Puma's "Listening on" line, stopped by its own pid. Never a fixed port, never `lsof -ti :$port | xargs kill` (it kills other checkouts' runs and anything else on the port), never `-d` (daemonize)
 - **SQLite pragmas**: `pragmas:` (plural) not `pragma:` in database.yml
 - **Separate DB**: With a separate database selected (`--separate-database`, or `use_separate_database = true` in an existing initializer), the installer copies migrations to `db/error_dashboard_migrate/` (since #83). Since #93 it skips migrations an app already has in either folder, so an app moving from the main database must move them itself (docs/guides/DATABASE_OPTIONS.md)

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "rails_helper"
+require "open3"
 require "rails/generators"
 require "generators/rails_error_dashboard/install/install_generator"
 
@@ -554,6 +555,65 @@ RSpec.describe RailsErrorDashboard::Generators::InstallGenerator, type: :generat
     end
   end
 
+  # To a glob these characters are a pattern: a second install saw none of the
+  # first one's migrations and copied them all again (hardening-1-0-rc2/REQ-148).
+  describe "migrations in a directory whose name has a glob's characters (hardening-1-0-rc2/REQ-151)" do
+    [ "app [eu]", "app {eu}" ].each do |name|
+      context "in #{name}" do
+        let(:destination_root) { File.expand_path("../../tmp/generator_test/#{name}", __dir__) }
+        let(:shipped) { Dir.children(RailsErrorDashboard::Engine.root.join("db", "migrate")).size }
+
+        after { rm_rf(File.dirname(destination_root)) }
+
+        def copied(dir) = Dir.children(File.join(destination_root, dir)).grep(/rails_error_dashboard/).sort
+
+        # A day later: within one second a second copy gets the same names.
+        it "copies no migration a second time, nor to the other database's directory" do
+          run_generator [ "--no-interactive" ]
+          first = copied("db/migrate")
+          travel(1.day) do
+            run_generator [ "--no-interactive" ]
+            run_generator [ "--no-interactive", "--separate_database" ]
+          end
+
+          expect(first.size).to eq(shipped)
+          expect([ copied("db/migrate"), copied("db/error_dashboard_migrate") ]).to eq([ first, [] ])
+        end
+
+        it "numbers its migrations after the app's own" do
+          mkdir_p(File.join(destination_root, "db/migrate"))
+          File.write(File.join(destination_root, "db/migrate/20990101000000_create_users.rb"), "")
+
+          run_generator [ "--no-interactive" ]
+
+          expect(copied("db/migrate").size).to eq(shipped)
+          expect(copied("db/migrate").first).to start_with("20990101000001_")
+        end
+
+        # The gem's own files, installed under such a directory. In a process of
+        # its own, because the generator finds them from its own path.
+        it "copies every migration when the gem is there" do
+          gem_dir = File.join(destination_root, "gem")
+          mkdir_p([ File.join(gem_dir, "lib"), File.join(gem_dir, "db") ])
+          cp_r(RailsErrorDashboard::Engine.root.join("lib/generators"), File.join(gem_dir, "lib"))
+          cp_r(RailsErrorDashboard::Engine.root.join("db/migrate"), File.join(gem_dir, "db"))
+          script = <<~RUBY
+            require "fileutils"
+            require "rails/generators"
+            load ARGV[0]
+            RailsErrorDashboard::Generators::InstallGenerator.new([], {}, destination_root: ARGV[1]).copy_migrations
+          RUBY
+          generator = File.join(gem_dir, "lib/generators/rails_error_dashboard/install/install_generator.rb")
+
+          output, status = Open3.capture2e(RbConfig.ruby, "-e", script, generator, destination_root)
+
+          expect(status).to be_success, output
+          expect(copied("db/migrate").size).to eq(shipped)
+        end
+      end
+    end
+  end
+
   describe "routes" do
     before do
       run_generator [ "--no-interactive" ]
@@ -585,6 +645,75 @@ RSpec.describe RailsErrorDashboard::Generators::InstallGenerator, type: :generat
   end
 
   # What the installer prints must match what it does.
+  # `rails new --minimal` loads neither Active Job nor Action Mailer. The
+  # installer turned async logging on there and told the user to run a worker
+  # for a config.active_job the app doesn't have (hardening-1-0-rc2/REQ-150).
+  describe "in an app that doesn't load Active Job or Action Mailer" do
+    let(:initializer) { File.read("#{destination_root}/config/initializers/rails_error_dashboard.rb") }
+
+    # The installer's output and the questions it asked, with the constants
+    # hidden while it runs. Every question is answered "y".
+    def install_without(*constants, **options)
+      output = StringIO.new
+      asked = []
+      RSpec::Mocks.with_temporary_scope do
+        constants.each { |constant| hide_const(constant) }
+        allow($stdin).to receive(:tty?).and_return(options[:interactive] != false)
+        generator = described_class.new([], options, destination_root: destination_root)
+        generator.options = generator.options.merge(force: true)
+        allow(generator).to receive(:ask) do |prompt, *|
+          asked << prompt
+          prompt.include?("(1/2/3)") ? "1" : "y"
+        end
+        original = $stdout
+        $stdout = output
+        generator.invoke_all
+      ensure
+        $stdout = original if original
+      end
+      [ output.string, asked.join("\n") ]
+    end
+
+    [ { interactive: false }, { interactive: false, async_logging: true }, { quick: true }, { interactive: true } ].each do |options|
+      it "turns async logging off and asks for no worker, with #{options} (hardening-1-0-rc2/REQ-150)" do
+        output, asked = install_without("ActiveJob::Base", "ActionMailer::Base", **options)
+
+        expect(initializer).to match(/^  config\.async_logging = false$/)
+        expect(initializer).to include('require "active_job/railtie"')
+        expect(output).not_to match(/Run a worker|queue_adapter|✓ Async Logging|async logging ON/)
+        expect(output).to include('require "active_job/railtie"')
+        expect(asked).not_to match(/Set up notifications|Slack|Email|Enable\? \(Y/)
+      end
+    end
+
+    it "offers every channel but email without Action Mailer (hardening-1-0-rc2/REQ-150)" do
+      output, asked = install_without("ActionMailer::Base", interactive: true)
+
+      expect(asked).to include("Slack?", "Webhooks?")
+      expect(asked).not_to include("Email?")
+      expect(output).not_to match(/via Slack, email|ERROR_NOTIFICATION_EMAILS/)
+      expect(initializer).to match(/^  config\.enable_email_notifications = false$/)
+      expect(initializer).to include('require "action_mailer/railtie"')
+      expect(initializer).to match(/^  config\.async_logging = true$/)
+    end
+
+    it "keeps a channel asked for by flag, and says what it needs (hardening-1-0-rc2/REQ-150)" do
+      output, = install_without("ActiveJob::Base", "ActionMailer::Base", interactive: false, slack: true, email: true)
+
+      expect(initializer).to match(/^  config\.enable_slack_notifications = true$/)
+      expect(output).to match(/Notifications need Active Job.*require "active_job\/railtie"/)
+      expect(output).to match(/Email needs Action Mailer.*require "action_mailer\/railtie"/)
+    end
+
+    it "says nothing about either in an app that loads both (hardening-1-0-rc2/REQ-150)" do
+      output, asked = install_without(interactive: true)
+
+      expect(output + initializer).not_to match(%r{active_job/railtie|action_mailer/railtie})
+      expect(asked).to include("Email?")
+      expect(initializer).to match(/^  config\.async_logging = true$/)
+    end
+  end
+
   describe "installer messages" do
     def output_with(options)
       allow($stdin).to receive(:tty?).and_return(false)

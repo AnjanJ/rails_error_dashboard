@@ -157,4 +157,59 @@ RSpec.describe RailsErrorDashboard::Services::NplusOneDetector do
       expect(normalized).to eq("SELECT * FROM users WHERE id = ? AND name = ? AND status IN (?)")
     end
   end
+
+  # hardening-1-0-rc2/REQ-118. N+1 Queries normalizes every sql crumb of every
+  # error in its window, and the same statements come back in error after error.
+  describe "the statements remembered for one page load" do
+    let(:memo) { described_class::Fingerprints.new }
+
+    statements = [
+      "SELECT 1",
+      %(SELECT "users".* FROM "users" WHERE "users"."id" = 42 LIMIT 1),
+      %(SELECT "users".* FROM "users" WHERE "users"."id" = 43 LIMIT 1),
+      %(SELECT "users".* FROM "users" WHERE "users"."id" = $1 LIMIT $2),
+      "SELECT * FROM users WHERE name = 'Alice' AND note = 'it''s 5'",
+      "SELECT * FROM users WHERE id IN (1, 2, 3)",
+      "SELECT * FROM users WHERE id in (4,5) AND state IN ('open', 'new')",
+      "SELECT * FROM orders WHERE total > 10.5 AND qty = -3",
+      %(SELECT "t1"."col2" FROM "2024_sales" AS t1 WHERE t1.x = 7),
+      "SELECT * FROM users WHERE name = 'cut off at the li",
+      "INSERT INTO caf\u00e9s (name) VALUES ('caf\u00e9 9')",
+      "ROLLBACK",
+      "bytes \xFF = 12"
+    ]
+
+    it "are fingerprinted as normalize_sql does, the first time and the next" do
+      2.times do
+        statements.each { |sql| expect(memo[sql]).to eq(described_class.normalize_sql(sql)) }
+      end
+    end
+
+    it "give the same patterns as without it" do
+      crumbs = (statements * 3).each_with_index.map { |sql, index| { "c" => "sql", "m" => sql, "d" => index } }
+      expected = described_class.call(crumbs)
+
+      expect(expected).to include(a_hash_including(fingerprint: "SELECT * FROM users WHERE id IN (?)", count: 3))
+      expect(described_class.call(crumbs, fingerprints: memo)).to eq(expected)
+      expect(described_class.call(crumbs, fingerprints: memo)).to eq(expected)
+    end
+
+    it "are normalized once each" do
+      expect(described_class).to receive(:normalize_sql).with("SELECT 1").once.and_call_original
+      expect(described_class).to receive(:normalize_sql).with("SELECT 2").once.and_call_original
+
+      3.times { [ "SELECT 1", "SELECT 2" ].each { |sql| memo[sql.dup] } }
+    end
+
+    it "are never more than the limit, and one past it is still fingerprinted" do
+      stub_const("#{described_class}::Fingerprints::LIMIT", 5)
+
+      sizes = (1..20).map do |id|
+        expect(memo["SELECT * FROM users WHERE id = #{id} AND name = 'n#{id}'"]).to eq("SELECT * FROM users WHERE id = ? AND name = ?")
+        memo.size
+      end
+
+      expect(sizes).to eq([ 1, 2, 3, 4 ] + [ 5 ] * 16)
+    end
+  end
 end

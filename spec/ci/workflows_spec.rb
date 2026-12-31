@@ -45,6 +45,7 @@ RSpec.describe "GitHub Actions workflows" do
   # A repository whose HEAD is one commit past origin/main, adding `path`.
   # Git's hook variables are unset: this spec also runs inside the
   # pre-commit hook, where they point at the real repository.
+  # +path+ is one changed file, or several.
   def repo_changing(path)
     dir = Dir.mktmpdir("red_changes_gate")
     git = lambda do |*args|
@@ -55,9 +56,11 @@ RSpec.describe "GitHub Actions workflows" do
     git.call("init", "-q", "-b", "main")
     git.call("commit", "-q", "--allow-empty", "-m", "base")
     git.call("update-ref", "refs/remotes/origin/main", "HEAD")
-    FileUtils.mkdir_p(File.join(dir, File.dirname(path)))
-    File.write(File.join(dir, path), "change\n")
-    git.call("add", path)
+    Array(path).each do |changed|
+      FileUtils.mkdir_p(File.join(dir, File.dirname(changed)))
+      File.write(File.join(dir, changed), "change\n")
+    end
+    git.call("add", "--all")
     git.call("commit", "-q", "-m", "change")
     dir
   end
@@ -143,6 +146,24 @@ RSpec.describe "GitHub Actions workflows" do
           expect(effective_permissions(name, job_id)).to eq({ "contents" => "read" }), "#{name}:#{job_id}"
         end
       end
+    end
+  end
+
+  # hardening-1-0-rc2/REQ-123 (T94). Gemfile.lock isn't committed, so each run
+  # resolves the newest gems, as a host installing RED does. A gem release that
+  # breaks the suite showed only at the next push (Cuprite 0.21, run
+  # 45803437179); a daily run on main shows it within a day.
+  describe "test.yml: the daily run" do
+    let(:triggers) { workflow("test.yml").then { |file| file["on"] || file[true] } }
+
+    it "runs the suite on main once a day, resolving gems afresh (hardening-1-0-rc2/REQ-123)" do
+      crons = Array(triggers["schedule"]).map { |entry| entry["cron"] }
+
+      expect(crons.size).to eq(1)
+      minute, hour, day, month, weekday = crons.first.split
+      expect([ minute, hour ]).to all(match(/\A\d+\z/))
+      expect([ day, month, weekday ]).to eq(%w[* * *])
+      expect(File.read(File.join(repo_root, ".gitignore"))).to match(%r{^/?Gemfile\.lock$})
     end
   end
 
@@ -238,6 +259,17 @@ RSpec.describe "GitHub Actions workflows" do
       expect(decide(head_ref: "fix/something", changed: "db/migrate/20990101000000_x.rb")).to eq("run=true")
     end
 
+    # hardening-1-0-rc2/T93. `git diff | grep -q` under pipefail: grep stops at
+    # its first match, git dies writing the rest (SIGPIPE), and the pipeline
+    # fails, so a matching pull request read as "no". It takes a diff longer
+    # than the pipe holds, after the match; shellcheck 0.12 warns (SC2337).
+    it "says yes for a pull request whose migration comes before thousands of other changes (test-gaps-0-17/REQ-15)" do
+      many = [ "db/migrate/20990101000000_x.rb", *Array.new(8_000) { |n| "zz/#{'long_directory_name/' * 2}file_#{n}.rb" } ]
+
+      expect(decide(head_ref: "fix/something", changed: many)).to eq("run=true")
+      expect(changes_step_output("capture", changed: [ "benchmark/a.rb", *many.drop(1) ])).to eq("run=true")
+    end
+
     it "says yes for a release pull request (test-gaps-0-17/REQ-15)" do
       expect(decide(head_ref: "release-please--branches--main--components--rails_error_dashboard",
         changed: "CHANGELOG.md")).to eq("run=true")
@@ -331,6 +363,19 @@ RSpec.describe "GitHub Actions workflows" do
 
       expect(script).to include("sha256sum --check", "./actionlint")
       expect(audit.dig("env", "ACTIONLINT_SHA256")).to match(/\A\h{64}\z/)
+    end
+
+    # hardening-1-0-rc2/T93: a 504 (run 42454763206) and a dropped connection,
+    # curl (56) (run 42471968271), turned the job red with nothing wrong in RED.
+    it "downloads actionlint again on a failed or dropped download, and still checks what it got (test-gaps-0-17/REQ-17)" do
+      script = audit_step("actionlint")["run"]
+      download = script.lines.slice_after { |line| !line.rstrip.end_with?("\\") }.find { |command| command.first.include?("curl") }.join
+
+      expect(download).to match(/--retry (\d+)/)
+      expect(download[/--retry (\d+)/, 1].to_i).to be >= 3
+      expect(download).to include("--retry-all-errors", "--retry-delay")
+      expect(download).to include("-f")
+      expect(script.index("sha256sum --check --strict")).to be > script.index(download)
     end
 
     it "runs zizmor online on every workflow at low severity and up (test-gaps-0-17/REQ-18)" do

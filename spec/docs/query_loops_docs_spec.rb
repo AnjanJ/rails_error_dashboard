@@ -39,7 +39,7 @@ RSpec.describe "The guide for a host that runs Prosopite or Bullet" do
 
   it "names, for each statement RED repeats on purpose, a method that exists" do
     expect(named_methods.map { |owner, separator, name| "#{owner}#{separator}#{name}" }).to match_array(%w[
-      Commands::FindOrCreateApplication#find_from_cache
+      Commands::FindOrCreateApplication#call
       Commands::FindOrIncrementError#find_wont_fix
       Commands::FindOrIncrementError#find_unresolved
       Commands::FindOrIncrementError#find_resolved
@@ -48,6 +48,8 @@ RSpec.describe "The guide for a host that runs Prosopite or Bullet" do
       Commands::FlushStormCounts#reconcile_entry_count
       Commands::FlushStormCounts#wont_fix_target
       Commands::FlushStormCounts#unresolved_target
+      Commands::FlushStormCounts#known_groups
+      Commands::FlushStormCounts#in_lock_order
       Queries::DeprecationWarnings#aggregated_deprecations
       Queries::NplusOneSummary#aggregated_patterns
       Queries::CacheHealthSummary#aggregated_entries
@@ -58,11 +60,14 @@ RSpec.describe "The guide for a host that runs Prosopite or Bullet" do
       Queries::DatabaseHealthSummary#aggregated_entries
       RetentionCleanupJob.delete_with_dependents
       RetentionCleanupJob.delete_old_occurrences
+      Commands::DeleteCascadePatterns.call
       Commands::BackfillResolvedAt#call
       Commands::BackfillEnvironments#call
       Commands::ScrubInvalidEncoding#scrub_model
       Services::BaselineCalculator#stored_baselines
       Services::BaselineCalculator#events_by_pair
+      Services::CascadeDetector#each_slice
+      Commands::UpsertCascadePattern#call
     ])
     named_methods.each { |named| expect { source_of.call(named) }.not_to raise_error, named.join }
   end
@@ -77,7 +82,7 @@ RSpec.describe "The guide for a host that runs Prosopite or Bullet" do
       allowed = Dir[root.join("{lib,app}/**/*.rb")].select { |file| file.match?(pattern) }
                                                   .map { |file| Pathname(file).relative_path_from(root).to_s }
 
-      expect(allow_paths.size).to eq(19)
+      expect(allow_paths.size).to eq(22)
       expect(allowed).to match_array(named_methods.map(&source_of).uniq)
     end
 
@@ -193,6 +198,24 @@ RSpec.describe "The guide for a host that runs Prosopite or Bullet" do
       expect(reported_from { flush.call(entries: entries, batch_id: "reopen-2") }).to eq([])
     end
 
+    # hardening-1-0-rc2/REQ-116 (T104): a flush past one chunk reads each
+    # chunk's groups with the same statements, from the same lines.
+    it "gives it a storm flush of three chunks, and nothing once the guide's paths are allowed" do
+      stub_const("RailsErrorDashboard::Commands::FlushStormCounts::CHUNK_SIZE", 2)
+      flush = RailsErrorDashboard::Commands::FlushStormCounts
+      now = Time.current.iso8601
+      entries = %w[alpha beta gamma delta epsilon zeta].map do |name|
+        { "error_class" => "GuideChunk", "message" => "chunk #{name}", "first_app_frame" => "app/models/chunk.rb",
+          "controller_name" => "c", "action_name" => "a", "count" => 2, "first_seen_at" => now, "last_seen_at" => now }
+      end
+      flush.call(entries: entries, batch_id: "chunks-seed")
+
+      expect(reported_from { flush.call(entries: entries, batch_id: "chunks-1") }).to eq(%w[rails_error_dashboard/commands/flush_storm_counts])
+
+      Prosopite.allow_stack_paths = allow_paths
+      expect(reported_from { flush.call(entries: entries, batch_id: "chunks-2") }).to eq([])
+    end
+
     # hardening-1-0-rc2/REQ-95, REQ-96, REQ-98, REQ-103 (T99). The batched
     # reads only show past the batch size: Rails' first batch is a statement
     # of its own, so Prosopite needs two more of the same, from one line.
@@ -205,11 +228,16 @@ RSpec.describe "The guide for a host that runs Prosopite or Bullet" do
            enable_activestorage_tracking].each { |flag| config.public_send("#{flag}=", true) }
       end
 
-      # +count+ error groups in the window, each with a deprecation in its
-      # breadcrumbs and a job queue and a pool in its system health.
+      # +count+ error groups in the window, each with a crumb of every kind a
+      # page reads in its breadcrumbs, and a job queue and a pool in its system
+      # health: a page reads only the errors that hold what it shows
+      # (hardening-1-0-rc2/REQ-118).
       def seed_error_rows(count)
         now = Time.current
-        crumbs = [ { "c" => "deprecation", "m" => "old call", "meta" => { "caller" => "app/models/old.rb:1" } } ].to_json
+        crumbs = [
+          { "c" => "deprecation", "m" => "old call", "meta" => { "caller" => "app/models/old.rb:1" } },
+          *%w[sql cache action_cable active_storage llm].map { |category| { "c" => category, "m" => "a #{category} crumb" } }
+        ].to_json
         health = { "job_queue" => { "adapter" => "sidekiq", "enqueued" => 1 }, "connection_pool" => { "size" => 5, "busy" => 1 } }.to_json
         rows = Array.new(count) do |index|
           { application_id: application.id, error_type: "PagedError", message: "paged #{index}", error_hash: "paged-#{index}",
@@ -264,6 +292,45 @@ RSpec.describe "The guide for a host that runs Prosopite or Bullet" do
         expect(reported_from { job.delete_old_occurrences(1.year.ago) }).to eq([])
       end
 
+      # hardening-1-0-rc2/REQ-110
+      it "stores cascade detection's pairs a chunk at a time, and reports nothing once the guide's paths are allowed" do
+        stub_const("RailsErrorDashboard::Commands::UpsertCascadePattern::CHUNK_SIZE", 2)
+        parent, *children = Array.new(7) { |index| create(:error_log, application: application, error_type: "Chunked#{index}") }
+        3.times do |index|
+          at = (index * 10 + 7).minutes.ago
+          create(:error_occurrence, error_log: parent, occurred_at: at)
+          # At one instant, so no child is another's.
+          children.each { |child| create(:error_occurrence, error_log: child, occurred_at: at + 5.seconds) }
+        end
+        detecting = -> { RailsErrorDashboard::Services::CascadeDetector.call(lookback_hours: 1) }
+
+        expect(reported_from { expect(detecting.call).to eq(detected: 6, updated: 0) })
+          .to eq(%w[rails_error_dashboard/commands/upsert_cascade_pattern])
+
+        # As if they had been counted an hour ago.
+        RailsErrorDashboard::CascadePattern.update_all(counted_until: 66.minutes.ago)
+        Prosopite.allow_stack_paths = allow_paths
+        expect(reported_from { expect(detecting.call).to eq(detected: 0, updated: 6) }).to eq([])
+      end
+
+      # hardening-1-0-rc2/REQ-114
+      it "deletes the hidden cascade patterns 1,000 at a time, and reports nothing once the guide's paths are allowed" do
+        ids = Array.new(46) { |index| create(:error_log, application: application, error_type: "HiddenPair#{index}").id }
+        old = 40.days.ago
+        rows = ids.permutation(2).first(2_000).map do |parent_id, child_id|
+          { parent_error_id: parent_id, child_error_id: child_id, frequency: 3, cascade_probability: 0.1,
+            last_detected_at: old, created_at: old, updated_at: old }
+        end
+        deleting = -> { expect(RailsErrorDashboard::Commands::DeleteCascadePatterns.hidden).to eq(2_000) }
+
+        RailsErrorDashboard::CascadePattern.insert_all(rows)
+        expect(reported_from(&deleting)).to eq(%w[rails_error_dashboard/commands/delete_cascade_patterns])
+
+        RailsErrorDashboard::CascadePattern.insert_all(rows)
+        Prosopite.allow_stack_paths = allow_paths
+        expect(reported_from(&deleting)).to eq([])
+      end
+
       # hardening-1-0-rc2/REQ-109
       it "works the baselines out 50 error types at a time, and reports nothing once the guide's paths are allowed" do
         calculator = RailsErrorDashboard::Services::BaselineCalculator
@@ -280,6 +347,24 @@ RSpec.describe "The guide for a host that runs Prosopite or Bullet" do
 
         Prosopite.allow_stack_paths = allow_paths
         expect(reported_from { calculator.calculate_all_baselines }).to eq([])
+      end
+
+      # hardening-1-0-rc2/REQ-115
+      it "reads cascade detection's lookback an hour at a time, and reports nothing once the guide's paths are allowed" do
+        detector = RailsErrorDashboard::Services::CascadeDetector
+        parent, child = %w[SlicedParent SlicedChild].map { |name| create(:error_log, application: application, error_type: name) }
+        3.times do |index|
+          at = (index * 40 + 30).minutes.ago
+          create(:error_occurrence, error_log: parent, occurred_at: at)
+          create(:error_occurrence, error_log: child, occurred_at: at + 5.seconds)
+        end
+
+        expect(reported_from { expect(detector.call(lookback_hours: 1)).to eq(detected: 0, updated: 0) }).to eq([])
+        expect(reported_from { expect(detector.call(lookback_hours: 2)).to eq(detected: 1, updated: 0) })
+          .to eq(%w[rails_error_dashboard/services/cascade_detector])
+
+        Prosopite.allow_stack_paths = allow_paths
+        expect(reported_from { detector.call(lookback_hours: 3) }).to eq([])
       end
     end
   end

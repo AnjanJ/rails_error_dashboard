@@ -36,6 +36,8 @@ module RailsErrorDashboard
 
         error = ErrorLog.find(@error_id)
         parsed = parse_issue_url(@issue_url)
+        refusal = too_large(parsed)
+        return { success: false, error: refusal } if refusal
 
         attrs = {
           external_issue_url: @issue_url,
@@ -50,7 +52,7 @@ module RailsErrorDashboard
           attrs[:external_issue_repo] = normalize_repo(parsed[:provider], parsed[:repo])
         end
 
-        error.update!(attrs)
+        ErrorLog.write_transaction { error.update!(attrs) }
 
         { success: true, issue_url: @issue_url, provider: parsed[:provider] }
       rescue ActiveRecord::RecordNotFound
@@ -60,6 +62,22 @@ module RailsErrorDashboard
       end
 
       private
+
+      # Why the link's number or repository doesn't fit its column, or nil. The
+      # URL's own length is no guard: PostgreSQL and SQLite store one of any
+      # length, and a number of 11 digits is past a 4-byte column
+      # (hardening-1-0-rc2/REQ-141). Refused, not left out: without its
+      # repository, a link is taken for one to the configured repository.
+      def too_large(parsed)
+        type = ErrorLog.type_for_attribute("external_issue_number")
+        unless type.serializable?(parsed[:number])
+          largest = [ 63, 31 ].map { |bits| 2**bits - 1 }.find { |number| type.serializable?(number) }
+          return red_t("red.commands.issue.number_too_large", limit: largest)
+        end
+
+        limit = ErrorLog.columns_hash["external_issue_repo"]&.limit
+        red_t("red.commands.issue.repo_too_long", limit: red_number(limit)) if limit && parsed[:repo].to_s.length > limit
+      end
 
       # Linear has no repository -- `repo` is the team key, and Linear renders
       # it upper-case ("ENG-123"), so it is stored upper-case to match what a

@@ -8,6 +8,21 @@
 # here that do not exist there — run bin/i18n-check after editing.
 pl:
   red:
+    number:
+      delimiter: "\u00A0"
+      decimal: ","
+      size:
+        bytes:
+          one: "%{count} bajt"
+          few: "%{count} bajty"
+          many: "%{count} bajtów"
+          other: "%{count} bajta"
+        kb: "%{value} KB"
+        mb: "%{value} MB"
+        gb: "%{value} GB"
+        tb: "%{value} TB"
+        pb: "%{value} PB"
+        eb: "%{value} EB"
     common:
       not_available: Nd.
       close: Zamknij
@@ -132,6 +147,7 @@ pl:
             other: "%{value} błędu"
             few: "%{value} błędy"
             many: "%{value} błędów"
+          capped_count: "%{count}+"
           unresolved_html: "%{value} nierozwiązanych"
           all_time: Od początku
         spike:
@@ -420,7 +436,8 @@ pl:
         bursts_title: Serie błędów
         bursts_window: "(ostatnie %{days} dni)"
         bursts_hint: Serie błędów to szybkie sekwencje, w których wiele błędów występuje
-          w ciągu kilku minut. Może to wskazywać na awarie kaskadowe lub skoki obciążenia.
+          w ciągu kilku minut. Może to wskazywać na błędy, które często
+          następują po sobie, lub na skoki obciążenia.
         column_start_time: Czas rozpoczęcia
         column_duration: Czas trwania
         column_error_count: Liczba błędów
@@ -441,7 +458,7 @@ pl:
         recommendation_deploys: Niedawne wdrożenia lub zmiany konfiguracji w czasie
           serii
         recommendation_load: Skoki obciążenia lub charakter ruchu
-        recommendation_cascades: Awarie kaskadowe wynikające z powiązanych błędów
+        recommendation_cascades: Błędy, które często następują po sobie
         recommendation_jobs: Awarie zadań w tle lub sztormy ponowień
         empty: Nie wykryto wzorców występowania ani serii. Analiza może wymagać więcej
           danych.
@@ -481,19 +498,23 @@ pl:
         link: Powiąż
       cascades:
         title: Kaskady błędów
-        hint: Zależności przyczynowe między błędami
-        triggered_by: Wywołany przez
-        triggered_by_hint: "(błędy powodujące ten)"
-        triggers: Wywołuje
-        triggers_hint: "(błędy spowodowane przez ten)"
+        hint: Jeden błąd wystąpił po drugim w ciągu %{window} sekund
+        came_before: Wystąpiły wcześniej
+        came_before_hint: "(błędy, po których wystąpił ten)"
+        came_after: Wystąpiły później
+        came_after_hint: "(błędy, które wystąpiły po tym)"
         column_error_type: Typ błędu
         column_message: Komunikat
         column_probability: Prawdopodobieństwo
         column_frequency: Częstotliwość
+        frequency_of: "%{followed} z %{occurrences}"
         column_avg_delay: Śr. opóźnienie
         view: Zobacz
-        footnote: Wzorce kaskad pokazują zależności przyczynowe. Wysokie prawdopodobieństwo
-          (≥%{probability}%) i częstotliwość (≥%{frequency}) wskazują na silne kaskady.
+        footnote: Kaskada to następstwo w czasie, a nie przyczyna.
+          Prawdopodobieństwo pokazuje, jak często późniejszy błąd następował po
+          wcześniejszym, jako udział w wystąpieniach wcześniejszego. Wysokie
+          prawdopodobieństwo (≥%{probability}%) i częstotliwość (≥%{frequency})
+          wskazują na silne kaskady.
       llm_summary:
         title: Wywołania LLM
         hint: Zagregowane z breadcrumbs żądania
@@ -1104,6 +1125,13 @@ pl:
       not_acceptable:
         title: "Ten format jest niedostępny"
         message: "Panel nie może wygenerować formatu, o który poproszono w tym żądaniu."
+      internal_error:
+        title: "Coś poszło nie tak"
+        message: "Panel napotkał problem podczas wyświetlania tej strony. Nie ma to wpływu na Twoją aplikację."
+      not_found:
+        title: "Nie znaleziono żądanego błędu"
+        message: "Mógł zostać usunięty lub identyfikator jest nieprawidłowy."
+      back: "Powrót do błędów"
     settings:
       title: Ustawienia
       version: v%{version}
@@ -1218,7 +1246,6 @@ pl:
           other: "%{count} dnia"
           few: "%{count} dni"
           many: "%{count} dni"
-        rails_app_name_unavailable: Nazwa aplikacji Rails niedostępna
         separate_db: 'Osobna BD: %{name}'
         configured_but_not_found: Skonfigurowane, ale nie znaleziono
         shared_db_primary: Wspólna BD (główna)
@@ -1277,7 +1304,7 @@ pl:
         digest_recipients: Adresy e-mail (domyślnie odbiorcy powiadomień)
         enable_similar_errors: Znajduj powiązane błędy na podstawie podobieństwa
         enable_co_occurring_errors: Błędy występujące razem
-        enable_error_cascades: Łańcuchy błędów nadrzędny→podrzędny
+        enable_error_cascades: Błędy, które często następują po sobie
         enable_error_correlation: Analiza wersji/użytkownika/czasu
         enable_platform_comparison: Analityka iOS kontra Android
         enable_occurrence_patterns: Wykrywanie cykliczności i gwałtownych wzrostów
@@ -1357,6 +1384,11 @@ pl:
           few: Pomyślnie usunięto %{count} błędy
           many: Pomyślnie usunięto %{count} błędów
         failed: 'Operacja grupowa nie powiodła się: %{reason}'
+        deleted_before_failure:
+          one: 'Operacja grupowa nie powiodła się po usunięciu %{count} błędu: %{reason}'
+          other: 'Operacja grupowa nie powiodła się po usunięciu %{count} błędu: %{reason}'
+          few: 'Operacja grupowa nie powiodła się po usunięciu %{count} błędów: %{reason}'
+          many: 'Operacja grupowa nie powiodła się po usunięciu %{count} błędów: %{reason}'
       issue:
         created: Zgłoszenie zostało utworzone
         linked: Zgłoszenie zostało powiązane
@@ -1375,6 +1407,21 @@ pl:
       open_duplicate:
         named: "Nic nie zmieniono: błąd #%{id} jest już otwarty dla tej samej grupy. Pracuj nad nim."
         unknown: "Nic nie zmieniono: inny błąd jest już otwarty dla tej samej grupy."
+      text_too_long:
+        single: "%{field}: tekst jest za długi. Limit wynosi %{limit} znaków. Nic nie zapisano."
+        with_lines: "%{field}: tekst jest za długi. Limit wynosi %{limit} znaków, a podział wiersza może liczyć się jako dwa. Nic nie zapisano."
+        fields:
+          assigned_to: "Osoba przypisana"
+          comment: "Komentarz"
+          filter: "Filtr"
+          issue_url: "Adres URL zgłoszenia"
+          name: "Imię"
+          note: "Notatka"
+          reason: "Powód"
+          resolution_comment: "Notatki o rozwiązaniu"
+          resolution_reference: "Odnośnik"
+          search: "Wyszukiwanie"
+      text_nul: "%{field}: tekst zawiera znak NUL (niewidoczny bajt zerowy), którego nie można zapisać ani wyszukać. Nic nie zmieniono. Usuń go i spróbuj ponownie."
       not_enabled: "%{feature} nie jest włączone. Włącz w %{file}"
       not_enabled_plural: "%{feature} nie są włączone. Włącz je w %{file}"
       not_enabled_options: "%{feature} nie jest włączone. Włącz %{options} w %{file}"
@@ -1417,6 +1464,8 @@ pl:
         already_linked: 'Błąd ma już powiązane zgłoszenie: %{url}'
         url_required: Adres URL zgłoszenia jest wymagany
         url_invalid: Adres URL zgłoszenia musi zaczynać się od http:// lub https://
+        number_too_large: "Numer zgłoszenia jest za duży. Największy, jaki można zapisać, to %{limit}"
+        repo_too_long: "Nazwa repozytorium w adresie URL jest za długa. Limit wynosi %{limit} znaków"
       error_not_found: 'Nie znaleziono błędu: %{id}'
       batch_failed:
         mute:
@@ -1570,6 +1619,7 @@ pl:
         dashboard: 'Panel: %{url}'
     time:
       ago: "%{duration} temu"
+      duration_separator: " "
       formats:
         full: "%d %B %Y %H:%M:%S"
         short: "%d.%m %H:%M"

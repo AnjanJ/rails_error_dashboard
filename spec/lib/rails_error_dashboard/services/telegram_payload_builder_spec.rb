@@ -46,6 +46,13 @@ RSpec.describe RailsErrorDashboard::Services::TelegramPayloadBuilder do
       expect(text).to match(/<b>First Seen:<\/b> \S/)
     end
 
+    it "groups the digits of the occurrence count (hardening-1-0-rc2/REQ-166)" do
+      error_log.occurrence_count = 1_234
+
+      expect(text).to include("<b>Occurrences:</b> 1,234\n")
+      expect(described_class.call(error_log, locale: "de")[:text]).to include("</b> 1.234\n")
+    end
+
     it "puts the first backtrace line, and only that line, in a code span" do
       expect(text).to include("<b>Location:</b> <code>app/models/post.rb:10:in `save&#39;</code>")
       expect(text).not_to include("posts_controller.rb")

@@ -143,6 +143,8 @@ RSpec.describe "Live stream scoping on the error list", type: :request do
     allow(channel).to receive(:broadcast_replace_to) { |stream, **| published << stream }
     allow(broadcaster).to receive(:render_partial).and_return("<tr></tr>")
     row = RailsErrorDashboard::ErrorLog.last
+    # The rows above were published to an app with no cable, which failed.
+    broadcaster.resume_publishing
 
     broadcaster.broadcast_new(row)
     broadcaster.broadcast_update(row)

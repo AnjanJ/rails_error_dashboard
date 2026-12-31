@@ -46,13 +46,19 @@ RSpec.describe RailsErrorDashboard::Services::StormProtection::Gate, "hot path" 
         action_name: context[:action_name]&.to_s
       ),
       message: gate.send(:redact, sanitizer.scrub(raw_message)),
-      first_app_frame: hashing.extract_app_frame_from_locations(exception) || hashing.extract_app_frame(exception.backtrace),
+      first_app_frame: stored_frame(hashing.extract_app_frame_from_locations(exception) || hashing.extract_app_frame(exception.backtrace)),
       controller_name: context[:controller_name]&.to_s,
       action_name: context[:action_name]&.to_s,
       custom_hash: custom_hash,
       environment: context[:environment].to_s.strip.presence&.[](0, 64),
       capture_source: context[:_capture_source] == "client" ? "client" : "server"
     )
+  end
+
+  # From 1.0.0-rc.3 the frame is as a stored backtrace has it: relative to
+  # Rails.root (hardening-1-0-rc2/REQ-147).
+  def stored_frame(frame)
+    frame && RailsErrorDashboard::Services::BacktraceProcessor.shorten_gem_path(sanitizer.scrub(frame))
   end
 
   # From 1.0.0-rc.2 the key is no longer the identity (design.md, the gate

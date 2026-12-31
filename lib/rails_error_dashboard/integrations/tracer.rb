@@ -24,7 +24,7 @@ module RailsErrorDashboard
     #
     # Configuration:
     #   config.enable_otel_export = true     # master switch (default false)
-    #   config.otel_service_name = "my-app"  # falls back to application_name
+    #   config.otel_service_name = "my-app"  # falls back to the name errors are filed under
     #   config.otel_spans = [:capture, :breadcrumbs, :health, :notifications]
     #
     # Usage from capture-path code:
@@ -167,9 +167,8 @@ module RailsErrorDashboard
           config = RailsErrorDashboard.configuration
           {
             "rails_error_dashboard.version" => RailsErrorDashboard::VERSION,
-            "rails_error_dashboard.service_name" => config.otel_service_name ||
-                                                    config.application_name ||
-                                                    "unknown"
+            "rails_error_dashboard.service_name" => config.otel_service_name.presence ||
+                                                    RailsErrorDashboard.resolved_application_name
           }
         rescue StandardError
           {}

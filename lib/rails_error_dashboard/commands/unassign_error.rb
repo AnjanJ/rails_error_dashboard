@@ -15,10 +15,12 @@ module RailsErrorDashboard
 
       def call
         error = ErrorLog.find(@error_id)
-        error.update!(
-          assigned_to: nil,
-          assigned_at: nil
-        )
+        ErrorLog.write_transaction do
+          error.update!(
+            assigned_to: nil,
+            assigned_at: nil
+          )
+        end
         # The assignee filter is cached (Queries::FilterOptions), as the stat
         # cards are; a user action must show up at once.
         Services::AnalyticsCacheManager.clear

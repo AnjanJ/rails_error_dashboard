@@ -48,15 +48,17 @@ module RailsErrorDashboard
           ErrorBaseline.find_or_initialize_by(identity)
         end
 
-        baseline.update!(
-          period_end: @period_end,
-          count: @count,
-          mean: @stats[:mean],
-          std_dev: @stats[:std_dev],
-          percentile_95: @stats[:percentile_95],
-          percentile_99: @stats[:percentile_99],
-          sample_size: @sample_size
-        )
+        ErrorBaseline.write_transaction do
+          baseline.update!(
+            period_end: @period_end,
+            count: @count,
+            mean: @stats[:mean],
+            std_dev: @stats[:std_dev],
+            percentile_95: @stats[:percentile_95],
+            percentile_99: @stats[:percentile_99],
+            sample_size: @sample_size
+          )
+        end
 
         baseline
       end
