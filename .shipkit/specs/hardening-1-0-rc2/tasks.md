@@ -1906,6 +1906,16 @@ and chaos on the combined branch before a push.
   - Test: every pruned table is counted in the preview, and the job runs after a yes even when only those have rows (fails before)
   - After: T120
   - Done when: the specs on all three → 0 failures
+- [ ] **T161** A crash file that can't be deleted is imported once → REQ-168
+  - Files: crash_capture.rb, its spec, the guides
+  - Test: three boots with an undeletable crash file give occurrence_count 1 (3 before)
+  - After: T155
+  - Done when: the specs on SQLite, PostgreSQL and MySQL → 0 failures
+- [ ] **T162** Research: a hung Action Cable on the capture thread → REQ-169
+  - Files: none (research)
+  - Test: a capture's wait with a pubsub that sleeps 1 s or refuses; options with cost and risk
+  - After: T156
+  - Done when: the maintainer has chosen
 - Reworks of held branches, before they land (done 2026-12-31, all landed on fix/rc3-known-defects): T132 (REQ-141 amended: no form limit on links, the column's limit,
   the NUL byte, the issue number and the dump note); T130 (the two lambdas wrapped); T128 (the two name chains,
   the atomic crash write moves to T140); T115b (upgrade-note line, REQ-131 note); REQ-137's note in the guide.

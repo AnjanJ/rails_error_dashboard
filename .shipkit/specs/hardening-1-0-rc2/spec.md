@@ -952,6 +952,14 @@ which we know isnt working as expected"). rc.3 now adds one migration (REQ-124).
   payload fields stay raw.
 - **REQ-167.** The retention task's preview shall count every table it prunes, and after confirmation it shall always
   run the job.
+- **REQ-168.** A crash file RED can read but not delete (another user's file in a sticky directory, a read-only
+  directory) shall be imported once, not on every boot.
+
+  Found 2026-12-31 by T155: three boots gave occurrence_count 3 for one crash.
+- **REQ-169.** Research: what a sync capture with live updates on waits when Action Cable's pubsub hangs, with
+  options brought to the maintainer.
+
+  Found 2026-12-31 by T156, by reading: the broadcast runs on the capture thread.
 - **REQ-148 amended (names).** A crash file, kept or set aside, shall never be overwritten by a later one: two crashes
   of processes with the same pid (pid 1 in a container, every restart) leave two files.
 
