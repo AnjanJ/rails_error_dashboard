@@ -185,6 +185,15 @@ Nothing in [docs/PUBLIC_API.md](PUBLIC_API.md) is removed.
   `Rails.root`, as `../../engines/bill/lib/bill.rb`. The deploy that brings the upgrade starts those groups
   once more, as every deploy did, and later ones don't. Nothing changes for an app deployed to the same
   path every time. See [Grouping](PUBLIC_API.md#grouping).
+- **On Rails 7.2, RED's own jobs reach the queue at once** (from 1.0.0-rc.3), as on 8.0 and 8.1. Rails 7.2
+  held a job enqueued inside a transaction until your commit with most queue adapters, Sidekiq's and Solid
+  Queue's among them, so a rollback dropped it. RED's jobs no longer follow `enqueue_after_transaction_commit`.
+  Your own jobs keep your setting. With `isolate_capture_writes` on, the default, there is nothing to do: a
+  capture inside your transaction waits for it to end, and enqueues its jobs then. With
+  `config.isolate_capture_writes = false`, a capture is written inside your transaction, and with a queue
+  outside that database (Redis, or Solid Queue in a database of its own) its notification job can run before
+  your transaction commits the error's row. The job then finds no error, sends nothing and isn't tried again.
+  Leave `isolate_capture_writes` on if you rely on those notifications.
 
 ### The steps
 
