@@ -47,6 +47,11 @@ module RailsErrorDashboard
       SLOW_PUBLISH = 0.5 # seconds
       PUBLISH_PAUSE = 60 # seconds
 
+      # A frame of a cable adapter: Rails' own and most gems' are under
+      # action_cable/subscription_adapter/, and Solid Cable's writer is under
+      # solid_cable/.
+      CABLE_ADAPTER_FRAME = %r{(?:^|/)(?:action_cable/subscription_adapter|solid_cable)/}
+
       # Column visibility (which optional cells a row has) used to be two
       # SELECT DISTINCT scans per broadcast. It changes about never.
       COLUMN_VISIBILITY_TTL = 60.seconds
@@ -76,7 +81,7 @@ module RailsErrorDashboard
       # @param error_log [ErrorLog] The newly created error
       def self.broadcast_new(error_log)
         return unless error_log
-        return unless publishable?
+        return unless publishable?(error_log)
 
         each_row_html(error_log) do |application_id, html|
           publish do
@@ -96,7 +101,7 @@ module RailsErrorDashboard
       # @param error_log [ErrorLog] The updated error
       def self.broadcast_update(error_log)
         return unless error_log
-        return unless publishable?
+        return unless publishable?(error_log)
 
         each_row_html(error_log) do |application_id, html|
           publish do
@@ -204,9 +209,22 @@ module RailsErrorDashboard
         true
       end
 
-      # Whether a row goes out now.
-      def self.publishable?
-        available? && calm? && !publishing_paused?
+      # Whether this row goes out now.
+      #
+      # The row of a failure inside the cable adapter never does
+      # (hardening-1-0-rc2/REQ-170). Solid Cable writes on a thread of its own
+      # and reports a failed write to Rails.error, so publishing the row of that
+      # failure makes the next one, without end. It is stored like any other
+      # error; the list shows it on its next load.
+      def self.publishable?(error_log)
+        return false unless available? && calm? && !publishing_paused?
+        return true unless error_log.backtrace.to_s.match?(CABLE_ADAPTER_FRAME)
+
+        # Captured just now, not an old one that somebody resolves.
+        if error_log.previously_new_record? || error_log.saved_change_to_occurrence_count?
+          pause_publishing("the cable adapter failed: #{error_log.error_type}")
+        end
+        false
       end
       private_class_method :publishable?
 

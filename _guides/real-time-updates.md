@@ -85,6 +85,8 @@ production:
 
 Add `reconnect_attempts: 0` for about 0.1 seconds, with no second try after a dropped connection. Both settings apply to all of your app's Action Cable traffic, so choose a timeout your Redis meets on a slow day. Solid Cable 4.1 and later write on a thread of their own, so a capture doesn't wait for them; earlier versions and the `postgresql` adapter publish on the capture's thread, and wait as long as your database does.
 
+An error raised inside the cable adapter itself, such as a failed Solid Cable write, is stored like any other error but not broadcast. Its row appears on the next load. Broadcasting it would fail again and be captured again, without end.
+
 The cost is bounded in four ways:
 
 - each open error list makes one small renewal request to the dashboard every 5 minutes;
