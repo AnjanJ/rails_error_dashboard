@@ -190,6 +190,12 @@ Nothing in [docs/PUBLIC_API.md](PUBLIC_API.md) is removed.
   version had queued, and the new one runs, still shows the server's full path, such as
   `/srv/shop/releases/20261230101010/app/models/cart.rb`. This happens once, for the jobs waiting in the
   queue during that deploy. Grouping is not affected, and there is nothing to do.
+- **An engine's crash is no longer in the group of your app's file of the same name** (from 1.0.0-rc.3), when
+  `enable_crash_capture` is on. A crash in `engines/bill/app/models/invoice.rb` was counted as one in your
+  app's `app/models/invoice.rb` when both had the same class and message. So was one in the `lib/` file of an
+  engine beside the app, as in a monorepo. If your app has a file of that name, the engine's crash starts a
+  new group once, and the old group stays your app's. If your app has no file of that name, the engine's
+  crash keeps its group. Your app's own crashes keep theirs.
 - **On Rails 7.2, RED's own jobs reach the queue at once** (from 1.0.0-rc.3), as on 8.0 and 8.1. Rails 7.2
   held a job enqueued inside a transaction until your commit with most queue adapters, Sidekiq's and Solid
   Queue's among them, so a rollback dropped it. RED's jobs no longer follow `enqueue_after_transaction_commit`.
