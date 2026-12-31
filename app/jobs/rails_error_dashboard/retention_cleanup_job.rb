@@ -350,41 +350,45 @@ module RailsErrorDashboard
     # Own rescue, like every pass: a claim that can't be finished must not keep
     # the rest from expiring.
     def finish_claimed_errors
-      deleted_count = self.class.delete_with_dependents(self.class.claimed_scope)
-      if deleted_count > 0
-        Services::AnalyticsCacheManager.clear
-        RailsErrorDashboard::Logger.info("Retention cleanup: finished deleting #{deleted_count} errors")
+      count_deleted("finished deleting %d errors", or_log: "Retention cleanup of unfinished deletes failed") do |counter|
+        self.class.delete_with_dependents(self.class.claimed_scope, &counter)
       end
-      deleted_count
-    rescue => e
-      RailsErrorDashboard::Logger.error("Retention cleanup of unfinished deletes failed: #{e.class} - #{e.message}")
-      0
     end
 
     def expire_errors(retention_days)
-      cutoff = retention_days.days.ago
+      count_deleted("deleted %d errors older than #{retention_days} days", or_log: "Retention cleanup failed") do |counter|
+        cutoff = retention_days.days.ago
 
-      # BEFORE the early return below, which fires whenever no error has expired.
-      EXPIRING_RECORDS.each { |name, scope| expire_records(name, scope, cutoff) }
+        # Rack Attack events, missing translations, storm batches, dumps, swallowed
+        # exceptions and timing gaps expire on their own, BEFORE the check below,
+        # which stops here whenever no error has expired.
+        EXPIRING_RECORDS.each { |name, scope| expire_records(name, scope, cutoff) }
 
-      expired_scope = self.class.expired_scope(cutoff)
-      return 0 if expired_scope.none?
+        expired_scope = self.class.expired_scope(cutoff)
+        self.class.delete_with_dependents(expired_scope, &counter) unless expired_scope.none?
+      end
+    end
 
-      deleted_count = self.class.delete_with_dependents(expired_scope)
-
-      # delete_all skips callbacks, and the stat cards are cached.
-      Services::AnalyticsCacheManager.clear if deleted_count > 0
-
-      if deleted_count > 0
-        RailsErrorDashboard::Logger.info(
-          "Retention cleanup: deleted #{deleted_count} errors older than #{retention_days} days"
-        )
+    # Runs a pass that deletes errors, and never raises. They are deleted 1,000
+    # at a time, so some can have gone before a failure: those are counted, and
+    # the cache cleared, all the same (hardening-1-0-rc2/REQ-158).
+    #
+    # @yieldparam counter [Proc] takes the ids each commit deleted
+    # @return [Integer] number of errors deleted
+    def count_deleted(done, or_log:)
+      deleted_count = 0
+      begin
+        yield ->(ids) { deleted_count += ids.size }
+      rescue => e
+        RailsErrorDashboard::Logger.error("#{or_log}: #{e.class} - #{e.message}")
       end
 
+      if deleted_count > 0
+        # delete_all skips callbacks, and the stat cards are cached.
+        Services::AnalyticsCacheManager.clear
+        RailsErrorDashboard::Logger.info("Retention cleanup: #{format(done, deleted_count)}")
+      end
       deleted_count
-    rescue => e
-      RailsErrorDashboard::Logger.error("Retention cleanup failed: #{e.class} - #{e.message}")
-      0
     end
 
     def expire_occurrences(days)

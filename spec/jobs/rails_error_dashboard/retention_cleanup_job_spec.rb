@@ -367,6 +367,68 @@ RSpec.describe RailsErrorDashboard::RetentionCleanupJob, type: :job do
     end
   end
 
+  # Errors are deleted 1,000 at a time, so those before a failure are gone.
+  describe "when deleting errors fails part way" do
+    let(:logs) { RailsErrorDashboard::ErrorLog }
+    let(:cache) { RailsErrorDashboard::Services::AnalyticsCacheManager }
+
+    before do
+      RailsErrorDashboard.configuration.retention_days = 90
+      allow(cache).to receive(:clear)
+      allow(RailsErrorDashboard::Logger).to receive(:error)
+    end
+
+    def store(count, seen: 100.days.ago)
+      template = create(:error_log, occurred_at: seen, last_seen_at: seen)
+                 .attributes.except("id", *logs.columns.select(&:virtual?).map(&:name))
+      logs.insert_all(Array.new(count - 1) { |i| template.merge("error_hash" => "#{template["error_hash"]}#{i}") })
+    end
+
+    # The dependents of the nth 1,000 errors can't be deleted.
+    def fail_at(nth)
+      claims = 0
+      allow(described_class).to receive(:claim).and_wrap_original { |original, batch| original.call(batch).tap { claims += 1 } }
+      allow(described_class).to receive(:delete_dependents_of).and_wrap_original do |original, ids|
+        raise ActiveRecord::ConnectionFailed, "gone away" if claims == nth
+
+        original.call(ids)
+      end
+    end
+
+    it "returns the expired errors that went, and clears the cache (hardening-1-0-rc2/REQ-158)" do
+      store(1_500)
+      fail_at(2)
+
+      expect(described_class.new.perform).to eq(1_000)
+
+      expect(logs.count).to eq(500)
+      expect(cache).to have_received(:clear).once
+      expect(RailsErrorDashboard::Logger).to have_received(:error).with(/\ARetention cleanup failed: .*gone away/)
+    end
+
+    it "returns the stopped deletes it finished, and clears the cache (hardening-1-0-rc2/REQ-158)" do
+      store(1_500, seen: 1.day.ago)
+      logs.in_batches(of: 1_000) { |batch| described_class.send(:claim, batch) }
+      fail_at(2)
+
+      expect(described_class.new.perform).to eq(1_000)
+
+      expect(logs.count).to eq(500)
+      expect(cache).to have_received(:clear).once
+      expect(RailsErrorDashboard::Logger).to have_received(:error).with(/\ARetention cleanup of unfinished deletes failed: .*gone away/)
+    end
+
+    it "returns 0 and leaves the cache when none went (hardening-1-0-rc2/REQ-158)" do
+      store(3)
+      fail_at(1)
+
+      expect(described_class.new.perform).to eq(0)
+
+      expect(logs.count).to eq(3)
+      expect(cache).not_to have_received(:clear)
+    end
+  end
+
   describe "job configuration" do
     it "is enqueued to the default queue" do
       expect(described_class.new.queue_name).to eq("default")
