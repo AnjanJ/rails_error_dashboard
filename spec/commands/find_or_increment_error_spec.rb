@@ -407,6 +407,70 @@ RSpec.describe RailsErrorDashboard::Commands::FindOrIncrementError do
     end
   end
 
+  # A report whose event is older than the matching window (a mobile client
+  # sending a queue it collected offline) is stored as if it were about a day
+  # old, so its group takes that day's bucket. An open group of that day, last
+  # seen too long ago for the lookups, refuses the INSERT, and the retry looked
+  # for it in the event's own day: found nothing, and lost the error.
+  describe "a backdated capture whose group's day is held by a group gone quiet" do
+    let(:logs) { RailsErrorDashboard::ErrorLog }
+    let(:occurrences) { RailsErrorDashboard::ErrorOccurrence }
+    let(:failures) { [] }
+
+    before do
+      RailsErrorDashboard.reset_configuration!
+      RailsErrorDashboard.configuration.async_logging = false
+      RailsErrorDashboard.configuration.enable_storm_protection = false
+      allow(RailsErrorDashboard::Services::CaptureFailureLog).to receive(:report) { |site, error, *| failures << [ site, error.class ] }
+    end
+
+    # The file's own teardown deletes the groups alone.
+    after do
+      occurrences.delete_all
+      RailsErrorDashboard.reset_configuration!
+    end
+
+    def capture(**context)
+      error = ArgumentError.new("backdated").tap { |raised| raised.set_backtrace([ "#{Rails.root}/app/models/order.rb:3:in 'load'" ]) }
+      RailsErrorDashboard::Commands::LogError.call(error, context)
+    end
+
+    it "counts on that group, and keeps the event's own time on its occurrence (hardening-1-0-rc2/REQ-156)" do
+      group = travel_to(Time.utc(2026, 12, 29, 0, 10)) { capture }
+
+      travel_to(Time.utc(2026, 12, 30, 20, 0)) do
+        captured = capture(occurred_at: 3.days.ago)
+
+        expect(failures).to eq([])
+        expect(captured).to eq(group)
+        expect(logs.pluck(:occurrence_count, :group_window)).to eq([ [ 2, "2026-12-29" ] ])
+        expect(occurrences.where(error_log_id: group.id).order(:occurred_at).pluck(:occurred_at))
+          .to eq([ Time.utc(2026, 12, 27, 20, 0), Time.utc(2026, 12, 29, 0, 10) ])
+      end
+    end
+
+    # The clamped time runs a day behind the clock, so its bucket can change
+    # with it: the one the INSERT was refused for is the one to look in, not a
+    # new group's.
+    it "counts on it when the day changes between the INSERT and the retry (hardening-1-0-rc2/REQ-156)" do
+      group = travel_to(Time.utc(2026, 12, 29, 0, 10)) { capture }
+      allow(logs).to receive(:create!).and_wrap_original do |original, *args, &block|
+        original.call(*args, &block)
+      ensure
+        travel_to(Time.utc(2026, 12, 30, 23, 59, 1))
+      end
+
+      travel_to(Time.utc(2026, 12, 30, 23, 58, 59))
+      captured = capture(occurred_at: 3.days.ago)
+
+      expect(failures).to eq([])
+      expect(captured).to eq(group)
+      expect(logs.pluck(:occurrence_count)).to eq([ 2 ])
+    ensure
+      travel_back
+    end
+  end
+
   describe "environment matching" do
     let(:production) { base_attributes.merge(environment: "production") }
     let(:staging) { base_attributes.merge(environment: "staging") }

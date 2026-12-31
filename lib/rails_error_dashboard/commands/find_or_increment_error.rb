@@ -275,6 +275,12 @@ module RailsErrorDashboard
         REFRESHED_REQUEST_IDENTITY.any? { |key| !@attributes[key].nil? }
       end
 
+      # The occurred_at a new group of this capture's gets. Taken once: the
+      # INSERT's bucket and the one the retry looks in must be the same day's.
+      def group_time
+        @group_time ||= clamped_group_time(@attributes[:occurred_at])
+      end
+
       # Less than GROUP_WINDOW old, so the group this creates can still be
       # found by its own recurrences if it is read by occurred_at (a NULL
       # last_seen_at), and its group_window bucket stays near today's.
@@ -430,7 +436,7 @@ module RailsErrorDashboard
         # mobile client flushing a queue it collected offline). The event's
         # true time is preserved on its occurrence row, which is what the
         # time-window queries read.
-        attrs[:occurred_at] = clamped_group_time(attrs[:occurred_at])
+        attrs[:occurred_at] = group_time
 
         if ErrorLog.column_names.include?("context_captured_at")
           attrs[:context_captured_at] ||= @attributes[:occurred_at] || Time.current
@@ -532,11 +538,12 @@ module RailsErrorDashboard
         conflicting
       end
 
-      # The bucket this capture would have been stamped with -- the same value
-      # ErrorLog#set_group_window computes.
+      # The bucket this capture's new group is stamped with: the value
+      # ErrorLog#set_group_window computes, from the same clamped time. The
+      # event's own day is another one when it is older than the window
+      # (hardening-1-0-rc2/REQ-156).
       def window_for_attributes
-        basis = @attributes[:occurred_at] || Time.current
-        basis.utc.strftime("%Y-%m-%d")
+        group_time.utc.strftime("%Y-%m-%d")
       rescue StandardError
         nil
       end
