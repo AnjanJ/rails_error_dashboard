@@ -947,7 +947,9 @@ module RailsErrorDashboard
       # written by (FindOrIncrementError#again?): until the capture's retry_limit
       # is over, which its group's write may have started, but not once the
       # write was done nor inside a caller's transaction
-      # (hardening-1-0-rc2/REQ-155, REQ-172).
+      # (hardening-1-0-rc2/REQ-155, REQ-172). The first deadlock always gets a
+      # second try, or the group would count an event with no row: on PostgreSQL,
+      # which finds a deadlock after a second, the group's own uses up the time.
       def store_occurrence(occurrence_attrs, attributes, retry_limit)
         deadlocked = false
         begin
@@ -958,7 +960,8 @@ module RailsErrorDashboard
             written = true
           end
         rescue ActiveRecord::Deadlocked
-          raise if written || ErrorOccurrence.current_transaction.open? || !retry_limit.left.positive?
+          over = !retry_limit.left.positive?
+          raise if written || ErrorOccurrence.current_transaction.open? || (deadlocked && over)
 
           deadlocked = true
           retry

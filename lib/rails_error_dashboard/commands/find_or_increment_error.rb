@@ -44,7 +44,8 @@ module RailsErrorDashboard
       # The time in which a capture may begin to write again what the database
       # refused: as long as it may wait for a connection, counted from the first
       # refusal. One per capture. LogError hands the same one to the group's
-      # write and to the occurrence's (hardening-1-0-rc2/REQ-172).
+      # write and to the occurrence's (hardening-1-0-rc2/REQ-172). It bounds the
+      # tries after each write's second: a first refusal always gets that one.
       class RetryLimit
         # Seconds left, none or less once it is over. The first call starts it.
         def left

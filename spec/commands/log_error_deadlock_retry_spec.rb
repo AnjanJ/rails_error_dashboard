@@ -443,7 +443,8 @@ RSpec.describe RailsErrorDashboard::Commands::LogError, "a capture the database 
     end
 
     # One limit for the two writes, from the first refusal of either. That is at
-    # 4 s here, so it is over at 14.
+    # 4 s here, so it is over at 14. It bounds the tries after each write's
+    # second, which a first refusal always gets.
     describe "after its group's" do
       let(:tries) { [] }
 
@@ -452,9 +453,10 @@ RSpec.describe RailsErrorDashboard::Commands::LogError, "a capture the database 
         each_try_takes(4, tries)
       end
 
-      # Refuses the group's write this many times, and the occurrence's for as
-      # long as it is tried, up to 50 in all. Each try of either takes its time.
-      def refuse_both(times, with: ActiveRecord::Deadlocked)
+      # Refuses the group's write this many times, and the occurrence's this
+      # many: by default for as long as it is tried, up to 50. Each try of
+      # either takes its time.
+      def refuse_both(times, with: ActiveRecord::Deadlocked, occurrence: 50)
         allow_any_instance_of(grouping).to receive(:move_to_current_hash).and_wrap_original do |original, error|
           original.call(error).tap do
             tries << :group
@@ -464,7 +466,7 @@ RSpec.describe RailsErrorDashboard::Commands::LogError, "a capture the database 
         allow(occurrences).to receive(:create).and_wrap_original do |original, *args|
           original.call(*args).tap do
             tries << :occurrence
-            raise ActiveRecord::Deadlocked, "deadlock detected" if tries.size < 50
+            raise ActiveRecord::Deadlocked, "deadlock detected" if tries.count(:occurrence) <= occurrence
           end
         end
       end
@@ -478,12 +480,22 @@ RSpec.describe RailsErrorDashboard::Commands::LogError, "a capture the database 
         expect([ logs.pluck(:occurrence_count), occurrences.count ]).to eq([ [ 4 ], 0 ])
       end
 
-      it "isn't tried again when the group's tries took all the time (hardening-1-0-rc2/REQ-172)" do
+      # Or the group would count an event with no row. PostgreSQL finds a
+      # deadlock only after a second, so there the group's one is enough.
+      it "is stored after one deadlock though the group's tries took all the time (hardening-1-0-rc2/REQ-172)" do
+        refuse_both(2, occurrence: 1)
+
+        expect(capture).to be_a(logs)
+        expect(tries).to eq([ :group ] * 3 + [ :occurrence ] * 2)
+        stored_once(4)
+      end
+
+      it "is tried again only once when the group's tries took all the time (hardening-1-0-rc2/REQ-172)" do
         refuse_both(2)
 
         expect(capture).to be_a(logs)
-        expect(tries).to eq([ :group ] * 3 + [ :occurrence ])
-        expect(logs.pluck(:occurrence_count)).to eq([ 4 ])
+        expect(tries).to eq([ :group ] * 3 + [ :occurrence ] * 2)
+        expect([ logs.pluck(:occurrence_count), occurrences.count ]).to eq([ [ 4 ], 0 ])
       end
 
       it "counts the time from the unique index's refusal too (hardening-1-0-rc2/REQ-172)" do
