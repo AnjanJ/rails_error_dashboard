@@ -349,4 +349,132 @@ RSpec.describe RailsErrorDashboard::Commands::LogError, "a capture the database 
     expect(raised).to eq(1)
     expect(logs.pluck(:occurrence_count)).to eq([ 4 ])
   end
+
+  # The occurrence is written in a transaction of its own, after the group's.
+  # Losing it leaves the group counting an event that has no row.
+  describe "over its occurrence" do
+    before { group(last_seen: 1.hour.ago, resolved: false, status: "new", resolved_at: nil) }
+
+    # Raises after the occurrence is written and before its transaction commits.
+    # Returns how often the write was tried.
+    def deadlock_occurrences(times)
+      tries = []
+      allow(occurrences).to receive(:create).and_wrap_original do |original, *args|
+        original.call(*args).tap do
+          tries << true
+          raise ActiveRecord::Deadlocked, "deadlock detected" if tries.size <= times
+        end
+      end
+      tries
+    end
+
+    it "stores it once after two deadlocks in a row (hardening-1-0-rc2/REQ-155)" do
+      tries = deadlock_occurrences(2)
+
+      expect(capture).to be_a(logs)
+      expect(tries.size).to eq(3)
+      stored_once(4)
+    end
+
+    it "begins no try once capture_connection_timeout is over, and keeps the count (hardening-1-0-rc2/REQ-155)" do
+      RailsErrorDashboard.configuration.capture_connection_timeout = 10
+      tries = deadlock_occurrences(50)
+      each_try_takes(4, tries)
+
+      expect(capture).to be_a(logs)
+      expect(tries.size).to eq(4)
+      expect([ logs.pluck(:occurrence_count), occurrences.count ]).to eq([ [ 4 ], 0 ])
+    end
+
+    it "tries once more however short the time is (hardening-1-0-rc2/REQ-155)" do
+      tries = deadlock_occurrences(1)
+      each_try_takes(1, tries)
+
+      expect(capture).to be_a(logs)
+      expect(tries.size).to eq(2)
+      stored_once(4)
+    end
+
+    it "doesn't try again inside a host's open transaction (hardening-1-0-rc2/REQ-155)" do
+      RailsErrorDashboard.configuration.isolate_capture_writes = false
+      tries = deadlock_occurrences(1)
+
+      logs.transaction { capture }
+      expect(tries.size).to eq(1)
+    end
+
+    # What a commit callback of the host's can do, once the row is stored.
+    it "doesn't try again when the deadlock comes after the write (hardening-1-0-rc2/REQ-155)" do
+      raised = 0
+      allow(RailsErrorDashboard::Commands::RecordOccurrenceContext).to receive(:call) do
+        occurrences.current_transaction.after_commit do
+          raised += 1
+          raise ActiveRecord::Deadlocked, "deadlock detected"
+        end
+      end
+
+      expect(capture).to be_a(logs)
+      expect(raised).to eq(1)
+      stored_once(4)
+    end
+  end
+
+  describe "over its occurrence, beside two deletes in a row", :non_transactional do
+    self.use_transactional_tests = false
+
+    before do
+      skip "MySQL only: there a delete locks the gap the occurrence belongs in" unless logs.connection.adapter_name.match?(/mysql|trilogy/i)
+    end
+
+    # Locks the group's occurrences and the gap the new one belongs in, waits
+    # for the capture to wait there, with its group locked for the foreign key,
+    # and then wants the group. InnoDB ends the transaction that has changed
+    # fewer rows, which is the capture.
+    def rival(number, row, holding)
+      -> do
+        logs.transaction do
+          RailsErrorDashboard::Application.insert_all!(Array.new(50) { |i| { name: "rival #{number} #{i}", created_at: Time.current, updated_at: Time.current } })
+          occurrences.where(error_log_id: row.id).delete_all
+          holding << true
+          LockRace.wait_until("the capture never waited") { LockRace.waiting >= 1 }
+          logs.where(id: row.id).lock.pick(:id)
+          raise ActiveRecord::Rollback
+        end
+      end
+    end
+
+    it "stores the occurrence, once (hardening-1-0-rc2/REQ-155)" do
+      # Finding out that the capture waits takes longer than the default.
+      RailsErrorDashboard.configuration.capture_connection_timeout = LockRace::WAIT
+      row = group(last_seen: 1.hour.ago, resolved: false, status: "new", resolved_at: nil)
+      begun = 0
+      rivals = []
+      gate = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+        next unless Thread.current[:capturing] && payload[:sql].start_with?("BEGIN")
+
+        # The first is the group's; the next two are the occurrence's.
+        begun += 1
+        rivals.each { |thread| LockRace.finish(thread) }
+        next unless begun.between?(2, 3)
+
+        holding = Queue.new
+        rivals << LockRace.connected(&rival(begun, row, holding))
+        holding.pop(timeout: LockRace::WAIT)
+      end
+
+      capturing = captured = nil
+      refused = deadlocks do
+        capturing = LockRace.connected { Thread.current[:capturing] = true; capture }
+        captured = LockRace.finish(capturing)
+        rivals.each { |thread| LockRace.finish(thread) }
+      end
+
+      expect(refused).to match([ /\AINSERT INTO .*error_occurrences/ ] * 2)
+      expect(captured).to eq(row)
+      stored_once(4)
+    ensure
+      ActiveSupport::Notifications.unsubscribe(gate) if gate
+      [ capturing, *rivals ].compact.each(&:kill).each(&:join)
+    end
+  end
 end

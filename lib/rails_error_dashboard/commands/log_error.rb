@@ -938,19 +938,26 @@ module RailsErrorDashboard
 
       # The occurrence and its own copy of the context the error row just got, in
       # one transaction (hardening-1-0-rc2/REQ-136; see RecordOccurrenceContext).
-      # A deadlock over the context ends both on MySQL, so the occurrence is then
-      # written again, once and alone: its context is never worth it.
+      # A deadlock ends both on MySQL, so the occurrence is then written again,
+      # alone: its context is never worth it. And again, by the rule its group is
+      # written by (FindOrIncrementError#again?): for as long as a capture may
+      # wait for a connection, counted from the first deadlock, but not once the
+      # write was done nor inside a caller's transaction
+      # (hardening-1-0-rc2/REQ-155).
       def store_occurrence(occurrence_attrs, attributes)
-        retried = false
+        retry_until = nil
         begin
+          written = false
           ErrorOccurrence.write_transaction do
             occurrence = ErrorOccurrence.create(occurrence_attrs)
-            RecordOccurrenceContext.call(occurrence, attributes) if occurrence.persisted? && !retried
+            RecordOccurrenceContext.call(occurrence, attributes) if occurrence.persisted? && !retry_until
+            written = true
           end
         rescue ActiveRecord::Deadlocked
-          raise if retried || ErrorOccurrence.current_transaction.open?
+          now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+          retry_until ||= now + Services::CaptureWriteGuard.connection_timeout
+          raise if written || ErrorOccurrence.current_transaction.open? || now >= retry_until
 
-          retried = true
           retry
         end
       end
