@@ -475,6 +475,7 @@ before 1.0.0-rc.3 and moves it to the current one, unless your app has a file of
 the engine's. `custom_fingerprint` isn't called for a crash. A crash belongs to the environment that
 raised it, which its file records (from 1.0.0-rc.3); a file from an earlier version names none, so its
 crash gets the environment of the process that imports it (`config.environment`, or `Rails.env`).
+This recipe is stable for all of 1.x as well: no 1.x release changes how a crash is grouped.
 
 A row your own code inserts with `ErrorLog.create!` and no `error_hash` is grouped by an older rule, which
 reads each path from its last `app/` on, so an engine's `app/models/invoice.rb` counts as your app's file

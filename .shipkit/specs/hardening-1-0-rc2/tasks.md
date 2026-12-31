@@ -1955,6 +1955,11 @@ and chaos on the combined branch before a push.
   - Test: a crash file records its environment and the import stores it; an old file takes the importer's (9 of 10 failed before)
   - After: T167
   - Done when: the specs on SQLite, PostgreSQL and MySQL → 0 failures
+- [x] **T170** The crash recipe is a 1.x promise → REQ-177
+  - Files: docs/PUBLIC_API.md, spec/docs/crash_recipe_stability_spec.rb
+  - Test: the page says the crash recipe is stable for all of 1.x (fails before)
+  - After: T169
+  - Done when: spec/docs → 0 failures
 - Reworks of held branches, before they land (done 2026-12-31, all landed on fix/rc3-known-defects): T132 (REQ-141 amended: no form limit on links, the column's limit,
   the NUL byte, the issue number and the dump note); T130 (the two lambdas wrapped); T128 (the two name chains,
   the atomic crash write moves to T140); T115b (upgrade-note line, REQ-131 note); REQ-137's note in the guide.
