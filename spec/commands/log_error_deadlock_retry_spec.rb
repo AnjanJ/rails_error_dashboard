@@ -316,6 +316,33 @@ RSpec.describe RailsErrorDashboard::Commands::LogError, "a capture the database 
     expect(tries.size).to eq(2)
   end
 
+  # Two captures that both try again at once keep ending each other: up to
+  # eleven times running, beside deletes that never pause.
+  describe "between tries" do
+    let(:pauses) { [] }
+
+    before do
+      allow_any_instance_of(grouping).to receive(:rand).and_return(0.5, 1.0)
+      allow_any_instance_of(grouping).to receive(:sleep) { |_, seconds| pauses << seconds }
+    end
+
+    it "waits a random part of 10 ms (hardening-1-0-rc2/REQ-155)" do
+      RailsErrorDashboard.configuration.capture_connection_timeout = 10
+      deadlock_writes(2)
+
+      expect(capture).to be_a(logs)
+      expect(pauses).to eq([ 0.005, 0.01 ])
+    end
+
+    it "waits no longer than the time that is left (hardening-1-0-rc2/REQ-155)" do
+      RailsErrorDashboard.configuration.capture_connection_timeout = 0.004
+      deadlock_writes(1)
+
+      expect(capture).to be_a(logs)
+      expect(pauses).to match([ be_within(0.0001).of(0.002) ])
+    end
+  end
+
   it "leaves a deadlock after that in the capture job to the job's own retry (hardening-1-0-rc2/REQ-110, hardening-1-0-rc2/REQ-155)" do
     RailsErrorDashboard.configuration.capture_connection_timeout = 10
     tries = deadlock_writes(50)

@@ -38,6 +38,9 @@ module RailsErrorDashboard
       # How long an open group may go unseen before a capture starts a new one.
       GROUP_WINDOW = 24.hours
 
+      # The longest pause before a refused write is tried again, in seconds.
+      RETRY_PAUSE = 0.01
+
       def self.call(error_hash, attributes = {})
         new(error_hash, attributes).call
       end
@@ -104,15 +107,23 @@ module RailsErrorDashboard
       # captures twice in a row (hardening-1-0-rc2/REQ-155). No try begins after
       # that time. The first one always begins in it, so a capture PostgreSQL
       # ended, a second after it began to wait, still has its second try.
+      #
+      # It pauses before it says yes, for a random time. Two captures that look
+      # for their groups both lock the gap the other's INSERT needs, and the one
+      # that is ended takes it again if it comes straight back: they ended each
+      # other up to eleven times, until the time was nearly over. With a pause of
+      # up to 10 ms, four at most; with 2 ms, six.
       def again?(error)
         now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
         @retry_until ||= now + Services::CaptureWriteGuard.connection_timeout
         return false if now >= @retry_until
-        return true if error.is_a?(ActiveRecord::Deadlocked)
+        unless error.is_a?(ActiveRecord::Deadlocked)
+          return false if @refused
 
-        refused_before = @refused
-        @refused = true
-        !refused_before
+          @refused = true
+        end
+        sleep(rand * [ RETRY_PAUSE, @retry_until - now ].min)
+        true
       end
 
       def find_or_create
