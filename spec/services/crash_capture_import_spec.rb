@@ -58,8 +58,13 @@ RSpec.describe RailsErrorDashboard::Services::CrashCapture, "importing crash fil
   kept = "Services::CrashCapture.import! (crash file kept for the next boot)"
   set_aside = "Services::CrashCapture.import! (crash file set aside as .failed)"
 
-  [ ActiveRecord::ConnectionNotEstablished, ActiveRecord::ConnectionTimeoutError ].each do |down|
-    it "keeps 5 files through an outage, waits for one connection, and imports them on the next boot, after #{down} (hardening-1-0-rc2/REQ-137)" do
+  # The last three are StatementInvalid, as a refused row is, but say the
+  # connection is gone, the server stopped answering, or there is no database.
+  no_connection = [ ActiveRecord::ConnectionNotEstablished, ActiveRecord::ConnectionTimeoutError,
+    ActiveRecord::ConnectionFailed, ActiveRecord::AdapterTimeout, ActiveRecord::NoDatabaseError ]
+
+  no_connection.each do |down|
+    it "keeps 5 files through an outage, waits for one connection, and imports them on the next boot, after #{down} (hardening-1-0-rc2/REQ-137, hardening-1-0-rc2/REQ-161)" do
       5.times { |number| crash_file(number) }
       allow(RailsErrorDashboard::Application).to receive(:find_by).and_raise(down, "down")
 
@@ -77,22 +82,25 @@ RSpec.describe RailsErrorDashboard::Services::CrashCapture, "importing crash fil
     end
   end
 
-  it "stops where the connection was lost, and imports the rest on the next boot (hardening-1-0-rc2/REQ-137)" do
-    3.times { |number| crash_file(number) }
-    writes = 0
-    allow(writer).to receive(:call).and_wrap_original do |original, *args|
-      writes += 1
-      raise ActiveRecord::ConnectionNotEstablished, "down" if writes == 2
+  no_connection.each do |lost|
+    it "stops where the connection was lost, and imports the rest on the next boot, after #{lost} (hardening-1-0-rc2/REQ-137, hardening-1-0-rc2/REQ-161)" do
+      3.times { |number| crash_file(number) }
+      writes = 0
+      allow(writer).to receive(:call).and_wrap_original do |original, *args|
+        writes += 1
+        raise lost, "down" if writes == 2
 
-      original.call(*args)
+        original.call(*args)
+      end
+
+      lines = failure_lines { import }
+      expect([ writes, logs.count, files.size ]).to eq([ 2, 1, 2 ])
+      expect(lines).to eq([ [ kept, lost ] ])
+
+      import
+      expect(imported.values).to eq([ 1, 1, 1 ])
+      expect(files).to eq([])
     end
-
-    import
-    expect([ writes, logs.count, files.size ]).to eq([ 2, 1, 2 ])
-
-    import
-    expect(imported.values).to eq([ 1, 1, 1 ])
-    expect(files).to eq([])
   end
 
   # Not a connection that can't be had: the next file may well be stored.

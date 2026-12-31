@@ -57,6 +57,19 @@ module RailsErrorDashboard
       # aside: 7 days (hardening-1-0-rc2/REQ-137).
       KEEP_SECONDS = 7 * 24 * 60 * 60
 
+      # The errors that say there is no connection, or no answer on it, so the
+      # next file would fail as this one did, after as long a wait. The last
+      # three are kinds of StatementInvalid, which is also what a refused row
+      # raises: a connection lost during a statement, a server that stopped
+      # answering one, and a database that isn't there
+      # (hardening-1-0-rc2/REQ-137, REQ-161).
+      NO_CONNECTION_ERRORS = [
+        ActiveRecord::ConnectionNotEstablished,
+        ActiveRecord::ConnectionFailed,
+        ActiveRecord::AdapterTimeout,
+        ActiveRecord::NoDatabaseError
+      ].freeze
+
       # "expected file /app/app/models/foo.rb to define constant Foo, but didn't"
       ZEITWERK_MESSAGE = /expected file (?<file>.+?) to define constant (?<constant>\S+), but didn't/
 
@@ -108,9 +121,9 @@ module RailsErrorDashboard
         #
         # The crash may be the database's going down, which this boot can meet
         # too, so a file the database can't take now stays for the next boot,
-        # for KEEP_SECONDS. A connection that can't be had ends the import: each
-        # file would wait for one again, and the boot with it
-        # (hardening-1-0-rc2/REQ-137).
+        # for KEEP_SECONDS. A connection that can't be had, or is lost, ends the
+        # import: each file would wait for one again, and the boot with it
+        # (hardening-1-0-rc2/REQ-137, REQ-161).
         def import!
           dir = crash_capture_dir
           return unless Dir.exist?(dir)
@@ -122,7 +135,7 @@ module RailsErrorDashboard
           application = nil
           crash_files(dir).each do |file|
             import_crash_file(file) { application ||= Commands::FindOrCreateApplication.call }
-          rescue ActiveRecord::ConnectionNotEstablished # reported where it was raised
+          rescue *NO_CONNECTION_ERRORS # reported where it was raised
             break
           end
         rescue => e
@@ -317,7 +330,7 @@ module RailsErrorDashboard
         end
 
         # One crash file, stored and deleted. The block gives the application.
-        # Raises only when no connection could be had.
+        # Raises only NO_CONNECTION_ERRORS.
         def import_crash_file(file, &application)
           File.open(file) do |io|
             next unless claimed?(io, file)
@@ -330,7 +343,7 @@ module RailsErrorDashboard
               File.delete(file)
             rescue => e
               keep_or_set_aside(file, e)
-              raise if e.is_a?(ActiveRecord::ConnectionNotEstablished)
+              raise if NO_CONNECTION_ERRORS.any? { |klass| e.is_a?(klass) }
             end
           end
         rescue Errno::ENOENT
