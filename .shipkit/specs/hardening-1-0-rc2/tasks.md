@@ -1939,6 +1939,17 @@ and chaos on the combined branch before a push.
   - Test: a docs spec pins each limit's sentence (fails before)
   - After: T148, T152, T153, T158
   - Done when: spec/docs → 0 failures
+- [ ] **T167** Research: rows created without a hash → REQ-174
+  - Files: none (research), or the guides if the answer is "none in practice"
+  - Test: every caller of ErrorLog.create/insert and of the callback's path, read and probed; each named with whether it sets a hash
+  - After: T164
+  - Done when: the limit is documented, or options are with the maintainer
+- [ ] **T168** Engine frames keep the engine's name, and the readers use it → REQ-175
+  - Files: backtrace_processor.rb, backtrace_parser.rb, source_code_reader.rb, github_link_generator.rb, their specs, the guides
+  - Test: an engine beside the app (no release directory) stores `<engine>:app/...`-style frames; View Source shows the
+    engine's file, never the host's same-named one; links point at the engine; every live and stored hash unchanged
+  - After: T164
+  - Done when: the specs on SQLite, PostgreSQL and MySQL → 0 failures, and chaos
 - Reworks of held branches, before they land (done 2026-12-31, all landed on fix/rc3-known-defects): T132 (REQ-141 amended: no form limit on links, the column's limit,
   the NUL byte, the issue number and the dump note); T130 (the two lambdas wrapped); T128 (the two name chains,
   the atomic crash write moves to T140); T115b (upgrade-note line, REQ-131 note); REQ-137's note in the guide.

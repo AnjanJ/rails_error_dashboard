@@ -977,6 +977,14 @@ which we know isnt working as expected"). rc.3 now adds one migration (REQ-124).
   heavy capture load and says so; the retry limit bounds when a retry starts, and a lock held past it loses a
   first capture; on SQLite before Rails 8 the expected loss under heavy host writes, the debug-log warning, and
   async_logging beside the immediate-mode recipe (T158).
+- **REQ-174.** Research: which code paths create an error row without a hash, so ErrorLog's callback groups it by
+  `ErrorNormalizer#extract_file_and_method` (which cuts every path at `app/`); if none in practice, the limit is
+  documented, otherwise options come to the maintainer before 1.0.0 freezes the recipe.
+- **REQ-175.** A stored frame of an engine outside `Rails.root` and outside a release directory shall keep the
+  engine's name, and View Source and repository links shall read it, never opening the host's file of the same name.
+  Hashes shall not change.
+
+  Both chosen by the maintainer 2026-12-31 from T164's findings.
 - **REQ-148 amended (names).** A crash file, kept or set aside, shall never be overwritten by a later one: two crashes
   of processes with the same pid (pid 1 in a container, every restart) leave two files.
 
