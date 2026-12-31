@@ -965,6 +965,18 @@ which we know isnt working as expected"). rc.3 now adds one migration (REQ-124).
   Found 2026-12-31 by T162: with Solid Cable 4.1's writes failing while RED's database is up, one host error became
   601 stored occurrences in 5 s with storm protection off (32, then a stop, with it on).
 - **REQ-169 amended.** After a failed or slow publish, live updates shall pause for 60 s, as the guide says.
+- **REQ-171.** An engine's `app/` crash frame and the host's `app/` file of the same name shall be different groups:
+  the crash frame keeps the engine's name.
+
+  Found 2026-12-31 by T147, by reading: `from_attributes` cuts paths at `app/`. Chosen by the maintainer 2026-12-31.
+- **REQ-172.** A capture's deadlock retries (the group write and the occurrence write) shall share one
+  `capture_connection_timeout`, counted from the first refusal.
+- **REQ-173.** The guides shall state the limits the maintainer accepted on 2026-12-31: two concurrent deletes of the
+  same errors can both announce them; a recurrence of a deleted error can open a new issue; storm entries queued
+  by an older version keep their full path once at the upgrade; a batch delete can fail on a MySQL deadlock under
+  heavy capture load and says so; the retry limit bounds when a retry starts, and a lock held past it loses a
+  first capture; on SQLite before Rails 8 the expected loss under heavy host writes, the debug-log warning, and
+  async_logging beside the immediate-mode recipe (T158).
 - **REQ-148 amended (names).** A crash file, kept or set aside, shall never be overwritten by a later one: two crashes
   of processes with the same pid (pid 1 in a container, every restart) leave two files.
 

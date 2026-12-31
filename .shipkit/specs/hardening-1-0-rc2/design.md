@@ -1987,3 +1987,19 @@ deploys), are missed. Readers need work for `../../` frames.
 old form; the root travels with async jobs (REQ-154). The opt-in setting for other names waits for a report.
 I would reverse this if an issue shows a release directory named in a way the rule misses (the setting on the first
 report, option 6 in 2.0 on the third), or if any fixed-path install's live hash changes on the upgrade that ships it.
+
+## Decisions of 2026-12-31 (the second round), chosen by the maintainer
+- **Accepted for rc.3, documented (REQ-173):** two concurrent deletes of the same errors can both announce them;
+  a recurrence of a deleted error can open a new issue; retention's own count includes claims it finished for a
+  live delete (a live claim and a dead process's claim are the same row; claim ownership, likely a migration, is
+  for 1.x); old-version storm entries keep their full path once; a batch delete can fail on a MySQL deadlock
+  under heavy capture load (it reports it); the retry limit bounds when a retry starts (81 ms worst seen).
+  Reverse if a user reports any of them as a problem in practice.
+- **Live updates (T162/T163):** the 60 s pause after a failed or slow publish is built; publishing from a
+  background thread (option A) is not built now. Reverse if a host reports capture latency from a slow but not
+  failing cable adapter.
+- **SQLite before Rails 8 (T158):** `capture_connection_timeout` stays 0.1 s; the guide states the expected loss
+  (heavy host writes: 117 of 1,600 at 0.1 s), warns about debug logging, and puts async_logging beside the
+  immediate-mode recipe (0 lost). Reverse if the lighter load at 0.1 s loses over 2%, or a 7.2 SQLite host
+  reports over 1% of a day's captures lost as "database is locked" at info level.
+- **Built (REQ-171, REQ-172):** an engine's app/ crash frames keep its name; one retry limit per capture.

@@ -1891,7 +1891,7 @@ and chaos on the combined branch before a push.
   - Test: the note is there (fails before)
   - After: T137
   - Done when: spec/docs → 0 failures
-- [ ] **T158** Research: SQLite's default write wait before Rails 8 → REQ-165
+- [x] **T158** Research: SQLite's default write wait before Rails 8 → REQ-165
   - Files: none (research); .shipkit/research/rc3-round2/
   - Test: T126's load harness at 0.1, 0.25, 0.5 and 1 s, and the immediate-mode recipe; options with host-visible cost
   - After: T126
@@ -1911,7 +1911,7 @@ and chaos on the combined branch before a push.
   - Test: three boots with an undeletable crash file give occurrence_count 1 (3 before)
   - After: T155
   - Done when: the specs on SQLite, PostgreSQL and MySQL → 0 failures
-- [ ] **T162** Research: a hung Action Cable on the capture thread → REQ-169
+- [x] **T162** Research: a hung Action Cable on the capture thread → REQ-169
   - Files: none (research)
   - Test: a capture's wait with a pubsub that sleeps 1 s or refuses; options with cost and risk
   - After: T156
@@ -1921,6 +1921,24 @@ and chaos on the combined branch before a push.
   - Test: a refused publish sets the 60 s pause (it doesn't today); a Solid Cable writer failure stores 1 occurrence, not 601
   - After: T156
   - Done when: the specs on SQLite, PostgreSQL and MySQL → 0 failures
+- [ ] **T164** An engine's app/ crash frame keeps the engine's name → REQ-171
+  - Files: crash_capture.rb (from_attributes), backtrace_processor.rb if needed, their specs
+  - Test: an engine's and the host's app/models/x.rb crash with the same class and message make two groups (one today);
+    an existing crash group of the host's app/ file is unchanged
+  - After: T147
+  - Done when: the specs on SQLite, PostgreSQL and MySQL → 0 failures
+- [ ] **T165** One retry limit per capture → REQ-172
+  - Files: find_or_increment_error.rb, log_error.rb, their specs
+  - Test: a capture whose group and occurrence writes both deadlock starts no retry after capture_connection_timeout
+    from the first refusal (0.2 s today)
+  - After: T148
+  - Done when: the specs on SQLite, PostgreSQL and MySQL → 0 failures
+- [ ] **T166** The guides state the accepted limits → REQ-173
+  - Files: docs/guides (batch operations, notifications/issue tracking, database options), docs/UPGRADING.md,
+    docs/TROUBLESHOOTING.md and their Jekyll copies, a docs spec
+  - Test: a docs spec pins each limit's sentence (fails before)
+  - After: T148, T152, T153, T158
+  - Done when: spec/docs → 0 failures
 - Reworks of held branches, before they land (done 2026-12-31, all landed on fix/rc3-known-defects): T132 (REQ-141 amended: no form limit on links, the column's limit,
   the NUL byte, the issue number and the dump note); T130 (the two lambdas wrapped); T128 (the two name chains,
   the atomic crash write moves to T140); T115b (upgrade-note line, REQ-131 note); REQ-137's note in the guide.
