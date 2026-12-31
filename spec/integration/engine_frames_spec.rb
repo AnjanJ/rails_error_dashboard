@@ -34,6 +34,7 @@ RSpec.describe "An engine's frames outside Rails.root" do
   # Runs what follows as the app at `root`, with a path gem at `engine`.
   def boot(root, engine)
     processor.instance_variable_set(:@engine_directories, nil)
+    processor.instance_variable_set(:@engine_prefixes, {})
     allow(Rails).to receive(:root).and_return(Pathname.new(root))
     loaded = engine ? { "bill" => instance_double(Gem::Specification, full_gem_path: engine) } : {}
     allow(Gem).to receive(:loaded_specs).and_return(gems.merge(loaded))
@@ -262,6 +263,9 @@ RSpec.describe "An engine's frames outside Rails.root" do
   end
 
   it "knows an engine loaded after a frame of it was stored, while the app boots (hardening-1-0-rc2/REQ-175)" do
+    boot("/srv/mono/apps/web", "/srv/mono/engines/bill")
+    expect(stored("/srv/mono/engines/bill/lib/x.rb")).to eq("../../engines/bill/lib/x.rb") # another process remembers it
+
     allow(Rails.application).to receive(:initialized?).and_return(false)
     boot("/srv/mono/apps/web", nil)
     expect(stored("/srv/mono/engines/bill/lib/x.rb")).to eq("lib/x.rb")
