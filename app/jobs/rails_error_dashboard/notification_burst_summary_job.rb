@@ -38,6 +38,10 @@ module RailsErrorDashboard
 
     private
 
+    def number(value, locale)
+      Services::NotificationHelpers.number(value, locale)
+    end
+
     # Whole sentences joined, never fragments: see StormNotificationJob.
     # ":warning:" is Slack/Discord emoji shortcode, not text.
     def build_message(limit, window_seconds, config, locale)
@@ -49,7 +53,7 @@ module RailsErrorDashboard
       end
 
       ":warning: " \
-        "#{t("red.notifications.burst.suppressed", locale, application: RailsErrorDashboard.resolved_application_name, limit: limit, window: window_seconds)} " \
+        "#{t("red.notifications.burst.suppressed", locale, application: RailsErrorDashboard.resolved_application_name, limit: number(limit, locale), window: number(window_seconds, locale))} " \
         "#{t("red.notifications.burst.still_recorded", locale)}#{link}"
     end
   end

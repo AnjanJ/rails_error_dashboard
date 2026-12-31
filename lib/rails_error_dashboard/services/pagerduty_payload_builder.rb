@@ -20,8 +20,8 @@ module RailsErrorDashboard
       # event_action ("trigger") and severity ("critical") are PagerDuty API
       # enums, not adjectives — PagerDuty rejects any other value, so a
       # translated "critical" would drop the incident rather than localize it.
-      # The custom_details keys are consumed by whatever the operator has wired
-      # downstream, and "client" is RED's product name.
+      # The custom_details keys and values are consumed by whatever the operator
+      # has wired downstream (so occurrences stays a number), and "client" is RED's product name.
       def self.call(error_log, routing_key:, locale: I18nStore::DEFAULT_LOCALE)
         {
           routing_key: routing_key,

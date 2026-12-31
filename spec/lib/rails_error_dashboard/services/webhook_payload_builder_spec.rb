@@ -45,6 +45,12 @@ RSpec.describe RailsErrorDashboard::Services::WebhookPayloadBuilder do
       expect(error[:occurrence_count]).to eq(3)
     end
 
+    it "leaves a large occurrence count a number, in every language (hardening-1-0-rc2/REQ-166)" do
+      error_log.occurrence_count = 1_234
+
+      expect(described_class.call(error_log, locale: "de")[:error][:occurrence_count]).to eq(1_234)
+    end
+
     it "includes request info" do
       request = payload[:error][:request]
       expect(request[:url]).to eq("http://example.com/orders")

@@ -82,6 +82,11 @@ RSpec.describe RailsErrorDashboard::Services::IssueBodyFormatter do
       expect(result).to include("42")
     end
 
+    it "groups the digits of the occurrence count (hardening-1-0-rc2/REQ-166)" do
+      expect(described_class.call(make_error(occurrence_count: 1_234))).to match(/^- \*\*Occurrences:\*\* 1,234$/)
+      expect(described_class.call(make_error(occurrence_count: nil))).not_to include("Occurrences")
+    end
+
     it "returns fallback on nil error" do
       result = described_class.call(nil)
       expect(result).to include("could not be formatted")

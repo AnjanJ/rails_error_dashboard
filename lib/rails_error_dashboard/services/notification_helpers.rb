@@ -23,6 +23,15 @@ module RailsErrorDashboard
         I18nStore.translate(key, locale: locale, **options)
       end
 
+      # A count as a person reads it: 1,234 in English, 1.234 in German
+      # (hardening-1-0-rc2/REQ-166). For text only: a field that a receiving
+      # program parses (a webhook's, PagerDuty's custom_details) keeps the number.
+      #
+      # @return [String]
+      def number(value, locale)
+        I18nStore.number(value, locale: locale)
+      end
+
       # A "*Label:*\nvalue" Slack mrkdwn field.
       #
       # The bold-label-newline-value shape is Slack markup, not language, so it

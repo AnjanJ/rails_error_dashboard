@@ -51,6 +51,15 @@ RSpec.describe RailsErrorDashboard::Services::DiscordPayloadBuilder do
       expect(count_field[:value]).to eq("5")
     end
 
+    it "groups the digits of the occurrence count, and leaves the color a number (hardening-1-0-rc2/REQ-166)" do
+      error_log.occurrence_count = 1_234
+      german = described_class.call(error_log, locale: "de")
+
+      expect(payload[:embeds].first[:fields].map { |f| f[:value] }).to include("1,234")
+      expect(german[:embeds].first[:fields].map { |f| f[:value] }).to include("1.234")
+      expect(payload[:embeds].first[:color]).to be_an(Integer)
+    end
+
     it "includes controller and action" do
       fields = payload[:embeds].first[:fields]
       expect(fields.find { |f| f[:name] == "Controller" }[:value]).to eq("posts")

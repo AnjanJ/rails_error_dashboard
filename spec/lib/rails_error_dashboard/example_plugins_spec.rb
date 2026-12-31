@@ -19,6 +19,15 @@ RSpec.describe "The built-in example plugins" do
     end
   end
 
+  it "JiraIntegrationPlugin groups the digits of the occurrence count in the ticket's text (hardening-1-0-rc2/REQ-166)" do
+    allow(RailsErrorDashboard::Logger).to receive(:info)
+    plugin = RailsErrorDashboard::Plugins::JiraIntegrationPlugin.new(only_critical: false)
+
+    plugin.on_error_logged(create(:error_log, occurrence_count: 1_234))
+
+    expect(RailsErrorDashboard::Logger).to have_received(:info).with(a_string_including("*Occurrences:* 1,234\\n"))
+  end
+
   %w[docs/PLUGIN_SYSTEM.md _features/plugin-system.md].each do |doc|
     it "#{doc} registers no Jira example plugin" do
       text = File.read(File.expand_path("../../../#{doc}", __dir__))

@@ -86,7 +86,7 @@ module RailsErrorDashboard
           *Controller:* #{error_log.controller_name}
           *Action:* #{error_log.action_name}
           *First Seen:* #{error_log.first_seen_at}
-          *Occurrences:* #{error_log.occurrence_count}
+          *Occurrences:* #{I18nStore.number(error_log.occurrence_count)}
 
           h2. Backtrace
 
