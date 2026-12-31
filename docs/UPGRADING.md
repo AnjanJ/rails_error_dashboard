@@ -196,6 +196,11 @@ Nothing in [docs/PUBLIC_API.md](PUBLIC_API.md) is removed.
   engine beside the app, as in a monorepo. If your app has a file of that name, the engine's crash starts a
   new group once, and the old group stays your app's. If your app has no file of that name, the engine's
   crash keeps its group. Your app's own crashes keep theirs.
+- **A crash is stored under the environment that raised it** (from 1.0.0-rc.3), when `enable_crash_capture` is
+  on. Before, it was stored with none, so the environment filter didn't find it, and environments that share a
+  database shared its group. A crash seen in two environments now makes two groups. A group from before the
+  upgrade goes, with its count, to the environment that crashes that way first. A crash file from before the
+  upgrade names no environment: its crash gets the one of the process that imports it.
 - **On Rails 7.2, RED's own jobs reach the queue at once** (from 1.0.0-rc.3), as on 8.0 and 8.1. Rails 7.2
   held a job enqueued inside a transaction until your commit with most queue adapters, Sidekiq's and Solid
   Queue's among them, so a rollback dropped it. RED's jobs no longer follow `enqueue_after_transaction_commit`.

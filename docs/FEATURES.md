@@ -1052,6 +1052,8 @@ On the next boot, the gem imports any crash files through the same find-or-incre
 
 Files that earlier versions wrote, `red_crash_<pid>.json`, are still imported from a `crash_capture_path`. From the temp directory, where any app may have written them, only those that name this app's directory are; files from before 1.0.0-rc.2 name none and are left there. Apps on the same machine that still run an earlier version import every `red_crash_*.json` in a directory they share, so upgrade them all or give each its own `crash_capture_path`.
 
+**A crash's environment** (from 1.0.0-rc.3): the crash file records the environment that raised it (`config.environment`, or `Rails.env`), and the crash is stored under it, so the same crash in two environments makes two groups, and the dashboard's environment filter finds each. A file from an earlier version names none: its crash gets the environment of the process that imports it.
+
 **Who can read them** (from 1.0.0-rc.3): only the user that wrote a crash file can read it (mode 0600), whatever the umask and wherever it is written, because a crash's message and backtrace can hold data that the machine's other users shouldn't see. A process that runs as another user, such as a job worker with a user of its own, leaves the file where it is, and the web server imports it on its own next boot. If the worker should import the web server's crashes too:
 
 - Run both as the same user. In separate containers, also set `crash_capture_path` to a directory on a volume both mount.
