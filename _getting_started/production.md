@@ -99,8 +99,10 @@ bin/rails runner 'RailsErrorDashboard::CascadeDetectionJob.perform_now(lookback_
 ```
 
 Don't schedule the `rails_error_dashboard:retention_cleanup` rake task: it asks for confirmation before
-deleting, so it can't run unattended. It counts the errors, occurrences, unfinished deletes and hidden
-cascade patterns it will delete, then deletes them through the same job.
+deleting, so it can't run unattended. It counts what the same job will delete: errors, occurrences,
+unfinished deletes, hidden cascade patterns and, with `retention_days` set, old diagnostic dumps, swallowed
+exceptions, missing translations, Rack Attack events, storm flush batches and event timing gaps. If any
+count is above 0 and you answer yes, it runs the job.
 
 ## 3. Run migrations on every deploy
 

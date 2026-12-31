@@ -670,7 +670,8 @@ Set it on that command only, never in the runtime environment: while it is set, 
 
 2. **Manually clean old errors**:
    ```bash
-   # Delete errors not seen for retention_days (asks for confirmation).
+   # Delete errors not seen for retention_days, and diagnostic records older than that: dumps, swallowed
+   # exceptions, missing translations and the like. Shows how many of each, then asks for confirmation.
    # Whatever retention_days is, it also deletes the cascade patterns the error page doesn't show,
    # once not detected for 30 days, and finishes any delete a stopped process left half done
    bin/rails rails_error_dashboard:retention_cleanup

@@ -604,7 +604,7 @@ namespace :rails_error_dashboard do
     puts "\n" + "=" * 70 + "\n"
   end
 
-  desc "Run retention cleanup (delete errors not seen for retention_days, old occurrences with occurrence_retention_days, and hidden cascade patterns)"
+  desc "Run retention cleanup (delete errors not seen for retention_days, old occurrences with occurrence_retention_days, hidden cascade patterns, and old diagnostic records)"
   task retention_cleanup: :environment do
     config = RailsErrorDashboard.configuration
     job_class = RailsErrorDashboard::RetentionCleanupJob
@@ -625,6 +625,7 @@ namespace :rails_error_dashboard do
     going = claimed
 
     count = 0
+    records = {}
     if config.retention_days.present?
       cutoff = config.retention_days.days.ago
       expired = job_class.expired_scope(cutoff)
@@ -634,6 +635,22 @@ namespace :rails_error_dashboard do
       puts "\n  Retention policy: #{config.retention_days} days"
       puts "  Cutoff date: #{cutoff.strftime('%Y-%m-%d %H:%M:%S')}"
       puts "  Errors to delete: #{count}"
+
+      # What the job's cleanup_* methods delete, on their conditions: records
+      # that aren't errors and expire by their own age
+      # (hardening-1-0-rc2/REQ-167).
+      gap_cutoff = [ cutoff, RailsErrorDashboard::Queries::DashboardStats::WIDEST_DISPLAYED_WINDOW.ago ].min
+      records = {
+        "Diagnostic dumps" => [ RailsErrorDashboard::DiagnosticDump, :captured_at, cutoff ],
+        "Swallowed exceptions" => [ RailsErrorDashboard::SwallowedException, :period_hour, cutoff ],
+        "Missing translations" => [ RailsErrorDashboard::MissingTranslation, :last_seen_at, cutoff ],
+        "Rack Attack events" => ([ RailsErrorDashboard::RackAttackEvent, :period_hour, cutoff ] if config.enable_rack_attack_tracking),
+        "Storm flush batches" => ([ RailsErrorDashboard::StormFlushBatch, :applied_at, cutoff ] if config.enable_storm_protection),
+        "Event timing gaps" => [ RailsErrorDashboard::EventTimingGap, :covered_until, gap_cutoff ]
+      }.transform_values do |model, column, before|
+        # Retention may run before the host has migrated.
+        model&.table_exists? ? model.where(column => (...before)) : RailsErrorDashboard::ErrorLog.none
+      end
     end
 
     occurrence_count = 0
@@ -656,11 +673,14 @@ namespace :rails_error_dashboard do
     puts "\n  Unfinished deletes to finish: #{claimed_count}"
     puts "  Hidden cascade patterns to delete: #{pattern_count}"
 
-    if [ count, occurrence_count, claimed_count, pattern_count ].all?(&:zero?)
+    record_counts = records.transform_values(&:count)
+    record_counts.each { |name, expired| puts "  #{name} to delete: #{expired}" }
+
+    if [ count, occurrence_count, claimed_count, pattern_count, *record_counts.values ].all?(&:zero?)
       if config.occurrence_retention_days.present? || config.retention_days.blank?
         puts "\n  Nothing to delete"
       else
-        puts "\n  No errors unseen for more than #{config.retention_days} days"
+        puts "\n  No errors unseen for more than #{config.retention_days} days, and nothing else to delete"
       end
       puts "\n" + "=" * 80 + "\n"
       next
@@ -685,6 +705,10 @@ namespace :rails_error_dashboard do
     puts "  Deleted: #{deleted} errors" if config.retention_days.present? || claimed_count.positive?
     puts "  Deleted: #{job.occurrences_deleted} occurrences" if config.occurrence_retention_days.present?
     puts "  Deleted: #{job.hidden_patterns_deleted} hidden cascade patterns" if pattern_count.positive?
+    # Counted again: the job logs a cleanup that fails, and goes on.
+    record_counts.select { |_name, expired| expired.positive? }.each do |name, expired|
+      puts "  Deleted: #{expired - records[name].count} #{name.downcase}"
+    end
     puts "  Time elapsed: #{elapsed} seconds"
 
     puts "\n" + "=" * 80 + "\n"
