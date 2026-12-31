@@ -447,11 +447,22 @@ a group or merges two. The fingerprint is a digest of:
 - its message's first 500 characters, with hex addresses, object inspections, numbers and quoted
   strings replaced;
 - the first app frame, as its path relative to `Rails.root` and its method name, without the line
-  number. Skipped on the way: frames under `/gems/`, `<internal:` frames, frames under Ruby's own
+  number. A file outside `Rails.root` keeps its full path, unless it is in the same release directory
+  (below). Skipped on the way: frames under `/gems/`, `<internal:` frames, frames under Ruby's own
   library directory, and a frame with the same path and line as the next one (a C method such as
   `Hash#fetch`, reported at its caller's line);
 - for a `NameError` or `NoMethodError`, the missing name, with numbers replaced;
 - the controller and action, when there are any.
+
+A release directory is one a deploy creates under a new name, with `Rails.root` somewhere below it, as
+in a monorepo whose Rails app is `apps/web`. RED looks for it in `Rails.root`'s own path: a directory
+directly inside one named `releases`, or one whose name has a timestamp (12 to 14 digits) or a commit id
+(7 to 40 lowercase hex characters, with at least one digit and one letter) between other characters.
+With `Rails.root` at `/srv/shop/releases/20261230101010/apps/web`, a file in that release's
+`engines/bill` counts as `../../engines/bill/lib/bill.rb`, so its errors keep their group on the next
+deploy. If the name follows another pattern, such as `build-412` or a blue/green pair, the full path
+counts, and an error in such a file starts a new group whenever the directory's name changes;
+`custom_fingerprint` can group those.
 
 `custom_fingerprint` replaces the default recipe, as it did in 1.0.0-rc.1.
 

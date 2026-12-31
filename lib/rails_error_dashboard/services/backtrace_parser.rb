@@ -136,6 +136,10 @@ module RailsErrorDashboard
         # host's repository for a file that is not there.
         return false if gem_code?(file_path) || ruby_code?(file_path)
 
+        # Outside Rails.root, in its release directory: an engine or a script
+        # deployed with the app (hardening-1-0-rc2/REQ-147)
+        return true if file_path.start_with?("../")
+
         # Match /app/ or app/ (shortened paths start without leading /), and
         # the other host directories a Rails.root-relative frame can start with
         return true if file_path.include?("/app/") || file_path.start_with?("app/", "config/", "db/")
@@ -165,6 +169,10 @@ module RailsErrorDashboard
         # gems/activerecord-8.0.4/lib/... → activerecord/lib/...
         if (gem = GEM_FILE.match(file_path))
           "#{gem[:directory].sub(GEM_VERSION, "")}/#{gem[:path]}"
+        # ../../engines/bill/lib/bill.rb stays whole: cut at lib/, it would lose
+        # the engine's name and read as the host's lib/bill.rb
+        elsif file_path.start_with?("../") && !ruby_code?(file_path)
+          file_path
         # /path/to/app/controllers/... → app/controllers/...
         elsif file_path.include?("/app/")
           file_path.split("/app/").last.prepend("app/")

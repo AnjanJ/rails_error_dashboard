@@ -178,6 +178,13 @@ Nothing in [docs/PUBLIC_API.md](PUBLIC_API.md) is removed.
   Before, the umask decided, and usually every user of the machine could. A job worker that runs as another
   user no longer imports the web server's crashes; the web server does, on its next boot. To let the worker
   import them, see "Who can read them" under [Process Crash Capture](FEATURES.md#process-crash-capture-v040).
+- **Code beside the app in a release directory keeps its groups across deploys** (from 1.0.0-rc.3). This
+  concerns an app whose `Rails.root` is below the directory each deploy creates, such as
+  `releases/20261230101010/apps/web` in a monorepo. An error raised in an engine, a path gem or a script
+  outside `apps/web` started a new group on every deploy; now its path is counted and stored from
+  `Rails.root`, as `../../engines/bill/lib/bill.rb`. The deploy that brings the upgrade starts those groups
+  once more, as every deploy did, and later ones don't. Nothing changes for an app deployed to the same
+  path every time. See [Grouping](PUBLIC_API.md#grouping).
 
 ### The steps
 

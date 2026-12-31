@@ -244,10 +244,11 @@ module RailsErrorDashboard
       end
 
       # The first app frame as "<path relative to Rails.root>#<method>"
-      # (REQ-1, REQ-3), its path alone in a compiled template (REQ-85), or nil
-      # when there is none. Skips gem frames,
-      # "<internal:" frames, frames under Ruby's library directory, and a frame
-      # whose next kept frame has the same path and line: a C method reported
+      # (REQ-1, REQ-3; "../../..." when it is outside the root but in its
+      # release directory, REQ-147), its path alone in a compiled template
+      # (REQ-85), or nil when there is none. Skips gem frames, "<internal:"
+      # frames, frames under Ruby's library directory, and a frame whose next
+      # kept frame has the same path and line: a C method reported
       # at its caller's line (REQ-2). If every kept frame matches the next, the
       # last one is used.
       def self.app_frame_v2(exception)
@@ -374,7 +375,7 @@ module RailsErrorDashboard
         root = root_prefixes.first
         if path.start_with?("/")
           started, real_start = BOOT_DIRECTORY
-          path = full = "#{real_start}#{path[started.length..]}" if started && path.start_with?(started) && root_prefixes.include?(real_start)
+          path = full = "#{real_start}#{path[started.length..]}" if started && path.start_with?(started) && app_directories.include?(real_start)
           full ||= path
         else
           return path if root.nil?
@@ -473,17 +474,17 @@ module RailsErrorDashboard
       end
 
       # Not the app's: "<internal:", under Ruby's library directory, or a gem's.
-      # Under Rails.root (or its real path), only "/gems/" at or below the
-      # root's own "/" makes a frame a gem's (vendor/bundle): an app in a
-      # folder named gems/ is the app (hardening-1-0-rc2/REQ-82). Elsewhere
-      # "/gems/" anywhere, as before. Only a path with "/gems/" looks the root
-      # up, and only one under it looks for which prefix: the storm gate runs
-      # this per frame.
+      # Under Rails.root (or its real path, or the release directory it is in),
+      # only "/gems/" at or below that directory's own "/" makes a frame a
+      # gem's (vendor/bundle): an app in a folder named gems/ is the app
+      # (hardening-1-0-rc2/REQ-82, REQ-147). Elsewhere "/gems/" anywhere, as
+      # before. Only a path with "/gems/" looks the root up, and only one under
+      # it looks for which prefix: the storm gate runs this per frame.
       def self.foreign_frame?(path)
         return true if path.nil? || path.start_with?("<internal:") || path.start_with?(RUBY_LIB_DIR)
         return false unless path.include?("/gems/")
 
-        prefixes = root_prefixes
+        prefixes = app_directories
         return true unless path.start_with?(*prefixes)
 
         root = prefixes.find { |prefix| path.start_with?(prefix) }
@@ -502,26 +503,39 @@ module RailsErrorDashboard
       end
 
       # A path under Rails.root, or under its real path (a symlinked "current"
-      # and the "releases/<timestamp>" it points to), loses that prefix. Any
-      # other path stays as it is.
+      # and the "releases/<timestamp>" it points to), loses that prefix. One
+      # outside the root but in its release directory becomes "../../...", so
+      # the directory's name, new on every deploy, isn't part of it (REQ-147).
+      # Any other path stays as it is.
       def self.relative_to_root(path)
         prefix = root_prefixes.find { |candidate| path.start_with?(candidate) }
-        prefix ? path[prefix.length..] : path
+        return path[prefix.length..] if prefix
+
+        releases = root_directories[:releases]
+        (BacktraceProcessor.relative_to_release(path, releases) unless releases.empty?) || path
       end
 
-      # Rails.root and its real path, longest first, each ending in "/". The
+      # Rails.root and its real path, longest first, each ending in "/".
+      def self.root_prefixes = root_directories[:roots]
+
+      # Those, then the release directories they are in, the nearest first.
+      def self.app_directories = root_directories[:app]
+
+      NO_DIRECTORIES = { roots: [].freeze, releases: [].freeze, app: [].freeze }.freeze
+
+      # Both lists, and releases: BacktraceProcessor.release_directories. The
       # real path is a filesystem call, so it is cached per Rails.root value.
       # The same Rails.root object (an app's never changes) is a hit with no
       # allocation: foreign_frame? asks per gem frame, in the storm gate.
-      def self.root_prefixes
+      def self.root_directories
         root_path = defined?(Rails) && Rails.respond_to?(:root) ? Rails.root : nil
-        return [] if root_path.nil?
+        return NO_DIRECTORIES if root_path.nil?
 
-        cached = @root_prefixes
+        cached = @root_directories
         return cached[2] if cached && cached[0].equal?(root_path)
 
         root = root_path.to_s
-        return [] if root.empty?
+        return NO_DIRECTORIES if root.empty?
         return cached[2] if cached && cached[1] == root
 
         real = begin
@@ -529,9 +543,11 @@ module RailsErrorDashboard
         rescue StandardError
           root
         end
-        prefixes = [ root, real ].uniq.map { |dir| dir.end_with?("/") ? dir : "#{dir}/" }.sort_by { -_1.length }
-        @root_prefixes = [ root_path, root, prefixes.freeze ].freeze
-        prefixes
+        roots = [ root, real ].uniq.map { |dir| dir.end_with?("/") ? dir : "#{dir}/" }.sort_by { -_1.length }.freeze
+        releases = roots.flat_map { |dir| BacktraceProcessor.release_directories(dir) }.uniq.freeze
+        directories = { roots: roots, releases: releases, app: [ *roots, *releases.map(&:first) ].freeze }.freeze
+        @root_directories = [ root_path, root, directories ].freeze
+        directories
       end
 
       # "name:<NameError#name>" with digits replaced, as in the message (REQ-4).
@@ -548,7 +564,7 @@ module RailsErrorDashboard
       private_class_method :app_frame_v2, :parse_backtrace_line, :safe_locations, :first_app_index, :first_kept_frame,
                            :first_app_location_index, :foreign_frame?,
                            :text_frame, :server_paths?, :boot_directory, :real_text_path, :remember_real_path, :real_paths,
-                           :base_label_of, :relative_to_root, :root_prefixes, :name_part
+                           :base_label_of, :relative_to_root, :root_prefixes, :app_directories, :root_directories, :name_part
 
       # Try custom fingerprint lambda if configured
       # Returns 16-char hex hash from custom key, or nil to fall back to default

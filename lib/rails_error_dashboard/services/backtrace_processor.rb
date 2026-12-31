@@ -5,6 +5,14 @@ module RailsErrorDashboard
     # Pure algorithm service for backtrace processing
     # Handles truncation and signature generation with no database access.
     class BacktraceProcessor
+      # A directory each deploy makes anew, by its name: one holding a
+      # timestamp (12 to 14 digits) or a commit id (7 to 40 hex characters,
+      # a digit and a letter among them), as app-1a2b3c4d and 20261230101010.
+      RELEASE_NAME = /(?<![0-9A-Za-z])(?:\d{12,14}|(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40})(?![0-9A-Za-z])/
+
+      # What a frame outside Rails.root but in its release directory starts with
+      ABOVE_ROOT = %r{\A(?:\.\./)+}
+
       # Truncate backtrace to a maximum number of lines and shorten gem paths.
       #
       # Gem paths like:
@@ -18,15 +26,17 @@ module RailsErrorDashboard
       # @param max_lines [Integer] Maximum lines to keep
       # @param root [String, nil] "#{Rails.root}/" of the process that raised:
       #   this one's unless the caller knows another (a crash file's)
+      # @param releases [Array] release_directories(root), or [] for the form
+      #   frames had before 1.0.0-rc.3
       # @return [String, nil] Truncated backtrace as a single string
-      def self.truncate(backtrace, max_lines: nil, root: rails_root_prefix)
+      def self.truncate(backtrace, max_lines: nil, root: rails_root_prefix, releases: release_directories(root))
         return nil if backtrace.nil?
 
         max_lines ||= RailsErrorDashboard.configuration.max_backtrace_lines
 
         # Scrubbed per line: a frame label can hold any bytes, and both the sub
         # below and the join (mixed encodings) raise on an invalid one.
-        limited_backtrace = backtrace.first(max_lines).map { |line| shorten_gem_path(EncodingSanitizer.scrub(line), root) }
+        limited_backtrace = backtrace.first(max_lines).map { |line| shorten_gem_path(EncodingSanitizer.scrub(line), root, releases) }
         result = limited_backtrace.join("\n")
 
         if backtrace.length > max_lines
@@ -50,16 +60,25 @@ module RailsErrorDashboard
       #   /home/user/myapp/app/controllers/users_controller.rb:10
       #   → app/controllers/users_controller.rb:10
       #
+      #   /srv/shop/releases/20261230101010/engines/bill/lib/bill.rb:10, the app
+      #   being in that release's apps/web
+      #   → ../../engines/bill/lib/bill.rb:10
+      #
       # @param line [String] A single backtrace line
       # @param root [String, nil] "#{Rails.root}/", passed by a caller that
       #   shortens many lines
+      # @param releases [Array] release_directories(root), likewise
       # @return [String] The line with shortened path
-      def self.shorten_gem_path(line, root = rails_root_prefix)
+      def self.shorten_gem_path(line, root = rails_root_prefix, releases = release_directories(root))
         # A frame under Rails.root is the app's but for what is below the root
         # (a gem in vendor/bundle, a Ruby in vendor/): an app in a folder named
         # gems/ or lib/ruby/ keeps its frames, and its own lib/ruby/ is its own
         # (hardening-1-0-rc2/REQ-82). Elsewhere, the markers anywhere, as before.
-        below = root && line.start_with?(root) ? root.length : 0
+        # A frame outside the root but in its release directory is judged by
+        # what is below that directory (REQ-147).
+        in_root = root && line.start_with?(root)
+        release = releases.find { |directory, _| line.start_with?(directory) } unless in_root || releases.empty?
+        below = in_root ? root.length : release ? release[0].length : 0
 
         # Strip everything before /gems/ (gem code)
         if line.index("/gems/", below)
@@ -71,8 +90,12 @@ module RailsErrorDashboard
         # root is called. The /app/ heuristic below cannot tell a root named
         # /app from the app/ directory: /app/lib/foo.rb became app/lib/foo.rb,
         # which the source reader then looked for at /app/app/lib/foo.rb.
-        elsif below.positive?
+        elsif in_root
           line.delete_prefix(root)
+        # Relative to Rails.root too, so it holds neither the deploy's directory
+        # nor a path the app's own files could have (hardening-1-0-rc2/REQ-147)
+        elsif release
+          "#{release[1]}#{line[below..]}"
         # Strip everything before /app/ (application code)
         elsif line.include?("/app/")
           line.sub(%r{^.*/app/}, "app/")
@@ -92,6 +115,62 @@ module RailsErrorDashboard
         "#{Rails.root}/"
       rescue StandardError
         nil
+      end
+
+      # The directories above a root that a deploy replaces: a child of
+      # releases/, or one named by a timestamp or a commit (RELEASE_NAME). Each
+      # with the "../" that leads to it from the root, the nearest first, and
+      # none beyond a child of releases/: an outer name that matches by chance
+      # (/home/ab12cd34) must not leave a deploy's own name in a frame. Empty
+      # when the root is a child of releases/ itself, or its path is the same
+      # on every deploy (hardening-1-0-rc2/REQ-147).
+      #
+      # @param root [String, nil] "#{Rails.root}/"
+      # @return [Array<Array(String, String)>] e.g.
+      #   [ [ "/srv/shop/releases/20261230101010/", "../../" ] ]
+      def self.release_directories(root)
+        return [].freeze if root.nil?
+
+        cached = @release_directories
+        return cached[1] if cached && cached[0] == root
+
+        parts = root.chomp("/").split("/")
+        directories = []
+        (parts.size - 1).downto(1) do |i|
+          release = parts[i - 1] == "releases"
+          up = "../" * (parts.size - 1 - i)
+          directories << [ "#{parts[0..i].join("/")}/", up ].freeze if !up.empty? && (release || RELEASE_NAME.match?(parts[i]))
+          break if release
+        end
+        @release_directories = [ root.dup.freeze, directories.freeze ].freeze
+        directories
+      rescue StandardError
+        [].freeze
+      end
+
+      # A directory with "*" for what a deploy names anew in it: a child of
+      # releases/, a timestamp or a commit id. The same for every release of
+      # one app: /srv/shop/releases/*/apps/web, /srv/app-*/apps/web.
+      def self.without_release_names(directory)
+        parts = directory.split("/")
+        parts.each_index.map { |i| i.positive? && parts[i - 1] == "releases" ? "*" : parts[i].sub(RELEASE_NAME, "*") }.join("/")
+      rescue StandardError
+        directory
+      end
+
+      # A path in one of those directories, as the root sees it ("../../..."),
+      # or nil when it is in none.
+      def self.relative_to_release(path, releases)
+        directory, up = releases.find { |candidate, _| path.start_with?(candidate) }
+        directory && "#{up}#{path[directory.length..]}"
+      end
+
+      # The file a stored "../../..." frame names under this root's release
+      # directory, or nil when the root has none that many levels up.
+      def self.release_file(path, root = rails_root_prefix)
+        up = path[ABOVE_ROOT]
+        directory, = release_directories(root).find { |_, candidate| candidate == up } if up
+        directory && "#{directory}#{path[up.length..]}"
       end
 
       # Calculate a signature hash from backtrace for fuzzy similarity matching

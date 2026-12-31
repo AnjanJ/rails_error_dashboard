@@ -921,7 +921,7 @@ RailsErrorDashboard.configuration.enable_source_code_integration
 
 **Common Causes**:
 1. Feature not enabled in configuration
-2. File path is outside Rails.root
+2. File path is outside Rails.root and its [release directory](PUBLIC_API.md#grouping)
 3. Frame category is not `:app` (gem frames don't show source, except gems with an `app/`
    directory, whose viewer says "Invalid or unsafe file path")
 4. File doesn't exist or isn't readable

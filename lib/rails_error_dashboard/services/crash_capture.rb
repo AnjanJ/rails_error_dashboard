@@ -237,7 +237,11 @@ module RailsErrorDashboard
 
         def relative_path(path, root)
           path = path.to_s
-          root && path.start_with?(root) ? path.delete_prefix(root) : path
+          return path if root.nil?
+          return path.delete_prefix(root) if path.start_with?(root)
+
+          # An engine beside the app in the same release (REQ-147)
+          Services::BacktraceProcessor.relative_to_release(path, Services::BacktraceProcessor.release_directories(root)) || path
         end
 
         def extract_cause_chain(exception)
@@ -322,9 +326,10 @@ module RailsErrorDashboard
           root.is_a?(String) && app_dir(root) != app_dir(rails_root_prefix) && Dir.exist?(root)
         end
 
-        # The directory an app stays in from one deploy to the next.
+        # The directory an app stays in from one deploy to the next, with "*"
+        # for a release's name above it or in its own (hardening-1-0-rc2/REQ-147).
         def app_dir(root)
-          root.to_s.chomp("/").sub(RELEASE_DIR, "")
+          Services::BacktraceProcessor.without_release_names(root.to_s.chomp("/").sub(RELEASE_DIR, ""))
         end
 
         def crash_capture_dir
@@ -459,9 +464,14 @@ module RailsErrorDashboard
           # the root (REQ-86) is imported as written.
           backtrace = data["backtrace"]
           root = data["root"]
+          backtrace_before_rc3 = nil
           backtrace_text =
             if backtrace.is_a?(Array) && root.is_a?(String) && root.end_with?("/")
-              Services::BacktraceProcessor.truncate(backtrace.map(&:to_s), root: root)
+              lines = backtrace.map(&:to_s)
+              if Services::BacktraceProcessor.release_directories(root).any?
+                backtrace_before_rc3 = Services::BacktraceProcessor.truncate(lines, root: root, releases: [])
+              end
+              Services::BacktraceProcessor.truncate(lines, root: root)
             elsif backtrace.is_a?(Array)
               backtrace.join("\n")
             else
@@ -519,16 +529,22 @@ module RailsErrorDashboard
           end
 
           if ErrorLog.column_names.include?("error_hash")
-            attributes[:error_hash] = Services::ErrorHashGenerator.from_attributes(
+            identity = {
               error_type: attributes[:error_type],
               # Without the length marker: its count differs per message, and
               # from_attributes hashes the whole (normalised) message, so it
               # would split one crash into a group per length. Stripped, this
               # is the text crash files held before the marker existed.
               message: attributes[:message].to_s.sub(Services::CaptureLimits::MESSAGE_MARKER, ""),
-              backtrace: backtrace_text,
               application_id: application.id
-            )
+            }
+            attributes[:error_hash] = Services::ErrorHashGenerator.from_attributes(**identity, backtrace: backtrace_text)
+            # An engine beside the app lost its name from its lib/ frames
+            # before 1.0.0-rc.3. A group stored then is found by that form and
+            # moved, as an rc.1 group is (hardening-1-0-rc2/REQ-147).
+            if backtrace_before_rc3
+              previous_hash = Services::ErrorHashGenerator.from_attributes(**identity, backtrace: backtrace_before_rc3)
+            end
           end
 
           if ErrorLog.column_names.include?("first_seen_at")
@@ -548,19 +564,20 @@ module RailsErrorDashboard
           attributes = Services::SensitiveDataFilter.filter_attributes(attributes)
           attributes = ErrorLog.clamp_text_attributes(ErrorLog.clamp_string_attributes(attributes))
 
-          store_once(entry) { write_crash(attributes, application) }
+          store_once(entry) { write_crash(attributes, application, previous_hash) }
         end
 
         # Through the same find-or-increment as every other capture: a crash
         # that repeats on every restart is one row with a count, not a new
         # row per restart -- and a plain create! collided with the unique
         # group-identity index on the second one, which left the file as
-        # .failed and the crash unrecorded.
-        def write_crash(attributes, application)
+        # .failed and the crash unrecorded. previous_hash is what a group
+        # stored before 1.0.0-rc.3 has, or nil.
+        def write_crash(attributes, application, previous_hash)
           if attributes[:error_hash]
             # _application: a new group is validated against the application
             # the import holds, not read again (hardening-1-0-rc2/REQ-99).
-            Commands::FindOrIncrementError.call(attributes[:error_hash], attributes.merge(_application: application))
+            Commands::FindOrIncrementError.call(attributes[:error_hash], attributes.merge(_application: application, _error_hash_v1: previous_hash))
           else
             ErrorLog.write_transaction { ErrorLog.create!(attributes) }
           end

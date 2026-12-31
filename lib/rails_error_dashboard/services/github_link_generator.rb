@@ -132,7 +132,17 @@ module RailsErrorDashboard
 
         # A frame under Rails.root is that path relative to the root, exactly.
         root = rails_root_prefix
-        path = path.delete_prefix(root) if root && path.start_with?(root)
+        if root && path.start_with?(root)
+          path = path.delete_prefix(root)
+        elsif path.start_with?("/")
+          releases = BacktraceProcessor.release_directories(root)
+          path = BacktraceProcessor.relative_to_release(path, releases) || path
+        end
+
+        # A frame outside Rails.root but in its release directory: the path
+        # below that directory, which is the repository's when a deploy checks
+        # the whole repository out there (hardening-1-0-rc2/REQ-147).
+        return path.sub(BacktraceProcessor::ABOVE_ROOT, "") if path.start_with?("../")
 
         if path.start_with?("/")
           # An absolute path under some other root: the best guess is the
