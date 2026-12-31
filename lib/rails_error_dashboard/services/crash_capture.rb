@@ -338,11 +338,13 @@ module RailsErrorDashboard
             next unless claimed?(io, file)
 
             begin
-              data = JSON.parse(io.read)
+              text = io.read
+              data = JSON.parse(text)
               next if another_apps?(data)
 
-              store_crash(data, &application)
-              File.delete(file)
+              entry = ledger_entry(file, text)
+              store_crash(data, entry, &application)
+              delete_stored(file, entry)
             rescue => e
               keep_or_set_aside(file, e)
               raise if NO_CONNECTION_ERRORS.any? { |klass| e.is_a?(klass) }
@@ -355,6 +357,56 @@ module RailsErrorDashboard
           # user, which can: set aside, none would import it
           # (hardening-1-0-rc2/REQ-162).
           keep_or_set_aside(file, e) unless e.is_a?(Errno::EACCES) && !File.owned?(file)
+        end
+
+        # What the ledger of storm batches knows the file by, or nil before the
+        # host has migrated. The row is written with the crash and deleted with
+        # the file, so it is there only while the file is still to be deleted:
+        # another user's in a temp directory, one in a read-only directory, or
+        # one whose import died in between. Each boot counted such a crash again
+        # (hardening-1-0-rc2/REQ-168).
+        def ledger_entry(file, text)
+          StormFlushBatch.digest_for_crash_file(File.basename(file), text) if StormFlushBatch.table_exists?
+        end
+
+        # Runs the block, which writes the crash, unless an earlier import did.
+        # Again, once, when the database ended it as deadlocked or the unique
+        # index refused it: FindOrIncrementError does that by itself only
+        # outside a transaction, and another process may have stored this file.
+        def store_once(entry)
+          return yield unless entry
+
+          retried = false
+          begin
+            return if StormFlushBatch.exists?(digest: entry)
+
+            ErrorLog.write_transaction(requires_new: true) do
+              StormFlushBatch.create!(digest: entry, applied_at: Time.current)
+              yield
+            end
+          rescue ActiveRecord::Deadlocked, ActiveRecord::RecordNotUnique
+            raise if retried
+
+            retried = true
+            retry
+          end
+        end
+
+        # The crash is stored, so whatever fails here is not the file's failure,
+        # and it is not set aside. A connection error still ends the import.
+        def delete_stored(file, entry)
+          begin
+            File.delete(file)
+          rescue Errno::ENOENT
+            nil # another process deleted it
+          end
+          return unless entry
+
+          StormFlushBatch.write_transaction(single_statement: true) { StormFlushBatch.where(digest: entry).delete_all }
+        rescue SystemCallError => e
+          CaptureFailureLog.report("Services::CrashCapture.import! (crash file stored, but it can't be deleted)", e) do
+            "Crash file #{file} is stored, but it can't be deleted: #{e.class} - #{e.message}"
+          end
         end
 
         # Whether this process has the file to itself. A web server and a job
@@ -400,8 +452,9 @@ module RailsErrorDashboard
           "#{file.delete_suffix(".json")}-#{SecureRandom.hex(4)}.json.failed"
         end
 
-        # Stores what a crash file holds. The block gives the application.
-        def store_crash(data)
+        # Stores what a crash file holds, once. The block gives the application,
+        # before the transaction: a new one must outlive a crash that is refused.
+        def store_crash(data, entry)
           # Build attributes for ErrorLog. A file written before it recorded
           # the root (REQ-86) is imported as written.
           backtrace = data["backtrace"]
@@ -495,11 +548,15 @@ module RailsErrorDashboard
           attributes = Services::SensitiveDataFilter.filter_attributes(attributes)
           attributes = ErrorLog.clamp_text_attributes(ErrorLog.clamp_string_attributes(attributes))
 
-          # Through the same find-or-increment as every other capture: a crash
-          # that repeats on every restart is one row with a count, not a new
-          # row per restart -- and a plain create! collided with the unique
-          # group-identity index on the second one, which left the file as
-          # .failed and the crash unrecorded.
+          store_once(entry) { write_crash(attributes, application) }
+        end
+
+        # Through the same find-or-increment as every other capture: a crash
+        # that repeats on every restart is one row with a count, not a new
+        # row per restart -- and a plain create! collided with the unique
+        # group-identity index on the second one, which left the file as
+        # .failed and the crash unrecorded.
+        def write_crash(attributes, application)
           if attributes[:error_hash]
             # _application: a new group is validated against the application
             # the import holds, not read again (hardening-1-0-rc2/REQ-99).

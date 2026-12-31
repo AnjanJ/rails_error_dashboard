@@ -302,11 +302,13 @@ module RailsErrorDashboard
 
     # The ledger's only job is to make a replayed batch a no-op, and a replay
     # arrives within the job's retry window (minutes), so rows well past the
-    # cutoff protect nothing.
+    # cutoff protect nothing. A crash file's row does for as long as the file
+    # is there, and the import deletes it with the file
+    # (hardening-1-0-rc2/REQ-168).
     def self.expired_storm_flush_batches(cutoff)
       return StormFlushBatch.none unless RailsErrorDashboard.configuration.enable_storm_protection
 
-      expired_records(StormFlushBatch, :applied_at, cutoff)
+      expired_records(StormFlushBatch.batches, :applied_at, cutoff)
     end
 
     # A gap says the figures of an interval are incomplete, so it stays while

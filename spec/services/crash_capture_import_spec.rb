@@ -197,6 +197,126 @@ RSpec.describe RailsErrorDashboard::Services::CrashCapture, "importing crash fil
     expect(written.sole).not_to include("secret")
   end
 
+  # Another user's file in a temp directory with the sticky bit, or one in a
+  # directory that is read-only. It is listed again at every boot.
+  describe "a file it can read but not delete" do
+    let(:ledger) { RailsErrorDashboard::StormFlushBatch }
+
+    before { skip "this user can delete any file" if Process.uid.zero? }
+
+    after { File.chmod(0o755, @dir) }
+
+    not_deleted = "Services::CrashCapture.import! (crash file stored, but it can't be deleted)"
+
+    it "is imported once, however often the app boots, and goes once it can be deleted (hardening-1-0-rc2/REQ-168)" do
+      crash_file(1)
+      crash_file(2, age: 8 * day)
+      File.chmod(0o555, @dir)
+
+      lines = failure_lines { 3.times { import } }
+
+      expect(imported).to eq("CrashError1" => 1, "CrashError2" => 1)
+      expect(files).to eq(%w[red_crash_1.json red_crash_2.json])
+      expect(lines.uniq).to eq([ [ not_deleted, Errno::EACCES ] ])
+
+      File.chmod(0o755, @dir)
+      import
+      expect(imported).to eq("CrashError1" => 1, "CrashError2" => 1)
+      expect([ files, ledger.count ]).to eq([ [], 0 ])
+    end
+
+    it "is still imported once after retention has run (hardening-1-0-rc2/REQ-168)" do
+      RailsErrorDashboard.configuration.retention_days = 7
+      crash_file(1)
+      File.chmod(0o555, @dir)
+      import
+      replayed = ledger.create!(digest: "a" * 64, applied_at: 8.days.ago)
+      ledger.where.not(id: replayed.id).update_all(applied_at: 8.days.ago)
+
+      RailsErrorDashboard::RetentionCleanupJob.new.perform
+      import
+
+      expect(imported).to eq("CrashError1" => 1)
+      expect(ledger.exists?(replayed.id)).to be(false)
+    end
+
+    it "is told from the next crash under the same name, which is counted (hardening-1-0-rc2/REQ-168)" do
+      crash_file(1)
+      File.chmod(0o555, @dir)
+      import
+      File.write(path(1), JSON.generate(JSON.parse(crash(1)).merge("uptime_seconds" => 9)))
+
+      2.times { import }
+
+      expect(imported).to eq("CrashError1" => 2)
+    end
+
+    it "is told from another file with the same contents (hardening-1-0-rc2/REQ-168)" do
+      crash_file(1)
+      FileUtils.cp(path(1), path(2))
+      File.chmod(0o555, @dir)
+
+      2.times { import }
+
+      expect(imported).to eq("CrashError1" => 2)
+    end
+
+    it "is stored where the ledger's table isn't there yet (hardening-1-0-rc2/REQ-168)" do
+      allow(ledger).to receive(:table_exists?).and_return(false)
+      crash_file(1)
+      File.chmod(0o555, @dir)
+
+      expect { import }.not_to raise_error
+      expect(imported).to eq("CrashError1" => 1)
+    end
+  end
+
+  it "counts a crash once when the process died between storing it and deleting its file (hardening-1-0-rc2/REQ-168)" do
+    crash_file(1)
+    allow(File).to receive(:delete).with(path(1)).and_raise(Interrupt)
+    expect { import }.to raise_error(Interrupt)
+
+    allow(File).to receive(:delete).and_call_original
+    import
+
+    expect(imported).to eq("CrashError1" => 1)
+    expect(files).to eq([])
+  end
+
+  it "remembers nothing of a crash it couldn't store, and stores it on the next boot (hardening-1-0-rc2/REQ-168)" do
+    crash_file(1)
+    allow(writer).to receive(:call).and_raise(ActiveRecord::StatementInvalid, "refused")
+    import
+    expect(RailsErrorDashboard::StormFlushBatch.count).to eq(0)
+
+    allow(writer).to receive(:call).and_call_original
+    import
+    expect(imported).to eq("CrashError1" => 1)
+    expect([ files, RailsErrorDashboard::StormFlushBatch.count ]).to eq([ [], 0 ])
+  end
+
+  # On a file system without locks two processes can store one file.
+  it "counts a crash once when another process stores it first (hardening-1-0-rc2/REQ-168)" do
+    crash_file(1)
+    allow_any_instance_of(File).to receive(:flock).and_raise(Errno::ENOTSUP)
+    asked = 0
+    allow(RailsErrorDashboard::StormFlushBatch).to receive(:exists?).and_wrap_original do |original, *args|
+      asked += 1
+      next original.call(*args) unless asked == 1
+
+      # The other process commits, and is about to delete the file.
+      RailsErrorDashboard::StormFlushBatch.create!(**args.first, applied_at: Time.current)
+      create(:error_log, error_type: "CrashError1", occurrence_count: 1)
+      false
+    end
+
+    lines = failure_lines { import }
+
+    expect(asked).to eq(2)
+    expect(imported).to eq("CrashError1" => 1)
+    expect([ files, lines ]).to eq([ [], [] ])
+  end
+
   describe "with another process importing" do
     # A second import that starts while the first one writes the row. A lock
     # belongs to the open file, so one process can stand for two.

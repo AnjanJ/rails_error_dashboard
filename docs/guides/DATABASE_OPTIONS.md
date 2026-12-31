@@ -246,7 +246,7 @@ All 13 tables are shared. Errors are separated by `application_id`:
 | `rails_error_dashboard_event_timing_gaps` | Periods whose per-event timestamps were lost |
 | `rails_error_dashboard_rack_attack_events` | Rack::Attack events |
 | `rails_error_dashboard_storm_events` | Error storm episodes |
-| `rails_error_dashboard_storm_flush_batches` | Storm-protection count batches already applied |
+| `rails_error_dashboard_storm_flush_batches` | Storm-protection count batches already applied, and crash files stored but not yet deleted |
 | `rails_error_dashboard_swallowed_exceptions` | Swallowed-exception statistics |
 
 ### Dashboard app switcher
