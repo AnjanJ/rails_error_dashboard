@@ -74,6 +74,24 @@ RSpec.describe RailsErrorDashboard::Commands::LogError, "a capture refused by a 
     expect([ logs.pluck(:occurrence_count), announced ]).to eq([ [ 1 ], [] ])
   end
 
+  # A refusal is tried again once, and deadlocks for as long as the time lasts:
+  # neither uses up the other's.
+  it "stores a capture that meets a deadlock and then a refusal (hardening-1-0-rc2/REQ-134, hardening-1-0-rc2/REQ-155)" do
+    group_in_the_way
+    tries = holder_goes(2)
+    deadlocked = false
+    allow_any_instance_of(grouping).to receive(:claim_conflicting_row) do
+      next if deadlocked
+
+      deadlocked = true
+      raise ActiveRecord::Deadlocked, "deadlock detected"
+    end
+
+    expect(capture).to have_attributes(occurrence_count: 1)
+    expect(tries.size).to eq(3)
+    expect([ logs.count, occurrences.count, announced ]).to eq([ 1, 1, [ :on_error_logged ] ])
+  end
+
   it "doesn't try again inside a host's open transaction (hardening-1-0-rc2/REQ-134)" do
     RailsErrorDashboard.configuration.isolate_capture_writes = false
     group_in_the_way

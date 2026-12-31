@@ -68,13 +68,13 @@ module RailsErrorDashboard
       # reopens one and counts on another that holds the same identity, or waits
       # for one that is resolved meanwhile and reopens another. A writer that
       # takes both by id then deadlocks with it, and when the database ends the
-      # capture, the error would be lost. So it is written again, once: what it
-      # wrote was rolled back, and nothing else has happened yet. The occurrence
-      # row, the notifications and the callbacks come after this returns
+      # capture, the error would be lost. So it is written again: what it wrote
+      # was rolled back, and nothing else has happened yet. The occurrence row,
+      # the notifications and the callbacks come after this returns
       # (hardening-1-0-rc2/REQ-110).
       #
-      # The same when the unique index refused it because of a group that was
-      # gone by the time the capture looked for it: a delete had it
+      # The same, once, when the unique index refused it because of a group that
+      # was gone by the time the capture looked for it: a delete had it
       # (hardening-1-0-rc2/REQ-134). Nothing is in the way of the second try.
       #
       # SQLite before Rails 8 can refuse it many times over; write_transaction
@@ -84,21 +84,36 @@ module RailsErrorDashboard
       # callback): writing it again would count it twice. Nor inside a caller's
       # transaction, which the deadlock ended too.
       def call
-        retried = false
         begin
           written = false
           ErrorLog.write_transaction do
             move_to_current_hash(find_or_create).tap { written = true }
           end
-        rescue ActiveRecord::Deadlocked, ActiveRecord::RecordNotUnique
-          raise if retried || written || ErrorLog.current_transaction.open?
+        rescue ActiveRecord::Deadlocked, ActiveRecord::RecordNotUnique => error
+          raise if written || ErrorLog.current_transaction.open? || !again?(error)
 
-          retried = true
           retry
         end
       end
 
       private
+
+      # Whether a refused write is tried again. One that deadlocks again is, for
+      # as long as a capture may wait for a connection, counted from the first
+      # refusal: beside deletes that never pause, MySQL ended 1 in 1,000
+      # captures twice in a row (hardening-1-0-rc2/REQ-155). No try begins after
+      # that time. The first one always begins in it, so a capture PostgreSQL
+      # ended, a second after it began to wait, still has its second try.
+      def again?(error)
+        now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        @retry_until ||= now + Services::CaptureWriteGuard.connection_timeout
+        return false if now >= @retry_until
+        return true if error.is_a?(ActiveRecord::Deadlocked)
+
+        refused_before = @refused
+        @refused = true
+        !refused_before
+      end
 
       def find_or_create
         # Priority 0: a wont_fix row absorbs its recurrences, at any age

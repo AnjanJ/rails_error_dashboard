@@ -7,7 +7,9 @@ require "support/lock_race"
 # order it can't choose: a reopen that finds an open group with the same
 # identity, or a group resolved while the capture waited for it. A batch delete
 # takes the same two by id. The database ends one of them, and when that was
-# the capture, the error was lost. Its find-and-write now runs once more.
+# the capture, the error was lost. Its find-and-write now runs again, for as
+# long as capture_connection_timeout from the first deadlock: once wasn't enough
+# on MySQL beside deletes without a pause (hardening-1-0-rc2/REQ-155).
 RSpec.describe RailsErrorDashboard::Commands::LogError, "a capture the database ends as a deadlock" do
   let(:logs) { RailsErrorDashboard::ErrorLog }
   let(:occurrences) { RailsErrorDashboard::ErrorOccurrence }
@@ -16,6 +18,9 @@ RSpec.describe RailsErrorDashboard::Commands::LogError, "a capture the database 
     RailsErrorDashboard::Application.find_or_create_by_name(RailsErrorDashboard.resolved_application_name)
   end
   let(:announced) { [] }
+  # Every example's own: see other_groups.
+  let(:identity) { "deadlocked-#{SecureRandom.hex(8)}" }
+  let(:others) { [] }
 
   before do
     RailsErrorDashboard.reset_configuration!
@@ -24,7 +29,7 @@ RSpec.describe RailsErrorDashboard::Commands::LogError, "a capture the database 
     allow(RailsErrorDashboard::Services::ErrorBroadcaster).to receive(:available?).and_return(false)
     # Every capture lands on this hash, as a custom fingerprint would put it.
     allow(RailsErrorDashboard::Services::ErrorHashGenerator).to receive(:identities)
-      .and_return({ v2: nil, v1: nil, custom: "deadlocked" })
+      .and_return({ v2: nil, v1: nil, custom: identity })
     # Not on_errors_batch_deleted, the delete's.
     allow(RailsErrorDashboard::PluginRegistry).to receive(:dispatch) do |event, *|
       announced << event if event.start_with?("on_error_")
@@ -40,15 +45,32 @@ RSpec.describe RailsErrorDashboard::Commands::LogError, "a capture the database 
 
   def group(last_seen:, **columns)
     logs.create!(
-      application_id: application.id, error_type: "ArgumentError", message: "deadlock", error_hash: "deadlocked",
+      application_id: application.id, error_type: "ArgumentError", message: "deadlock", error_hash: identity,
       environment: RailsErrorDashboard.configuration.current_environment, occurred_at: last_seen, first_seen_at: last_seen,
       last_seen_at: last_seen, occurrence_count: 3, status: "resolved", resolved: true, resolved_at: last_seen
     ).tap { |row| row.update_columns(columns) if columns.any? }
   end
 
+  # Groups of other errors, for the examples whose writers must both lock the
+  # gap an error's group belongs in. In a table with next to no rows MySQL looks
+  # the group up by another index than its hash, and there it locks rows: also
+  # deleted ones, which it keeps until no open transaction on the server can
+  # see them, another example's among them. So the writers met too early, or
+  # never, whenever something else kept a transaction open.
+  def other_groups
+    now = Time.current
+    logs.insert_all!(Array.new(50) { |i|
+      { application_id: application.id, error_type: "ArgumentError", message: "another", platform: "API", error_hash: "another-#{i}",
+        environment: "another", occurred_at: now, first_seen_at: now, last_seen_at: now, resolved: i.odd?, status: i.odd? ? "resolved" : "new",
+        created_at: now, updated_at: now }
+    })
+    others.concat(logs.ids)
+  end
+
   def stored_once(count)
-    expect(logs.pluck(:occurrence_count)).to eq([ count ])
-    expect(occurrences.pluck(:error_log_id)).to eq(logs.ids)
+    groups = logs.where.not(id: others)
+    expect(groups.pluck(:occurrence_count)).to eq([ count ])
+    expect(occurrences.pluck(:error_log_id)).to eq(groups.ids)
     expect(announced.size).to eq(1)
   end
 
@@ -63,6 +85,14 @@ RSpec.describe RailsErrorDashboard::Commands::LogError, "a capture the database 
       end
     end
     tries
+  end
+
+  # Makes every try take this many seconds, by the clock the capture reads.
+  def each_try_takes(seconds, tries)
+    allow(Process).to receive(:clock_gettime).and_call_original
+    allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC).and_wrap_original do |original, *args|
+      original.call(*args) + seconds * tries.size
+    end
   end
 
   # The statements the database refused as a deadlock.
@@ -140,6 +170,7 @@ RSpec.describe RailsErrorDashboard::Commands::LogError, "a capture the database 
 
     before do
       skip "MySQL only: its gap locks are what the two wait for" unless logs.connection.adapter_name.match?(/mysql|trilogy/i)
+      other_groups
     end
 
     # The lookups found nothing, and locked the gap the group belongs in. Both
@@ -165,12 +196,84 @@ RSpec.describe RailsErrorDashboard::Commands::LogError, "a capture the database 
 
       expect(refused.size).to eq(1)
       expect(captured).to all(be_a(logs))
-      expect(logs.pluck(:occurrence_count)).to eq([ 2 ])
+      expect(logs.where.not(id: others).pluck(:occurrence_count)).to eq([ 2 ])
       expect(occurrences.count).to eq(2)
       expect(announced).to contain_exactly(:on_error_logged, :on_error_recurred)
     ensure
       ActiveSupport::Notifications.unsubscribe(gate) if gate
     end
+  end
+
+  describe "beside two writers in a row that take the same place", :non_transactional do
+    self.use_transactional_tests = false
+
+    before do
+      skip "MySQL only: its gap locks are what the two wait for" unless logs.connection.adapter_name.match?(/mysql|trilogy/i)
+      other_groups
+    end
+
+    # Locks the gap the capture's group belongs in, and waits to put a group
+    # there. InnoDB ends the transaction that has changed fewer rows, so with
+    # these applications behind it that is always the capture.
+    def rival(number)
+      -> do
+        logs.transaction do
+          RailsErrorDashboard::Application.insert_all!(Array.new(50) { |i| { name: "rival #{number} #{i}", created_at: Time.current, updated_at: Time.current } })
+          logs.where(application_id: application.id, error_hash: identity).lock.to_a
+          group(last_seen: Time.current, resolved: false, status: "new", resolved_at: nil)
+          raise ActiveRecord::Rollback
+        end
+      end
+    end
+
+    it "stores the capture, once (hardening-1-0-rc2/REQ-155)" do
+      # Finding out that a rival waits takes longer than the default.
+      RailsErrorDashboard.configuration.capture_connection_timeout = LockRace::WAIT
+      arrived = Queue.new
+      go = Queue.new
+      left = 2
+      rivals = []
+      gate = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+        next unless Thread.current[:capturing] && left.positive?
+
+        # A new try meets the next rival alone: this one has gone by then.
+        rivals.each { |thread| LockRace.finish(thread) } if payload[:sql].start_with?("BEGIN")
+        next unless payload[:sql].start_with?("SAVEPOINT")
+
+        left -= 1
+        arrived << true
+        go.pop(timeout: LockRace::WAIT)
+      end
+
+      capturing = captured = nil
+      refused = deadlocks do
+        capturing = LockRace.connected { Thread.current[:capturing] = true; capture }
+        [ 1, 2 ].each do |number|
+          arrived.pop(timeout: LockRace::WAIT) || raise("the capture never came to its INSERT")
+          rivals << LockRace.connected(&rival(number))
+          LockRace.wait_until("the rival never waited") { LockRace.waiting >= 1 }
+          go << true
+        end
+        captured = LockRace.finish(capturing)
+        rivals.each { |thread| LockRace.finish(thread) }
+      end
+
+      expect(refused.size).to eq(2)
+      expect(captured).to be_a(logs)
+      stored_once(1)
+    ensure
+      ActiveSupport::Notifications.unsubscribe(gate) if gate
+      [ capturing, *rivals ].compact.each(&:kill).each(&:join)
+    end
+  end
+
+  it "counts on its group once after two deadlocks in a row (hardening-1-0-rc2/REQ-155)" do
+    group(last_seen: 1.hour.ago, resolved: false, status: "new", resolved_at: nil)
+    tries = deadlock_writes(2)
+
+    expect(capture).to be_a(logs)
+    expect(tries.size).to eq(3)
+    stored_once(4)
   end
 
   it "counts on its group once (hardening-1-0-rc2/REQ-110)" do
@@ -191,19 +294,35 @@ RSpec.describe RailsErrorDashboard::Commands::LogError, "a capture the database 
     expect(announced).to eq([ :on_error_logged ])
   end
 
-  it "gives up after a second deadlock without raising into the host (hardening-1-0-rc2/REQ-110)" do
-    tries = deadlock_writes(5)
+  # The time runs from the first deadlock, at 4 s here: tries begin at 4, 8 and
+  # 12 s, and none at 16.
+  it "begins no try once capture_connection_timeout is over, without raising into the host (hardening-1-0-rc2/REQ-155)" do
+    RailsErrorDashboard.configuration.capture_connection_timeout = 10
+    tries = deadlock_writes(50)
+    each_try_takes(4, tries)
 
     expect(capture).to be_nil
-    expect(tries.size).to eq(2)
+    expect(tries.size).to eq(4)
     expect([ logs.count, occurrences.count, announced ]).to eq([ 0, 0, [] ])
   end
 
-  it "leaves a second deadlock in the capture job to the job's own retry (hardening-1-0-rc2/REQ-110)" do
-    tries = deadlock_writes(5)
+  # PostgreSQL finds a deadlock only after a second, so there the time is over
+  # when the second one is found.
+  it "tries once more however short the time is (hardening-1-0-rc2/REQ-110, hardening-1-0-rc2/REQ-155)" do
+    tries = deadlock_writes(50)
+    each_try_takes(1, tries)
+
+    expect(capture).to be_nil
+    expect(tries.size).to eq(2)
+  end
+
+  it "leaves a deadlock after that in the capture job to the job's own retry (hardening-1-0-rc2/REQ-110, hardening-1-0-rc2/REQ-155)" do
+    RailsErrorDashboard.configuration.capture_connection_timeout = 10
+    tries = deadlock_writes(50)
+    each_try_takes(4, tries)
 
     expect { described_class.new(exception, {}, worker: true).call }.to raise_error(ActiveRecord::Deadlocked)
-    expect(tries.size).to eq(2)
+    expect(tries.size).to eq(4)
   end
 
   # The deadlock ended the host's transaction too, on MySQL with all its work,
