@@ -251,9 +251,12 @@ module RailsErrorDashboard
       connection.adapter_name.downcase == "postgresql" ? "FOR NO KEY UPDATE" : true
     end
 
-    # Find existing error by hash or create new one — delegates to Command
+    # Find existing error by hash or create new one — delegates to Command.
+    # A new group is stored under the hash it was looked up by, whatever the
+    # attributes hold: the callback gave one without it a hash of its own, and
+    # the next capture didn't find it (hardening-1-0-rc2/REQ-174).
     def self.find_or_increment_by_hash(error_hash, attributes = {})
-      Commands::FindOrIncrementError.call(error_hash, attributes)
+      Commands::FindOrIncrementError.call(error_hash, attributes.merge(error_hash: error_hash))
     end
 
     # Log an error with context (delegates to Command)

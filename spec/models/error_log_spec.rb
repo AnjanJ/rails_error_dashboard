@@ -301,6 +301,39 @@ RSpec.describe RailsErrorDashboard::ErrorLog, type: :model do
         }.to change(described_class, :count).by(1)
       end
     end
+
+    # The hash it is given is the group's: without error_hash in the attributes
+    # too, the callback stored one of its own, so the next call with the same
+    # hash found no group, and the unique index refused its INSERT.
+    context 'when the attributes have no error_hash, or another one (hardening-1-0-rc2/REQ-174)' do
+      let(:application) { create(:application) }
+      let(:attributes) do
+        { error_type: 'ArgumentError', message: 'wrong number of arguments', occurred_at: Time.current, application_id: application.id }
+      end
+
+      it 'stores the hash it is given, and counts the next one on that group' do
+        first = described_class.find_or_increment_by_hash('feedfacefeedface', attributes)
+        second = described_class.find_or_increment_by_hash('feedfacefeedface', attributes)
+
+        expect(first.reload.error_hash).to eq('feedfacefeedface')
+        expect(second.id).to eq(first.id)
+        expect(first.reload.occurrence_count).to eq(2)
+        expect(attributes).not_to have_key(:error_hash)
+      end
+
+      it 'keeps two hashes in two groups when everything else is the same' do
+        rows = %w[aaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbb].map { |hash| described_class.find_or_increment_by_hash(hash, attributes) }
+
+        expect(rows.map { |row| row.reload.error_hash }).to eq(%w[aaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbb])
+        expect(rows.map(&:occurrence_count)).to eq([ 1, 1 ])
+      end
+
+      it 'stores the hash it is given over another in the attributes' do
+        row = described_class.find_or_increment_by_hash('feedfacefeedface', attributes.merge(error_hash: 'aaaaaaaaaaaaaaaa'))
+
+        expect(row.reload.error_hash).to eq('feedfacefeedface')
+      end
+    end
   end
 
   describe '.storable_user_id' do
