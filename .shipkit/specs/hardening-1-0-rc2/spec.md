@@ -924,6 +924,34 @@ which we know isnt working as expected"). rc.3 now adds one migration (REQ-124).
 
   Found 2026-12-31 by T145's runs: 70 of 200 flushes on 4 connections refused on MySQL (Rails 7.2), 0 on PostgreSQL,
   all on the INSERT in `EventCount.accumulate`; one flush was refused 5 times running, and the job gives up after 3.
+- **REQ-147 chosen (2026-12-31).** Option 2 of `.shipkit/research/rc3-round2/deploy-paths.md`: a frame under the
+  release directory found in `Rails.root` (`releases/<name>/`, or a directory named by a timestamp or a commit) is
+  hashed and stored relative to that directory, for the identity and for stored frames; View Source, repository links
+  and frame categories read such a frame correctly; an engine's `lib/` crash keeps its group (its old form is also
+  looked up). A fixed-path install's live hash shall not change. An opt-in setting for other names waits for a report.
+- **REQ-154.** A backtrace queued by one release and stored by a worker on the next shall keep the paths of the release
+  that raised it: the root travels with the job, as REQ-86 does for crash files.
+- **REQ-155.** A capture shall not be lost to two deadlocks in a row on MySQL while a delete runs: a capture retries
+  within `capture_connection_timeout`, measured at a realistic delete rate first.
+- **REQ-156.** A backdated capture shall find its group: the lookup window uses the same clamped time as the new row.
+- **REQ-157.** After a batch delete that fails part way, the dashboard shall say how many errors went.
+- **REQ-158.** When `expire_errors` fails after some batches committed, it shall return what it deleted and clear the
+  analytics cache, as REQ-126 does for a batch delete.
+- **REQ-159.** Groups a dashboard delete has claimed and a retention run finishes shall be counted and announced as the
+  delete's.
+- **REQ-160.** The release timeline and the webhook payloads shall ignore claimed groups.
+- **REQ-161.** The crash import shall treat a connection lost mid-query (`ConnectionFailed`) as a connection error:
+  the file is kept and the import stops.
+- **REQ-162.** Crash files shall be readable by their owner only (0600); the guide says how to share them between users.
+- **REQ-163.** A capture's cache reads (live updates) shall be bounded so a hung store adds a fixed, small wait.
+- **REQ-164.** The upgrade notes shall say that on Rails 7.2 RED's jobs now reach the queue at once, and what that
+  means with `isolate_capture_writes = false`.
+- **REQ-165.** Research: the default write wait for SQLite before Rails 8 under heavy host writes (T126's 152 of 1,600),
+  with options brought to the maintainer.
+- **REQ-166.** Human-readable text in chat and issue messages shall format counts in RED's number format; machine
+  payload fields stay raw.
+- **REQ-167.** The retention task's preview shall count every table it prunes, and after confirmation it shall always
+  run the job.
 - **REQ-148 amended (names).** A crash file, kept or set aside, shall never be overwritten by a later one: two crashes
   of processes with the same pid (pid 1 in a container, every restart) leave two files.
 

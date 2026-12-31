@@ -1967,3 +1967,23 @@ application" rule and the create-after-failure (REQ-112 below), and the held REQ
   → REQ-43.
 - **CDN:** the highlightjs-line-numbers plugin is no longer loaded; RED numbers the source viewer's lines
   itself → REQ-42.
+
+## Decision: Frames under a per-deploy release directory (→ REQ-147, REQ-154), chosen 2026-12-31
+
+**Context.** With `Rails.root` below the release directory (`releases/<ts>/apps/web`), 5 of 6 errors opened a new
+group on every deploy; stored frames kept the deploy path or lost an engine's name (`deploy-paths.md`).
+
+**Alternatives.** 0 document `custom_fingerprint` only; 1 relative to `releases/<name>/`; 2 option 1 plus directories
+named by a timestamp or commit; 3 timestamp segments as `*`; 4 a path gem's name; 5 `Bundler.root`; 6 relative to any
+shared ancestor; 7 a setting listing the roots.
+
+**Case for 2.** The only option measured at 0 new groups on all three layouts, 0 regrouped on a fixed path and 0 false
+merges; ~0.7 us per identity, ~5 us per stored 50-line backtrace.
+
+**Case against 2.** A naming rule: `build-412`, blue/green and Nix names, and an all-digit 7-character commit (~3.7% of
+deploys), are missed. Readers need work for `../../` frames.
+
+**Decision.** Option 2, for identity and stored frames, with the reader work; engine `lib/` crashes also look up their
+old form; the root travels with async jobs (REQ-154). The opt-in setting for other names waits for a report.
+I would reverse this if an issue shows a release directory named in a way the rule misses (the setting on the first
+report, option 6 in 2.0 on the third), or if any fixed-path install's live hash changes on the upgrade that ships it.
