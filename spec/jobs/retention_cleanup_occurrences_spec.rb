@@ -256,6 +256,50 @@ RSpec.describe "Occurrence retention" do
       expect(RailsErrorDashboard::Logger).to have_received(:error).with(/Occurrence retention failed: ActiveRecord::StatementInvalid/)
     end
 
+    # Occurrences are deleted 1,000 at a time, so those before a failure are gone.
+    describe "when it fails part way" do
+      let(:cache) { RailsErrorDashboard::Services::AnalyticsCacheManager }
+      let(:error) { create(:error_log, occurred_at: 60.days.ago, last_seen_at: 1.day.ago) }
+
+      before do
+        occurrences.insert_all(Array.new(1_500) { { error_log_id: error.id, occurred_at: 40.days.ago, created_at: 40.days.ago } })
+        allow(cache).to receive(:clear)
+        allow(RailsErrorDashboard::Logger).to receive(:error)
+      end
+
+      # The buckets of the nth 1,000 occurrences can't be written.
+      def fail_at(nth)
+        writes = 0
+        allow(RailsErrorDashboard::EventCount).to receive(:accumulate_all).and_wrap_original do |original, events|
+          raise ActiveRecord::ConnectionFailed, "gone away" if (writes += 1) == nth
+
+          original.call(events)
+        end
+      end
+
+      it "reports the occurrences that went, and clears the cache (hardening-1-0-rc2/REQ-158)" do
+        fail_at(2)
+        run = job.new
+
+        expect(run.perform).to eq(0)
+
+        expect(run.occurrences_deleted).to eq(1_000)
+        expect(occurrences.where(error_log_id: error.id).count).to eq(500)
+        expect(cache).to have_received(:clear).once
+        expect(RailsErrorDashboard::Logger).to have_received(:error).with(/\AOccurrence retention failed: .*gone away/)
+      end
+
+      it "reports 0 and leaves the cache when none went (hardening-1-0-rc2/REQ-158)" do
+        fail_at(1)
+        run = job.new
+        run.perform
+
+        expect(run.occurrences_deleted).to eq(0)
+        expect(occurrences.where(error_log_id: error.id).count).to eq(1_500)
+        expect(cache).not_to have_received(:clear)
+      end
+    end
+
     it "still deletes old occurrences when group expiry fails (hardening-1-0-rc2/REQ-23)" do
       error = live_group(ages: [ 31, 1 ])
       allow(job).to receive(:expired_scope).and_raise(ActiveRecord::StatementInvalid, "boom")

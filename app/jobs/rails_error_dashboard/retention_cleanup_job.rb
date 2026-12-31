@@ -225,6 +225,8 @@ module RailsErrorDashboard
     # window. A transient store error raises out of here, like any other.
     #
     # @param cutoff [Time]
+    # @yieldparam ids [Array<Integer>] the occurrences just deleted, after each
+    #   commit, so a caller knows how many went when a later 1,000 fail
     # @return [Integer] number of occurrences deleted
     def self.delete_old_occurrences(cutoff)
       with_contexts = ErrorOccurrenceContext.table_exists?
@@ -241,7 +243,7 @@ module RailsErrorDashboard
         # it, and the Rollback below would undo nothing.
         removed = ErrorOccurrence.write_transaction(requires_new: true) do
           rows = lock_occurrences(batch).pluck(:id, :error_log_id, :occurred_at)
-          next 0 if rows.empty?
+          next [] if rows.empty?
 
           # One statement for the whole batch, however many buckets it falls
           # in (hardening-1-0-rc2/REQ-119).
@@ -254,6 +256,7 @@ module RailsErrorDashboard
             ErrorOccurrenceContext.where(id: ErrorOccurrenceContext.where(error_occurrence_id: ids).pluck(:id)).delete_all
           end
           ErrorOccurrence.where(id: ids).delete_all
+          ids
         end
 
         unless removed
@@ -263,7 +266,8 @@ module RailsErrorDashboard
           )
           break
         end
-        deleted += removed
+        deleted += removed.size
+        yield removed if block_given? && removed.any?
       end
 
       deleted
@@ -376,12 +380,12 @@ module RailsErrorDashboard
       end
     end
 
-    # Runs a pass that deletes errors, and never raises. They are deleted 1,000
-    # at a time, so some can have gone before a failure: those are counted, and
-    # the cache cleared, all the same (hardening-1-0-rc2/REQ-158).
+    # Runs a pass that deletes errors or occurrences, and never raises. They are
+    # deleted 1,000 at a time, so some can have gone before a failure: those are
+    # counted, and the cache cleared, all the same (hardening-1-0-rc2/REQ-158).
     #
     # @yieldparam counter [Proc] takes the ids each commit deleted
-    # @return [Integer] number of errors deleted
+    # @return [Integer] how many went
     def count_deleted(done, or_log:)
       deleted_count = 0
       begin
@@ -391,7 +395,8 @@ module RailsErrorDashboard
       end
 
       if deleted_count > 0
-        # delete_all skips callbacks, and the stat cards are cached.
+        # delete_all skips callbacks, and the stat cards are cached. Occurrences
+        # change no count, but affected users and the occurrence lists.
         Services::AnalyticsCacheManager.clear
         RailsErrorDashboard::Logger.info("Retention cleanup: #{format(done, deleted_count)}")
       end
@@ -401,19 +406,9 @@ module RailsErrorDashboard
     def expire_occurrences(days)
       return 0 if days.blank?
 
-      deleted = self.class.delete_old_occurrences(days.days.ago)
-      if deleted > 0
-        # The counts are unchanged, but affected users and the occurrence
-        # lists aren't, and the stat cards are cached.
-        Services::AnalyticsCacheManager.clear
-        RailsErrorDashboard::Logger.info(
-          "Retention cleanup: deleted #{deleted} occurrences older than #{days} days"
-        )
+      count_deleted("deleted %d occurrences older than #{days} days", or_log: "Occurrence retention failed") do |counter|
+        self.class.delete_old_occurrences(days.days.ago, &counter)
       end
-      deleted
-    rescue => e
-      RailsErrorDashboard::Logger.error("Occurrence retention failed: #{e.class} - #{e.message}")
-      0
     end
 
     # The cascade patterns the error page doesn't show, whatever retention_days
