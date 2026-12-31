@@ -262,6 +262,68 @@ module RailsErrorDashboard
       deleted
     end
 
+    # The records that aren't errors and expire by their own age, with the
+    # method that selects each. Nothing else deletes them, and they expire
+    # whether or not an error does. The job deletes exactly these, and the rake
+    # task previews them, so one added here is in both
+    # (hardening-1-0-rc2/REQ-167).
+    EXPIRING_RECORDS = {
+      "diagnostic dumps" => :expired_diagnostic_dumps,
+      "swallowed exceptions" => :expired_swallowed_exceptions,
+      "missing translations" => :expired_missing_translations,
+      "Rack Attack events" => :expired_rack_attack_events,
+      "storm flush batches" => :expired_storm_flush_batches,
+      "event timing gaps" => :expired_event_timing_gaps
+    }.freeze
+
+    # Each takes the retention cutoff. Dumps, swallowed exceptions and missing
+    # translations aren't gated on their feature flags: rows written while a
+    # feature was on must still expire after it is switched off.
+
+    def self.expired_diagnostic_dumps(cutoff)
+      expired_records(DiagnosticDump, :captured_at, cutoff)
+    end
+
+    def self.expired_swallowed_exceptions(cutoff)
+      expired_records(SwallowedException, :period_hour, cutoff)
+    end
+
+    # A key that is still missing is still being seen, so it keeps its row (and
+    # its first_seen_at); only keys that stopped missing age out.
+    def self.expired_missing_translations(cutoff)
+      expired_records(MissingTranslation, :last_seen_at, cutoff)
+    end
+
+    def self.expired_rack_attack_events(cutoff)
+      return RackAttackEvent.none unless RailsErrorDashboard.configuration.enable_rack_attack_tracking
+
+      expired_records(RackAttackEvent, :period_hour, cutoff)
+    end
+
+    # The ledger's only job is to make a replayed batch a no-op, and a replay
+    # arrives within the job's retry window (minutes), so rows well past the
+    # cutoff protect nothing.
+    def self.expired_storm_flush_batches(cutoff)
+      return StormFlushBatch.none unless RailsErrorDashboard.configuration.enable_storm_protection
+
+      expired_records(StormFlushBatch, :applied_at, cutoff)
+    end
+
+    # A gap says the figures of an interval are incomplete, so it stays while
+    # the dashboard can still show that interval, also when retention is
+    # shorter: at retention_days = 7 the gap was once deleted while the events
+    # it qualified were still on the page.
+    def self.expired_event_timing_gaps(cutoff)
+      expired_records(EventTimingGap, :covered_until,
+                      [ cutoff, Queries::DashboardStats::WIDEST_DISPLAYED_WINDOW.ago ].min)
+    end
+
+    # None where the host hasn't migrated yet.
+    def self.expired_records(model, column, cutoff)
+      model.table_exists? ? model.where(model.arel_table[column].lt(cutoff)) : model.none
+    end
+    private_class_method :expired_records
+
     # The number of occurrences the last #perform deleted.
     attr_reader :occurrences_deleted
 
@@ -300,15 +362,8 @@ module RailsErrorDashboard
     def expire_errors(retention_days)
       cutoff = retention_days.days.ago
 
-      # Rack Attack events live in their own table and expire independently of
-      # errors — clean them up BEFORE the early return below, which fires
-      # whenever no error logs happen to be expired.
-      cleanup_rack_attack_events(cutoff)
-      cleanup_missing_translations(cutoff)
-      cleanup_storm_flush_batches(cutoff)
-      cleanup_diagnostic_dumps(cutoff)
-      cleanup_swallowed_exceptions(cutoff)
-      cleanup_event_timing_gaps(cutoff)
+      # BEFORE the early return below, which fires whenever no error has expired.
+      EXPIRING_RECORDS.each { |name, scope| expire_records(name, scope, cutoff) }
 
       expired_scope = self.class.expired_scope(cutoff)
       return 0 if expired_scope.none?
@@ -362,165 +417,17 @@ module RailsErrorDashboard
       0
     end
 
-    # Expire the storm batch ledger. Its only job is to make a replayed batch
-    # a no-op, and a replay arrives within the job's retry window (minutes),
-    # so rows well past the retention cutoff protect nothing. Own rescue, like
-    # the rack-attack cleanup: a failure here must never block error cleanup.
-    def cleanup_storm_flush_batches(cutoff)
-      return unless RailsErrorDashboard.configuration.enable_storm_protection
-      return unless StormFlushBatch.table_exists?
-
+    # Own rescue for each kind: a table that fails must not keep the others, or
+    # the errors, from expiring.
+    def expire_records(name, scope, cutoff)
       deleted = 0
-      StormFlushBatch.where("applied_at < ?", cutoff).in_batches(of: 1000) do |batch|
+      self.class.public_send(scope, cutoff).in_batches(of: 1000) do |batch|
         deleted += self.class.delete_batch(batch)
       end
 
-      if deleted > 0
-        RailsErrorDashboard::Logger.info(
-          "Retention cleanup: deleted #{deleted} storm flush batch records"
-        )
-      end
+      RailsErrorDashboard::Logger.info("Retention cleanup: deleted #{deleted} #{name}") if deleted > 0
     rescue => e
-      RailsErrorDashboard::Logger.debug(
-        "Storm flush batch retention cleanup failed: #{e.class} - #{e.message}"
-      )
-    end
-
-    # Diagnostic dumps and swallowed-exception aggregates are written
-    # independently of error logs and nothing else ever deletes them, so they
-    # grew without bound. Not gated on their feature flags: rows written while
-    # a feature was on must still expire after it is switched off. Own rescue
-    # each, like the cleanups around them.
-    def cleanup_diagnostic_dumps(cutoff)
-      return unless DiagnosticDump.table_exists?
-
-      deleted = 0
-      DiagnosticDump.where("captured_at < ?", cutoff).in_batches(of: 1000) do |batch|
-        deleted += self.class.delete_batch(batch)
-      end
-
-      if deleted > 0
-        RailsErrorDashboard::Logger.info(
-          "Retention cleanup: deleted #{deleted} diagnostic dumps"
-        )
-      end
-    rescue => e
-      RailsErrorDashboard::Logger.debug(
-        "Diagnostic dump retention cleanup failed: #{e.class} - #{e.message}"
-      )
-    end
-
-    def cleanup_swallowed_exceptions(cutoff)
-      return unless SwallowedException.table_exists?
-
-      deleted = 0
-      SwallowedException.where("period_hour < ?", cutoff).in_batches(of: 1000) do |batch|
-        deleted += self.class.delete_batch(batch)
-      end
-
-      if deleted > 0
-        RailsErrorDashboard::Logger.info(
-          "Retention cleanup: deleted #{deleted} swallowed exception records"
-        )
-      end
-    rescue => e
-      RailsErrorDashboard::Logger.debug(
-        "Swallowed exception retention cleanup failed: #{e.class} - #{e.message}"
-      )
-    end
-
-    # Timing gaps are pruned by their OWN age, not by a group.
-    #
-    # A gap describes an interval, not an error, so there is no error_log_id to
-    # cascade from -- without this it would accumulate for the life of the
-    # installation. It also runs ABOVE the early return in #perform, which
-    # fires whenever no error logs happen to be expired: gaps expire
-    # independently of errors, exactly like the rack-attack events whose
-    # comment already warns about this.
-    #
-    # Safe to prune on covered_until: once the cutoff has moved past a gap, no
-    # window the dashboard displays can still reach it, so the warning it
-    # carries is no longer meaningful. Own rescue, like its siblings.
-    def cleanup_event_timing_gaps(cutoff)
-      return unless EventTimingGap.table_exists?
-
-      # Kept for the LONGER of the two horizons that govern it.
-      #
-      # This used the configured retention cutoff alone, which is wrong
-      # whenever retention is shorter than the window the dashboard reports on:
-      # at retention_days = 7 the gap was deleted while the events it qualified
-      # were still on the page -- ten monthly events, no warning, group still
-      # active. A gap outlives its own retention precisely because the figures
-      # it qualifies do.
-      #
-      # Deleting it only once BOTH clocks have passed means the warning can
-      # never disappear while the numbers it describes are still displayed.
-      # The reverse case is unaffected: with the 90-day default the retention
-      # cutoff is already the later of the two, so nothing is kept longer than
-      # before.
-      gap_cutoff = [ cutoff, Queries::DashboardStats::WIDEST_DISPLAYED_WINDOW.ago ].min
-
-      deleted = 0
-      EventTimingGap.where("covered_until < ?", gap_cutoff).in_batches(of: 1000) do |batch|
-        deleted += self.class.delete_batch(batch)
-      end
-
-      if deleted > 0
-        RailsErrorDashboard::Logger.info(
-          "Retention cleanup: deleted #{deleted} event timing gaps"
-        )
-      end
-    rescue => e
-      RailsErrorDashboard::Logger.debug(
-        "Event timing gap retention cleanup failed: #{e.class} - #{e.message}"
-      )
-    end
-
-    # Expire missing-translation rows not seen since the cutoff. A key that
-    # is still missing is still being seen, so it keeps its row (and its
-    # first_seen_at); only keys that stopped missing age out.
-    #
-    # Not gated on the feature flag: rows collected while tracking was on
-    # must still age out after it is turned off.
-    def cleanup_missing_translations(cutoff)
-      return unless MissingTranslation.table_exists?
-
-      deleted = 0
-      MissingTranslation.where("last_seen_at < ?", cutoff).in_batches(of: 1000) do |batch|
-        deleted += self.class.delete_batch(batch)
-      end
-
-      if deleted > 0
-        RailsErrorDashboard::Logger.info(
-          "Retention cleanup: deleted #{deleted} missing translations"
-        )
-      end
-    rescue => e
-      RailsErrorDashboard::Logger.debug(
-        "Missing translation retention cleanup failed: #{e.class} - #{e.message}"
-      )
-    end
-
-    # Expire aggregated Rack Attack event rows. Isolated in its own rescue so a
-    # failure here (e.g. table not yet migrated) never blocks error cleanup.
-    def cleanup_rack_attack_events(cutoff)
-      return unless RailsErrorDashboard.configuration.enable_rack_attack_tracking
-      return unless RackAttackEvent.table_exists?
-
-      deleted = 0
-      RackAttackEvent.where("period_hour < ?", cutoff).in_batches(of: 1000) do |batch|
-        deleted += self.class.delete_batch(batch)
-      end
-
-      if deleted > 0
-        RailsErrorDashboard::Logger.info(
-          "Retention cleanup: deleted #{deleted} rack attack events"
-        )
-      end
-    rescue => e
-      RailsErrorDashboard::Logger.debug(
-        "Rack attack retention cleanup failed: #{e.class} - #{e.message}"
-      )
+      RailsErrorDashboard::Logger.debug("Retention cleanup of #{name} failed: #{e.class} - #{e.message}")
     end
   end
 end

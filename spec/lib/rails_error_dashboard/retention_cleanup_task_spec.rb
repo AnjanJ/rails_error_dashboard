@@ -112,20 +112,12 @@ RSpec.describe "rails_error_dashboard:retention_cleanup, whatever the retention 
     expect(patterns.count).to eq(0)
   end
 
-  # What the job prunes by its own age, each with the job's method for it. The
-  # preview named none of these, and with no error to delete the task returned
-  # before the job, so they stayed.
+  # What the job prunes by its own age. The preview named none of these, and
+  # with no error to delete the task returned before the job, so they stayed.
   describe "the records that aren't errors" do
-    def self.pruned
-      {
-        cleanup_diagnostic_dumps: "Diagnostic dumps",
-        cleanup_swallowed_exceptions: "Swallowed exceptions",
-        cleanup_missing_translations: "Missing translations",
-        cleanup_rack_attack_events: "Rack Attack events",
-        cleanup_storm_flush_batches: "Storm flush batches",
-        cleanup_event_timing_gaps: "Event timing gaps"
-      }
-    end
+    job = RailsErrorDashboard::RetentionCleanupJob
+    names = [ "diagnostic dumps", "swallowed exceptions", "missing translations",
+      "Rack Attack events", "storm flush batches", "event timing gaps" ]
 
     before do
       config.retention_days = 90
@@ -156,31 +148,35 @@ RSpec.describe "rails_error_dashboard:retention_cleanup, whatever the retention 
 
     def left?(row) = row.class.exists?(row.id)
 
-    # A new cleanup in the job needs its line in the preview.
-    it "are all the job prunes (hardening-1-0-rc2/REQ-167)" do
-      cleanups = RailsErrorDashboard::RetentionCleanupJob.private_instance_methods(false).grep(/\Acleanup_/)
+    # The job and the preview both go through the list, so a scope that isn't
+    # on it is neither deleted nor named.
+    it "are all the job's scopes for them (hardening-1-0-rc2/REQ-167)" do
+      scopes = job.singleton_methods(false).grep(/\Aexpired_/) - %i[expired_scope expired_occurrences]
 
-      expect(cleanups).to match_array(self.class.pruned.keys)
+      expect(job::EXPIRING_RECORDS.values).to match_array(scopes)
+      expect(job::EXPIRING_RECORDS.keys).to match_array(names)
     end
 
-    pruned.each_value do |label|
-      it "previews the #{label.downcase}, asks, and runs the job when only they have expired (hardening-1-0-rc2/REQ-167)" do
+    names.each do |name|
+      label = name.upcase_first
+
+      it "previews the #{name}, asks, and runs the job when only they have expired (hardening-1-0-rc2/REQ-167)" do
         old = record(label, 90.days + 1.hour)
         recent = record(label, 90.days - 1.hour)
 
         preview = run_task("n\n")
         expect(preview).to include("#{label} to delete: 1\n", "Errors to delete: 0\n", "Cleanup cancelled")
-        (self.class.pruned.values - [ label ]).each { |other| expect(preview).to include("#{other} to delete: 0\n") }
+        (names - [ name ]).each { |other| expect(preview).to include("#{other.upcase_first} to delete: 0\n") }
         expect([ left?(old), left?(recent) ]).to eq([ true, true ])
 
         expect(run_task(nil)).to include("Cleanup cancelled")
         expect(left?(old)).to be(true)
 
-        expect(run_task("y\n")).to include("Retention cleanup complete!", "Deleted: 1 #{label.downcase}\n")
+        expect(run_task("y\n")).to include("Retention cleanup complete!", "Deleted: 1 #{name}\n")
         expect([ left?(old), left?(recent) ]).to eq([ false, true ])
       end
 
-      it "asks nothing about #{label.downcase} that haven't expired, or without retention_days (hardening-1-0-rc2/REQ-167)" do
+      it "asks nothing about #{name} that haven't expired, or without retention_days (hardening-1-0-rc2/REQ-167)" do
         record(label, 90.days - 1.hour)
         expect(run_task).to include("#{label} to delete: 0\n", "No errors unseen")
 
@@ -194,13 +190,13 @@ RSpec.describe "rails_error_dashboard:retention_cleanup, whatever the retention 
 
     it "previews them all beside an expired error, and deletes what it counted (hardening-1-0-rc2/REQ-167)" do
       expired_group
-      labels = self.class.pruned.values
+      labels = names.map(&:upcase_first)
       labels.each { |label| 2.times { |number| record(label, 100.days + number.hours) } }
 
       output = run_task("y\n")
 
       expect(output).to include("Errors to delete: 1\n", *labels.map { |label| "#{label} to delete: 2\n" })
-      expect(output).to include("Deleted: 1 errors", *labels.map { |label| "Deleted: 2 #{label.downcase}\n" })
+      expect(output).to include("Deleted: 1 errors", *names.map { |name| "Deleted: 2 #{name}\n" })
     end
 
     # The dashboard still shows the 30 days a gap qualifies.
@@ -215,7 +211,7 @@ RSpec.describe "rails_error_dashboard:retention_cleanup, whatever the retention 
     end
 
     { "Rack Attack events" => :enable_rack_attack_tracking=, "Storm flush batches" => :enable_storm_protection= }.each do |label, setting|
-      it "doesn't count #{label.downcase} while their setting is off and the job keeps them (hardening-1-0-rc2/REQ-167)" do
+      it "doesn't count the #{label} while their setting is off and the job keeps them (hardening-1-0-rc2/REQ-167)" do
         config.public_send(setting, false)
         old = record(label, 100.days)
         dump = record("Diagnostic dumps", 100.days)
@@ -228,7 +224,7 @@ RSpec.describe "rails_error_dashboard:retention_cleanup, whatever the retention 
     # The job logs a cleanup that fails and goes on.
     it "says how many went, not how many it counted (hardening-1-0-rc2/REQ-167)" do
       record("Diagnostic dumps", 100.days)
-      allow_any_instance_of(RailsErrorDashboard::RetentionCleanupJob).to receive(:cleanup_diagnostic_dumps)
+      allow_any_instance_of(job).to receive(:expire_records)
 
       expect(run_task("y\n")).to include("Diagnostic dumps to delete: 1\n", "Deleted: 0 diagnostic dumps\n")
     end
