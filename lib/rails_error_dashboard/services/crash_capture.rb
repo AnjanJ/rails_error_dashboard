@@ -276,11 +276,13 @@ module RailsErrorDashboard
 
         # Written under another name, which no import lists, then renamed: the
         # file is whole from the moment a reader can find it, and a write cut
-        # short leaves none (hardening-1-0-rc2/REQ-148).
+        # short leaves none (hardening-1-0-rc2/REQ-148). Only its owner can read
+        # it, from its creation: a crash's message and frames are the app's, and
+        # Dir.tmpdir is every user's (hardening-1-0-rc2/REQ-162).
         def write_whole(path, text)
           FileUtils.mkdir_p(File.dirname(path))
           unfinished = "#{path}.tmp"
-          File.write(unfinished, text, mode: File::WRONLY | File::CREAT | File::EXCL)
+          File.write(unfinished, text, mode: File::WRONLY | File::CREAT | File::EXCL, perm: 0o600)
           File.rename(unfinished, path)
         ensure
           File.delete(unfinished) if unfinished && File.exist?(unfinished)
@@ -349,7 +351,10 @@ module RailsErrorDashboard
         rescue Errno::ENOENT
           nil # another process imported it after this one listed it
         rescue SystemCallError => e
-          keep_or_set_aside(file, e) # it can't be opened
+          # It can't be opened. Another user's is left to a process of that
+          # user, which can: set aside, none would import it
+          # (hardening-1-0-rc2/REQ-162).
+          keep_or_set_aside(file, e) unless e.is_a?(Errno::EACCES) && !File.owned?(file)
         end
 
         # Whether this process has the file to itself. A web server and a job

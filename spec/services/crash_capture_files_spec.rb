@@ -203,6 +203,66 @@ RSpec.describe RailsErrorDashboard::Services::CrashCapture, "crash files" do
     end
   end
 
+  # A crash's message and frames were readable by every user of the machine,
+  # and the default directory is the temp directory they all share.
+  describe "between users of one machine" do
+    def mode(path) = format("%04o", File.stat(path).mode & 0o7777)
+
+    around do |example|
+      umask = File.umask
+      example.run
+    ensure
+      File.umask(umask)
+    end
+
+    { "0022" => 0o022, "0000" => 0o000, "0077" => 0o077 }.each do |name, umask|
+      it "writes a file only its owner can read, from before it has its name, under umask #{name} (hardening-1-0-rc2/REQ-162)" do
+        File.umask(umask)
+        unfinished = nil
+        allow(File).to receive(:rename).and_wrap_original do |original, from, to|
+          unfinished = mode(from)
+          original.call(from, to)
+        end
+
+        crash("ShopError")
+
+        expect([ unfinished, mode(File.join(@tmp, files.sole)) ]).to eq(%w[0600 0600])
+        described_class.import!
+        expect(imported).to eq("ShopError" => 1)
+      end
+    end
+
+    it "keeps the mode of a file it sets aside (hardening-1-0-rc2/REQ-162)" do
+      allow(RailsErrorDashboard::Commands::FindOrIncrementError).to receive(:call).and_raise(ArgumentError, "a bug")
+      crash("ShopError")
+
+      described_class.import!
+
+      expect(files.sole).to end_with(".json.failed")
+      expect(mode(File.join(@tmp, files.sole))).to eq("0600")
+    end
+
+    # A job worker that runs as another user than the web server lists its
+    # files too. Set aside, no process would import them.
+    it "leaves a file it may not read to the user who owns it (hardening-1-0-rc2/REQ-162)" do
+      skip "this user can read any file" if Process.uid.zero?
+      crash("WebError")
+      file = File.join(@tmp, files.sole)
+      File.chmod(0o000, file)
+      allow(File).to receive(:owned?).with(file).and_return(false)
+      allow(RailsErrorDashboard::Services::CaptureFailureLog).to receive(:report)
+
+      described_class.import!
+
+      expect(files).to eq([ File.basename(file) ])
+      expect(RailsErrorDashboard::Services::CaptureFailureLog).not_to have_received(:report)
+
+      File.chmod(0o600, file)
+      described_class.import!
+      expect([ imported, files ]).to eq([ { "WebError" => 1 }, [] ])
+    end
+  end
+
   describe "when the disk takes too long" do
     it "gives up after a second and leaves nothing (hardening-1-0-rc2/REQ-148)" do
       allow($stderr).to receive(:puts)

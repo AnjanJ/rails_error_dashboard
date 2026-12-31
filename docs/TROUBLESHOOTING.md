@@ -899,9 +899,9 @@ Set it on that command only, never in the runtime environment: while it is set, 
 
 2. **Verify the crash was an unhandled exception** — `at_exit` only captures when `$!` is set (an exception terminated the process). Clean exits via `exit(0)` or `SIGTERM` don't trigger it.
 
-3. **Check file permissions** — the process needs write permission to the crash capture path.
+3. **Check file permissions** — the process needs write permission to the crash capture path. From 1.0.0-rc.3 a crash file can be read only by the user that wrote it (mode 0600), so a job worker that runs as another user leaves the web server's crashes to the web server's next boot. To share them, see "Who can read them" under [Process Crash Capture](FEATURES.md#process-crash-capture-v040).
 
-4. **Look at what is left in the directory** (from 1.0.0-rc.3) — a `red_crash_*.json` file that is still there after a boot is one the database couldn't take: it is tried again on each boot until it is 7 days old, unless it is another app's, as in step 1. A `.json.failed` file is one RED gave up on, at the first refusal if the file was already over 7 days old. Its contents are as they were written. To import it again, remove `.failed` from its name and restart. The log says which failure it was, in a `Capture failure in Services::CrashCapture.import!` line.
+4. **Look at what is left in the directory** (from 1.0.0-rc.3) — a `red_crash_*.json` file that is still there after a boot is one the database couldn't take: it is tried again on each boot until it is 7 days old, unless it is another app's, as in step 1, or another user's, as in step 3. A `.json.failed` file is one RED gave up on, at the first refusal if the file was already over 7 days old. Its contents are as they were written. To import it again, remove `.failed` from its name and restart. The log says which failure it was, in a `Capture failure in Services::CrashCapture.import!` line.
 
 ---
 

@@ -174,6 +174,10 @@ Nothing in [docs/PUBLIC_API.md](https://github.com/AnjanJ/rails_error_dashboard/
   1.0.0-rc.2 that is still in the temp directory doesn't say whose it is, so it is left there: boot the app
   once on its old version first if it has just crashed. See
   [Process Crash Capture](/rails_error_dashboard/docs/features/#process-crash-capture-v040).
+- **Only the user that wrote a crash file can read it** (from 1.0.0-rc.3), when `enable_crash_capture` is on.
+  Before, the umask decided, and usually every user of the machine could. A job worker that runs as another
+  user no longer imports the web server's crashes; the web server does, on its next boot. To let the worker
+  import them, see "Who can read them" under [Process Crash Capture](/rails_error_dashboard/docs/features/#process-crash-capture-v040).
 
 ### The steps
 
