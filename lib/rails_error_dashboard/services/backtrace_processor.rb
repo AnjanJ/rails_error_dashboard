@@ -25,7 +25,7 @@ module RailsErrorDashboard
       # @param backtrace [Array<String>, nil] The backtrace lines
       # @param max_lines [Integer] Maximum lines to keep
       # @param root [String, nil] "#{Rails.root}/" of the process that raised:
-      #   this one's unless the caller knows another (a crash file's)
+      #   this one's unless the caller knows another (a crash file's, a job's)
       # @param releases [Array] release_directories(root), or [] for the form
       #   frames had before 1.0.0-rc.3
       # @return [String, nil] Truncated backtrace as a single string

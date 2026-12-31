@@ -6,7 +6,7 @@ require "tmpdir"
 # An app below its release directory (a monorepo's apps/web), with code beside
 # it: engines, path gems, scripts. Every deploy gives that directory a new name,
 # which was part of the identity and of stored frames
-# (hardening-1-0-rc2/REQ-147).
+# (hardening-1-0-rc2/REQ-147, REQ-154).
 RSpec.describe "Code outside Rails.root in a release directory" do
   let(:processor) { RailsErrorDashboard::Services::BacktraceProcessor }
   let(:generator) { RailsErrorDashboard::Services::ErrorHashGenerator }
@@ -170,6 +170,29 @@ RSpec.describe "Code outside Rails.root in a release directory" do
       bundled = "#{@release}/vendor/bundle/ruby/3.4.0/gems/rack-3.2.6/lib/rack.rb"
       expect(processor.shorten_gem_path("#{bundled}:1")).to eq("gems/rack-3.2.6/lib/rack.rb:1")
       expect(generator.send(:foreign_frame?, bundled)).to be(true)
+    end
+  end
+
+  it "stores a job's frames against the root of the release that raised it (hardening-1-0-rc2/REQ-154)" do
+    config.async_logging = true
+    ActiveJob::Base.queue_adapter = :test
+    deploy("releases/1")
+    lines = [ "#{Rails.root}/config/report.rb:1:in 'x'", "#{@release}/scripts/release_nightly.rb:2:in 'y'" ]
+    capture(as_text(ArgumentError.new("queued"), lines))
+    job = ActiveJob::Base.queue_adapter.enqueued_jobs.sole
+    deploy("releases/2")
+
+    ActiveJob::Base.execute(job.slice(*job.keys.grep(String)))
+
+    expect(logs.sole.backtrace.lines(chomp: true)).to eq([ "config/report.rb:1:in 'x'", "../../scripts/release_nightly.rb:2:in 'y'" ])
+  end
+
+  it "stores a job queued before the root travelled, or with an odd one, against the worker's (hardening-1-0-rc2/REQ-154)" do
+    deploy("releases/1")
+    data = { "class_name" => "ArgumentError", "message" => "old", "backtrace" => [ "#{Rails.root}/config/report.rb:1:in 'x'" ] }
+    [ {}, { "_root" => 42 }, { "_root" => "/no/slash" } ].each_with_index do |extra, i|
+      RailsErrorDashboard::AsyncErrorLoggingJob.new.perform(data.merge("message" => "old #{"x" * i}"), { "platform" => "Web" }.merge(extra))
+      expect(logs.order(:id).last.backtrace).to eq("config/report.rb:1:in 'x'")
     end
   end
 

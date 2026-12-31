@@ -232,6 +232,10 @@ module RailsErrorDashboard
         end
         context = context.merge(_app_version: capture_app_version) unless context.key?(:_app_version)
         context = context.merge(_git_sha: capture_git_sha) unless context.key?(:_git_sha)
+        # The root this backtrace's paths are under: a worker on the next
+        # release has another (hardening-1-0-rc2/REQ-154).
+        root = Services::BacktraceProcessor.rails_root_prefix
+        context = context.merge(_root: Services::EncodingSanitizer.scrub(root)) if root
 
         # Storm shedding: :lite captures skip ALL pre-enqueue context harvest —
         # this is request-thread CPU, the most valuable thing to shed.
@@ -628,7 +632,7 @@ module RailsErrorDashboard
         span&.set_attribute("rails_error_dashboard.application", application.name.to_s) if application.respond_to?(:name)
 
         # Build error attributes
-        truncated_backtrace = Services::BacktraceProcessor.truncate(@exception.backtrace)
+        truncated_backtrace = Services::BacktraceProcessor.truncate(@exception.backtrace, root: capture_root)
         attributes = {
           application_id: application.id,
           # The reported type wins over the reconstructed class: an async
@@ -1221,6 +1225,14 @@ module RailsErrorDashboard
       rescue => e
         RailsErrorDashboard::Logger.debug("Failed to build cause JSON from context: #{e.message}")
         nil
+      end
+
+      # "#{Rails.root}/" where the error was raised, as call_async sent it: this
+      # process's own for a synchronous capture, and for a job queued before the
+      # root travelled (hardening-1-0-rc2/REQ-154).
+      def capture_root
+        root = context_value(:_root)
+        root.is_a?(String) && root.end_with?("/") ? root : Services::BacktraceProcessor.rails_root_prefix
       end
 
       # The error type as REPORTED, carried across the queue by
