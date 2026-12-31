@@ -201,6 +201,12 @@ Nothing in [docs/PUBLIC_API.md](PUBLIC_API.md) is removed.
   database shared its group. A crash seen in two environments now makes two groups. A group from before the
   upgrade goes, with its count, to the environment that crashes that way first. A crash file from before the
   upgrade names no environment: its crash gets the one of the process that imports it.
+- **An engine's lines in a backtrace name the engine** (from 1.0.0-rc.3). This concerns an engine or a path gem
+  outside `Rails.root`, as in a monorepo. Its `app/models/invoice.rb` was stored and shown as
+  `app/models/invoice.rb`, and View Source opened your app's file of that name if there was one. It is now
+  `../../engines/bill/app/models/invoice.rb`, and View Source and the repository link lead to the engine's
+  file. Grouping doesn't change. Errors stored before the upgrade keep their old lines. If you
+  set `config.root` to a symlink yourself, an engine's lines stay as they were: set it to the real path.
 - **On Rails 7.2, RED's own jobs reach the queue at once** (from 1.0.0-rc.3), as on 8.0 and 8.1. Rails 7.2
   held a job enqueued inside a transaction until your commit with most queue adapters, Sidekiq's and Solid
   Queue's among them, so a rollback dropped it. RED's jobs no longer follow `enqueue_after_transaction_commit`.

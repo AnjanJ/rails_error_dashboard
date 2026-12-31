@@ -96,7 +96,8 @@ module RailsErrorDashboard
       private
 
       # Resolve file path to absolute path within Rails.root, or within the
-      # release directory it is in (hardening-1-0-rc2/REQ-147)
+      # release directory it is in (hardening-1-0-rc2/REQ-147) or an engine's
+      # directory elsewhere (hardening-1-0-rc2/REQ-175)
       #
       # @return [String, nil] Absolute path or nil if invalid
       def resolve_absolute_path
@@ -107,20 +108,25 @@ module RailsErrorDashboard
           # Already absolute
           file_path
         elsif file_path.start_with?("/")
-          # Absolute but from a different root (an earlier deploy)
-          map_outside_path
+          # An engine's, which is never the host's file of the same name, or
+          # from a different root (an earlier deploy)
+          engine_file || map_outside_path
         else
           # Relative path, "../../..." for one in the release directory
-          BacktraceProcessor.release_file(file_path) || File.join(Rails.root, file_path)
+          BacktraceProcessor.release_file(file_path) || engine_file || File.join(Rails.root, file_path)
         end
       end
 
-      # Rails.root, then the release directories it is in, each ending in "/".
+      def engine_file = BacktraceProcessor.engine_file(file_path)&.first
+
+      # Rails.root, the release directories it is in, then those of the engines
+      # this process loaded from elsewhere, each ending in "/".
       # The trailing separator matters: without it a root of /app also
       # admitted /app-old.
       def readable_directories
         root = File.join(File.expand_path(Rails.root), "")
-        [ root, *BacktraceProcessor.release_directories(root).map(&:first) ]
+        [ root, *BacktraceProcessor.release_directories(root).map(&:first),
+          *BacktraceProcessor.engine_directories.map { |directory, _| File.join(directory, "") } ]
       end
 
       # A frame recorded before a deploy names the same app-relative file under
@@ -148,7 +154,7 @@ module RailsErrorDashboard
         normalized = File.expand_path(path)
         directory = readable_directories.find { |candidate| normalized.start_with?(candidate) }
 
-        # Must be within Rails.root or its release directory
+        # Must be within Rails.root, its release directory or an engine's
         unless directory
           RailsErrorDashboard::Logger.warn("Path outside Rails.root: #{normalized}")
           return false

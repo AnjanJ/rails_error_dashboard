@@ -65,8 +65,9 @@ Source** next to one of your app's lines.
 
 RED reads the file at the path in the backtrace, starting from your app's root (`Rails.root`). It
 also reads a file beside the app in the same [release directory](PUBLIC_API.md#grouping), such as a
-monorepo's engine, stored as `../../engines/...`. The file has to exist there on the server that shows
-the dashboard, and it has to be a source file: Ruby anywhere in the app, or a view template under an
+monorepo's engine, stored as `../../engines/...`, and, from 1.0.0-rc.3, a file of an engine or a path gem
+the process loaded from anywhere else outside `Rails.root`. The file has to exist there on the server that
+shows the dashboard, and it has to be a source file: Ruby anywhere in the app, or a view template under an
 `app/` directory (see [Security](#security)).
 
 ### Step 2: git blame
@@ -109,9 +110,11 @@ The path in the link is the frame's path relative to `Rails.root`. For a path RE
 `config/`, `db/`, `spec/` or `test/` directory in it; for an absolute path from elsewhere, at the
 last one. For a frame beside the app in its [release directory](PUBLIC_API.md#grouping), stored as
 `../../engines/bill/lib/bill.rb`, the link is the path without the `../`, which is right when a deploy
-checks the whole repository out there. For the app's own files, the link matches the repository only
-when the Rails app is at the repository's root. An app in a subdirectory of its repository gets links
-that 404.
+checks the whole repository out there. So it is for an engine beside the app on any other path. An engine
+gets no link when it shares no directory with the app, when a `.git` shows that the app's repository
+doesn't hold it, or when it has a release directory of its own. For the app's own files, the link
+matches the repository only when the Rails app is at the repository's root. An app in a subdirectory of
+its repository gets links that 404.
 
 ### Which commit the links use
 
@@ -220,7 +223,9 @@ RED limits what it reads:
 - Only files under your app's directory (`Rails.root`), checked with the trailing separator, so a
   directory beside it whose name starts the same way (`/app-old` next to `/app`) is outside. When
   `Rails.root` is below a [release directory](PUBLIC_API.md#grouping), files in that directory too, by
-  the same rules. No path containing `..`, except the leading `../` RED stores for those files.
+  the same rules. So too the directories outside it that the process loaded code from: engines, gems with a
+  `path:` in the `Gemfile` and autoloaded directories, but not installed gems. No path containing `..`,
+  except the leading `../` RED stores for those files.
 - Only source files: Ruby (`.rb`, `.rake`, `.ru`) anywhere under `Rails.root`, and view templates
   (`.erb`, `.haml`, `.slim`, `.builder`, `.jbuilder`) only under an `app/` directory (`app/views`,
   `app/components`, an engine's `app/`). Nothing under a dot directory such as `.git/` or `.bundle/`.
@@ -308,8 +313,8 @@ a gem or a proxy, gets neither the nonce nor the `style-src-attr` addition.
   `Rails.root` plus the backtrace path on the server showing the dashboard. A file deleted or moved
   since the error happened shows this too.
 - **"Could not read source: Invalid or unsafe file path":** the path is outside `Rails.root` and
-  its release directory, has `..` after its start, isn't a Ruby file or a view template under `app/`, is
-  under a dot directory, matches a sensitive-file pattern, or is gem or vendor code (see
+  its release directory and isn't in an engine or path gem this process loaded, has `..` after its start,
+  isn't a Ruby file or a view template under `app/`, is under a dot directory, matches a sensitive-file pattern, or is gem or vendor code (see
   [Security](#security)).
 - **"File too large" or "Binary file cannot be displayed":** the file is over 10 MB, or not text.
 - **`lib/` or `config/` lines of an older error say "File not found", on an app whose root is

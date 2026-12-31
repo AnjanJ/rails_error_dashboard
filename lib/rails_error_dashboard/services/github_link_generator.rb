@@ -52,6 +52,11 @@ module RailsErrorDashboard
           return nil
         end
 
+        unless normalize_file_path
+          @error = "The file is not in the app's repository"
+          return nil
+        end
+
         # Determine reference (commit SHA or branch)
         reference = determine_reference
 
@@ -126,7 +131,7 @@ module RailsErrorDashboard
 
       # Normalize file path (remove leading slashes, Rails.root prefix, etc.)
       #
-      # @return [String]
+      # @return [String, nil] nil for a file outside the app's repository
       def normalize_file_path
         path = file_path.strip
 
@@ -136,13 +141,14 @@ module RailsErrorDashboard
           path = path.delete_prefix(root)
         elsif path.start_with?("/")
           releases = BacktraceProcessor.release_directories(root)
-          path = BacktraceProcessor.relative_to_release(path, releases) || path
+          engine, = BacktraceProcessor.engine_file(path, root)
+          path = BacktraceProcessor.relative_to_release(path, releases) || (engine && beside_root(engine, root)) || path
         end
 
-        # A frame outside Rails.root but in its release directory: the path
-        # below that directory, which is the repository's when a deploy checks
-        # the whole repository out there (hardening-1-0-rc2/REQ-147).
-        return path.sub(BacktraceProcessor::ABOVE_ROOT, "") if path.start_with?("../")
+        # A frame outside Rails.root: the path below the directory it shares
+        # with the root, which is the repository's when the whole repository is
+        # checked out there (hardening-1-0-rc2/REQ-147, REQ-175).
+        return path_beside_root(path, root) if path.start_with?("../")
 
         if path.start_with?("/")
           # An absolute path under some other root: the best guess is the
@@ -161,6 +167,23 @@ module RailsErrorDashboard
 
         path
       end
+
+      # nil when the file can't be in the repository the app is in: the two share
+      # no directory, a .git is below the one they share, or the file's own
+      # directory is named anew by each deploy.
+      def path_beside_root(path, root)
+        return path.sub(BacktraceProcessor::ABOVE_ROOT, "") if root.nil?
+        return nil if path.include?("*")
+
+        path = beside_root(File.expand_path(path, root), root)
+        up = path[BacktraceProcessor::ABOVE_ROOT].to_s.count("/")
+        below_shared = Pathname.new(root).ascend.first(up)
+        return nil if below_shared.last&.parent&.root? || below_shared.any? { |directory| directory.join(".git").exist? }
+
+        path.sub(BacktraceProcessor::ABOVE_ROOT, "")
+      end
+
+      def beside_root(path, root) = Pathname.new(path).relative_path_from(Pathname.new(root)).to_s
 
       def rails_root_prefix
         return nil unless defined?(Rails) && Rails.respond_to?(:root) && Rails.root
