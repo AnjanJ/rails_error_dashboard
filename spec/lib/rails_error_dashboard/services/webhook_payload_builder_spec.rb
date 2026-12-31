@@ -73,6 +73,17 @@ RSpec.describe RailsErrorDashboard::Services::WebhookPayloadBuilder do
       expect(metadata[:dashboard_url]).to include("/error_dashboard/errors/#{error_log.id}")
     end
 
+    # A delete that has claimed the error has overwritten its fingerprint.
+    it "has no fingerprint for an error that is being deleted (hardening-1-0-rc2/REQ-160)" do
+      RailsErrorDashboard::RetentionCleanupJob.send(:claim, RailsErrorDashboard::ErrorLog.where(id: error_log.id))
+      claimed = error_log.reload
+      expect(claimed.error_hash).to eq("deleting:#{error_log.id}")
+
+      expect(payload[:error][:metadata]).to include(error_hash: nil)
+      expect(payload.to_json).not_to include("deleting:")
+      expect(payload[:error]).to include(id: error_log.id, type: "ArgumentError")
+    end
+
     it "includes resolved status" do
       expect(payload[:error][:resolved]).to eq(error_log.resolved)
     end

@@ -46,7 +46,18 @@ module RailsErrorDashboard
         scope = ErrorLog.where("occurred_at >= ?", @start_date)
                         .where.not(app_version: [ nil, "" ])
         scope = scope.where(application_id: @application_id) if @application_id.present?
-        scope
+        without_claimed(scope)
+      end
+
+      # Without the groups a delete has claimed (hardening-1-0-rc2/REQ-160).
+      # They are going, and their error_hash is the claim's: beside the group a
+      # recurrence opened, one counted as a second new error. A group with no
+      # error_hash stays: NOT LIKE alone drops NULLs.
+      def without_claimed(scope)
+        return scope unless has_error_hash_column?
+
+        error_hash = "#{ErrorLog.table_name}.error_hash"
+        scope.where("#{error_hash} IS NULL OR #{error_hash} NOT LIKE ?", "#{RetentionCleanupJob::CLAIM_PREFIX}%")
       end
 
       def build_releases
@@ -143,7 +154,7 @@ module RailsErrorDashboard
                                .where("#{occurrences}.occurred_at >= ?", @start_date)
                                .where.not(occurrences => { app_version: [ nil, "" ] })
         scope = scope.where(ErrorLog.table_name => { application_id: @application_id }) if @application_id.present?
-        scope
+        without_claimed(scope)
       end
 
       def aggregate_occurrence_stats

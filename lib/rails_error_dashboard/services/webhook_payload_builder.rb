@@ -56,12 +56,21 @@ module RailsErrorDashboard
             },
             backtrace: NotificationHelpers.extract_backtrace(error_log.backtrace),
             metadata: {
-              error_hash: error_log.error_hash,
+              error_hash: fingerprint(error_log),
               dashboard_url: NotificationHelpers.dashboard_url(error_log)
             }
           }
         }
       end
+
+      # A delete that has claimed the error has overwritten its fingerprint with
+      # a mark of its own, which no receiver has seen or will see again. The
+      # contract lets error_hash be null (hardening-1-0-rc2/REQ-160).
+      def self.fingerprint(error_log)
+        error_hash = error_log.error_hash
+        error_hash unless error_hash.to_s.start_with?(RetentionCleanupJob::CLAIM_PREFIX)
+      end
+      private_class_method :fingerprint
     end
   end
 end
