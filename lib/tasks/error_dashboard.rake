@@ -546,10 +546,24 @@ namespace :rails_error_dashboard do
     start_time = Time.current
     # Dependents first, in batches: occurrences, comments and cascade patterns
     # hold foreign keys to the log, so a plain delete_all failed on them.
-    deleted = RailsErrorDashboard::RetentionCleanupJob.delete_with_dependents(scope)
+    # 1,000 errors are committed at a time, so some can have gone before a
+    # failure: they are counted all the same (hardening-1-0-rc2/REQ-158).
+    deleted = 0
+    failure = nil
+    begin
+      RailsErrorDashboard::RetentionCleanupJob.delete_with_dependents(scope) { |ids| deleted += ids.size }
+    rescue => e
+      failure = e
+    end
     # delete_all skips callbacks, and the stat cards are cached.
-    RailsErrorDashboard::Services::AnalyticsCacheManager.clear
+    RailsErrorDashboard::Services::AnalyticsCacheManager.clear if deleted.positive?
     elapsed = (Time.current - start_time).round(2)
+
+    if failure
+      puts "\n  Deleted: #{deleted} errors before the cleanup failed"
+      puts "  Run it again to delete the rest"
+      abort "\n✗ Cleanup failed: #{failure.class} - #{failure.message}"
+    end
 
     puts "\n✓ Cleanup complete!"
     puts "  Deleted: #{deleted} errors"
