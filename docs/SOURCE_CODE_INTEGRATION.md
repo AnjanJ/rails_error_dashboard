@@ -70,6 +70,14 @@ the process loaded from anywhere else outside `Rails.root`. The file has to exis
 shows the dashboard, and it has to be a source file: Ruby anywhere in the app, or a view template under an
 `app/` directory (see [Security](#security)).
 
+Two kinds of file are still stored from their last `app/` or `lib/` on, so View Source can show your
+app's file of the same name instead:
+
+- Code outside `Rails.root` and its release directory that is loaded only by `require_relative` or
+  `load`, and is in no gem, engine or autoloaded directory.
+- An engine's file outside `Rails.root`, when you set `config.root` to a symlink yourself. Set it to the
+  real path.
+
 ### Step 2: git blame
 
 ```ruby
