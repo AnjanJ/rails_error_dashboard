@@ -293,6 +293,19 @@ RSpec.describe "Code outside Rails.root in a release directory" do
         backtrace: "../../engines/bill/lib/bill/release_invoicer.rb:3:in 'explode'", application_id: application.id))
     end
 
+    it "leaves the host's group alone when the engine has a lib/ file of the same name (hardening-1-0-rc2/REQ-147)" do
+      host = "RELEASE/apps/web/lib/release_sync.rb:3:in 'explode'"
+      engine = "RELEASE/engines/bill/lib/release_sync.rb:3:in 'explode'"
+      [ host, engine, host, engine ].each_with_index do |line, i|
+        crash_in("releases/#{i + 1}", line)
+        crashes.import!
+      end
+
+      expect(logs.order(:id).pluck(:backtrace, :occurrence_count)).to eq([
+        [ "lib/release_sync.rb:3:in 'explode'", 2 ], [ "../../engines/bill/lib/release_sync.rb:3:in 'explode'", 2 ]
+      ])
+    end
+
     layouts.each do |layout, releases|
       it "is one group for a script beside the app on #{layout}, its file imported while the old release is still there (hardening-1-0-rc2/REQ-147, REQ-148)" do
         releases.each_cons(2) do |crashed, booted|

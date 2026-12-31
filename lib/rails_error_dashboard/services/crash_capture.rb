@@ -464,14 +464,16 @@ module RailsErrorDashboard
           # the root (REQ-86) is imported as written.
           backtrace = data["backtrace"]
           root = data["root"]
-          backtrace_before_rc3 = nil
+          backtrace_before_rc3 = nil # the text frames had then, when it can only be this crash's
           backtrace_text =
             if backtrace.is_a?(Array) && root.is_a?(String) && root.end_with?("/")
               lines = backtrace.map(&:to_s)
+              text = Services::BacktraceProcessor.truncate(lines, root: root)
               if Services::BacktraceProcessor.release_directories(root).any?
-                backtrace_before_rc3 = Services::BacktraceProcessor.truncate(lines, root: root, releases: [])
+                before = Services::BacktraceProcessor.truncate(lines, root: root, releases: [])
+                backtrace_before_rc3 = before unless names_host_file?(before, text, root)
               end
-              Services::BacktraceProcessor.truncate(lines, root: root)
+              text
             elsif backtrace.is_a?(Array)
               backtrace.join("\n")
             else
@@ -581,6 +583,18 @@ module RailsErrorDashboard
           else
             ErrorLog.write_transaction { ErrorLog.create!(attributes) }
           end
+        end
+
+        # Whether the first frame whose form changed in 1.0.0-rc.3 was stored
+        # before it under the name of a file the host has too: lib/client.rb for
+        # an engine's. That name is then the host's crash as well, whose group
+        # the engine's would take over (hardening-1-0-rc2/REQ-147).
+        def names_host_file?(before, now, root)
+          changed, = before.lines.zip(now.lines).find { |old, new| old != new }
+          file = changed && changed[/\A(.+?):\d+/, 1]
+          return false if file.nil? || file.start_with?("/")
+
+          [ root, rails_root_prefix ].compact.any? { |directory| File.file?(File.join(directory, file)) }
         end
 
         def parse_timestamp(ts)
