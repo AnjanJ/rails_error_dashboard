@@ -466,6 +466,10 @@ counts, and an error in such a file starts a new group whenever the directory's 
 
 `custom_fingerprint` replaces the default recipe, as it did in 1.0.0-rc.1.
 
+A row your own code inserts with `ErrorLog.create!` and no `error_hash` is grouped by an older rule, which
+reads each path from its last `app/` on, so an engine's `app/models/invoice.rb` counts as your app's file
+of that name.
+
 1.0.0-rc.1 used an older recipe. A group created under it keeps its occurrences: a capture
 that finds no group under its fingerprint looks for one under the older fingerprint, counts on it and
 moves it to the current one. That fallback stays for all of 1.x and is removed only in 2.0.
