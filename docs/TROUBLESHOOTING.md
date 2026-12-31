@@ -1242,7 +1242,8 @@ blame, repository links, links that 404, slow error pages, and clearing the cach
 
 MySQL ends one of two transactions that wait for each other. RED tries again, within limits:
 
-- **A capture** is tried again for up to `capture_connection_timeout` (0.1 s) after the first deadlock. The
+- **A capture's** group write and its occurrence are each tried again once after a deadlock, and further tries
+  start only for up to `capture_connection_timeout` (0.1 s) after the first deadlock. The
   limit is on when a retry starts, not on how long it runs: a retry that has started waits for its locks as
   any capture does. In a stress test, the longest from the first deadlock to the end of a capture was 81 ms.
 - **The first captures of a new error** can meet a lock that something else holds, such as a long

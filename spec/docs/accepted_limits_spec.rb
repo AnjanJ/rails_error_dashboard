@@ -40,6 +40,7 @@ RSpec.describe "What the guides say about the limits accepted for 1.0" do
     deadlock = section.call("docs/TROUBLESHOOTING.md", "### A Deadlock on MySQL")
 
     expect(deadlock).to include("for up to #{limit} after the first deadlock")
+    expect(deadlock).to include("are each tried again once after a deadlock") # hardening-1-0-rc2/REQ-172
     expect(deadlock).to include("The limit is on when a retry starts, not on how long it runs")
     expect(deadlock).to include("holds the lock for longer than that", "one of the two can be lost")
   end

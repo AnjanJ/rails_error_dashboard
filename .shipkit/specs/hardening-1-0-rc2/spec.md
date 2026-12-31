@@ -970,7 +970,7 @@ which we know isnt working as expected"). rc.3 now adds one migration (REQ-124).
 
   Found 2026-12-31 by T147, by reading: `from_attributes` cuts paths at `app/`. Chosen by the maintainer 2026-12-31.
 - **REQ-172.** A capture's deadlock retries (the group write and the occurrence write) shall share one
-  `capture_connection_timeout`, counted from the first refusal.
+  `capture_connection_timeout`, counted from the first refusal; each write's first refusal still gets its second try.
 - **REQ-173.** The guides shall state the limits the maintainer accepted on 2026-12-31: two concurrent deletes of the
   same errors can both announce them; a recurrence of a deleted error can open a new issue; storm entries queued
   by an older version keep their full path once at the upgrade; a batch delete can fail on a MySQL deadlock under

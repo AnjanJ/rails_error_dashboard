@@ -1921,19 +1921,19 @@ and chaos on the combined branch before a push.
   - Test: a refused publish sets the 60 s pause (it doesn't today); a Solid Cable writer failure stores 1 occurrence, not 601
   - After: T156
   - Done when: the specs on SQLite, PostgreSQL and MySQL → 0 failures
-- [ ] **T164** An engine's app/ crash frame keeps the engine's name → REQ-171
+- [x] **T164** An engine's app/ crash frame keeps the engine's name → REQ-171
   - Files: crash_capture.rb (from_attributes), backtrace_processor.rb if needed, their specs
   - Test: an engine's and the host's app/models/x.rb crash with the same class and message make two groups (one today);
     an existing crash group of the host's app/ file is unchanged
   - After: T147
   - Done when: the specs on SQLite, PostgreSQL and MySQL → 0 failures
-- [ ] **T165** One retry limit per capture → REQ-172
+- [x] **T165** One retry limit per capture → REQ-172
   - Files: find_or_increment_error.rb, log_error.rb, their specs
   - Test: a capture whose group and occurrence writes both deadlock starts no retry after capture_connection_timeout
     from the first refusal (0.2 s today)
   - After: T148
   - Done when: the specs on SQLite, PostgreSQL and MySQL → 0 failures
-- [ ] **T166** The guides state the accepted limits → REQ-173
+- [x] **T166** The guides state the accepted limits → REQ-173
   - Files: docs/guides (batch operations, notifications/issue tracking, database options), docs/UPGRADING.md,
     docs/TROUBLESHOOTING.md and their Jekyll copies, a docs spec
   - Test: a docs spec pins each limit's sentence (fails before)
