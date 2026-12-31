@@ -382,6 +382,97 @@ RSpec.describe RailsErrorDashboard::Commands::BatchDeleteErrors, "deleting in ba
     end
   end
 
+  # A retention run finishes every claim it finds, since the process that made
+  # it may have died. One made by a delete still at work is that delete's.
+  describe "when a retention run finishes its claims" do
+    let(:retention) { RailsErrorDashboard::RetentionCleanupJob }
+    let(:dispatched) { [] }
+    let(:ids) { Array.new(3) { error_with_dependents.id } }
+
+    before { allow(RailsErrorDashboard::PluginRegistry).to receive(:dispatch) { |*event| dispatched << event } }
+
+    # Runs the block once, between the claim and the delete of the dependents.
+    def after_the_claim
+      ran = false
+      allow(retention).to receive(:delete_dependents_of).and_wrap_original do |original, given|
+        unless ran
+          ran = true
+          yield
+        end
+        original.call(given)
+      end
+    end
+
+    def finish_claims(expected) = expect(retention.new.perform).to(eq(expected))
+
+    it "counts and announces them all, once (hardening-1-0-rc2/REQ-159)" do
+      ids
+      after_the_claim { finish_claims(3) }
+
+      expect(described_class.call(ids)).to eq(success: true, count: 3, total: 3, errors: [])
+      expect(logs.where(id: ids)).to be_empty
+      expect(dispatched).to contain_exactly([ :on_errors_batch_deleted, match_array(ids) ])
+    end
+
+    it "counts and announces them when it fails afterwards (hardening-1-0-rc2/REQ-159)" do
+      ids
+      after_the_claim do
+        finish_claims(3)
+        raise ActiveRecord::ConnectionFailed, "gone away"
+      end
+
+      expect(described_class.call(ids)).to eq(success: false, count: 3, total: 3, errors: [ "gone away" ])
+      expect(dispatched).to contain_exactly([ :on_errors_batch_deleted, match_array(ids) ])
+    end
+
+    it "counts and announces them when it starts over after a deadlock (hardening-1-0-rc2/REQ-159)" do
+      ids
+      after_the_claim do
+        finish_claims(3)
+        raise ActiveRecord::Deadlocked, "deadlock detected"
+      end
+      # The deadlock ends no transaction here: the example's own is open.
+      allow(logs).to receive(:current_transaction).and_return(ActiveRecord::ConnectionAdapters::NullTransaction.new)
+
+      expect(described_class.call(ids)).to eq(success: true, count: 3, total: 3, errors: [])
+      expect(dispatched).to contain_exactly([ :on_errors_batch_deleted, match_array(ids) ])
+    end
+
+    it "leaves the errors another delete had claimed to that one (hardening-1-0-rc2/REQ-159)" do
+      retention.send(:claim, logs.where(id: ids.first(2)))
+      after_the_claim { finish_claims(3) }
+
+      expect(described_class.call(ids)).to eq(success: true, count: 1, total: 3, errors: [])
+      expect(dispatched).to eq([ [ :on_errors_batch_deleted, [ ids.last ] ] ])
+    end
+
+    it "reports what it knows when it can't look for them (hardening-1-0-rc2/REQ-159)" do
+      ids
+      after_the_claim do
+        finish_claims(3)
+        allow(logs).to receive(:where).and_call_original
+        allow(logs).to receive(:where).with(id: match_array(ids)).and_raise(ActiveRecord::ConnectionFailed, "gone away")
+      end
+
+      expect(described_class.call(ids)).to eq(success: false, count: 0, total: 3, errors: [ "gone away" ])
+      expect(dispatched).to eq([])
+    end
+
+    it "counts and announces them with the two at work at once (hardening-1-0-rc2/REQ-159)", :non_transactional do
+      skip "PostgreSQL and MySQL: SQLite has one writer at a time" if logs.connection.adapter_name.match?(/sqlite/i)
+      ids
+
+      # Its occurrences are gone, and it holds no lock.
+      result = LockRace.while_paused(-> { described_class.call(ids) },
+                                     after: /\ASELECT .*#{RailsErrorDashboard::ErrorOccurrenceContext.table_name}/) do
+        LockRace.elsewhere { finish_claims(3) }
+      end
+
+      expect(result).to eq(success: true, count: 3, total: 3, errors: [])
+      expect(dispatched).to contain_exactly([ :on_errors_batch_deleted, match_array(ids) ])
+    end
+  end
+
   # A capture can hold two groups in an order it can't choose, so a delete that
   # takes them by id can still deadlock with it, and the database may end the
   # delete rather than the capture.

@@ -62,13 +62,16 @@ module RailsErrorDashboard
     # the next retention run.
     #
     # @param scope [ActiveRecord::Relation] the ErrorLog rows to delete
+    # @param on_claim [Proc, nil] takes the ids of the error logs just claimed,
+    #   without those another delete had claimed. A retention run can finish
+    #   this delete's claims before it does, and those aren't yielded below
     # @yieldparam ids [Array<Integer>] the error logs just deleted, after each
     #   commit, so a caller knows which went when a later 1,000 fail
     # @return [Integer] number of error logs deleted
-    def self.delete_with_dependents(scope)
+    def self.delete_with_dependents(scope, on_claim: nil)
       deleted = 0
       scope.in_batches(of: 1000) do |batch|
-        claimed = claim(batch)
+        claimed = claim(batch, &on_claim)
         next if claimed.empty?
 
         delete_dependents_of(claimed)
@@ -103,15 +106,19 @@ module RailsErrorDashboard
     # A group counted on while this waited for it no longer matches an expiry
     # scope, and isn't claimed.
     #
+    # @yieldparam ids [Array<Integer>] the groups no delete had claimed before,
+    #   once the claim is committed
     # @return [Array<Integer>] the ids of the groups claimed
     def self.claim(batch)
       # || is a logical OR on MySQL
       hash = ErrorLog.connection.adapter_name.match?(/mysql|trilogy/i) ? "CONCAT(?, id)" : "? || id"
-      ErrorLog.write_transaction do
-        batch.lock_by_id(true).pluck(:id).tap do |held|
-          ErrorLog.where(id: held).update_all([ "error_hash = #{hash}", CLAIM_PREFIX ]) if held.any?
+      held = ErrorLog.write_transaction do
+        batch.lock_by_id(true).pluck(:id, :error_hash).tap do |rows|
+          ErrorLog.where(id: rows.map(&:first)).update_all([ "error_hash = #{hash}", CLAIM_PREFIX ]) if rows.any?
         end
       end
+      yield held.reject { |_id, error_hash| error_hash.to_s.start_with?(CLAIM_PREFIX) }.map(&:first) if block_given?
+      held.map(&:first)
     end
     private_class_method :claim
 
