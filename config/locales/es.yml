@@ -1359,6 +1359,10 @@ es:
           other: "%{count} errores eliminados correctamente"
           many: "%{count} errores eliminados correctamente"
         failed: 'Error en la operación por lotes: %{reason}'
+        deleted_before_failure:
+          one: 'Error en la operación por lotes tras eliminar %{count} error: %{reason}'
+          other: 'Error en la operación por lotes tras eliminar %{count} errores: %{reason}'
+          many: 'Error en la operación por lotes tras eliminar %{count} errores: %{reason}'
       issue:
         created: Issue creada correctamente
         linked: Issue vinculada correctamente

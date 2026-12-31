@@ -1763,6 +1763,10 @@ en:
           other: "Successfully deleted %{count} errors"
         # %{reason} is a command's own error string.
         failed: "Batch operation failed: %{reason}"
+        # A batch delete that failed after some errors had gone.
+        deleted_before_failure:
+          one: "Batch operation failed after deleting %{count} error: %{reason}"
+          other: "Batch operation failed after deleting %{count} errors: %{reason}"
 
       issue:
         created: "Issue created successfully"

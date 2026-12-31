@@ -1309,6 +1309,9 @@ de:
           one: "%{count} Fehler erfolgreich gelöscht"
           other: "%{count} Fehler erfolgreich gelöscht"
         failed: 'Stapelverarbeitung fehlgeschlagen: %{reason}'
+        deleted_before_failure:
+          one: 'Stapelverarbeitung nach dem Löschen von %{count} Fehler fehlgeschlagen: %{reason}'
+          other: 'Stapelverarbeitung nach dem Löschen von %{count} Fehlern fehlgeschlagen: %{reason}'
       issue:
         created: Issue erfolgreich erstellt
         linked: Issue erfolgreich verknüpft

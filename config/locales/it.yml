@@ -1350,6 +1350,10 @@ it:
           other: Eliminati correttamente %{count} errori
           many: Eliminati correttamente %{count} errori
         failed: 'Operazione in blocco non riuscita: %{reason}'
+        deleted_before_failure:
+          one: 'Operazione in blocco non riuscita dopo l''eliminazione di %{count} errore: %{reason}'
+          other: 'Operazione in blocco non riuscita dopo l''eliminazione di %{count} errori: %{reason}'
+          many: 'Operazione in blocco non riuscita dopo l''eliminazione di %{count} errori: %{reason}'
       issue:
         created: Segnalazione creata correttamente
         linked: Segnalazione collegata correttamente

@@ -1384,6 +1384,11 @@ pl:
           few: Pomyślnie usunięto %{count} błędy
           many: Pomyślnie usunięto %{count} błędów
         failed: 'Operacja grupowa nie powiodła się: %{reason}'
+        deleted_before_failure:
+          one: 'Operacja grupowa nie powiodła się po usunięciu %{count} błędu: %{reason}'
+          other: 'Operacja grupowa nie powiodła się po usunięciu %{count} błędu: %{reason}'
+          few: 'Operacja grupowa nie powiodła się po usunięciu %{count} błędów: %{reason}'
+          many: 'Operacja grupowa nie powiodła się po usunięciu %{count} błędów: %{reason}'
       issue:
         created: Zgłoszenie zostało utworzone
         linked: Zgłoszenie zostało powiązane

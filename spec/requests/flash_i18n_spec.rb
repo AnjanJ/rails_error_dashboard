@@ -68,6 +68,48 @@ RSpec.describe "Flash message translations", type: :request do
       expect(flash[:notice]).not_to include("error(s)")
     end
 
+    # Errors are deleted 1,000 at a time, so those before a failure are gone.
+    describe "a delete that fails part way" do
+      let(:logs) { RailsErrorDashboard::ErrorLog }
+      let(:retention) { RailsErrorDashboard::RetentionCleanupJob }
+
+      # The dependents of the nth 1,000 errors can't be deleted.
+      def delete_failing_at(nth, stored:)
+        template = create(:error_log, application: application).attributes.except("id", *logs.columns.select(&:virtual?).map(&:name))
+        logs.insert_all(Array.new(stored - 1) { |i| template.merge("error_hash" => format("%016x", i + 1)) })
+        claims = 0
+        allow(retention).to receive(:claim).and_wrap_original { |original, batch| original.call(batch).tap { claims += 1 } }
+        allow(retention).to receive(:delete_dependents_of).and_wrap_original do |original, ids|
+          raise ActiveRecord::ConnectionFailed, "gone away" if claims == nth
+
+          original.call(ids)
+        end
+
+        post "/error_dashboard/errors/batch_action", params: { action_type: "delete", error_ids: logs.ids }
+      end
+
+      it "says how many errors went (hardening-1-0-rc2/REQ-157)" do
+        delete_failing_at(2, stored: 1_200)
+
+        expect(logs.count).to eq(200)
+        expect(flash[:alert]).to eq("Batch operation failed after deleting 1,000 errors: gone away")
+        expect(flash[:notice]).to be_nil
+      end
+
+      it "says it in the dashboard's language (hardening-1-0-rc2/REQ-157)" do
+        with_config(dashboard_locale: "de") { delete_failing_at(2, stored: 1_200) }
+
+        expect(flash[:alert]).to eq("Stapelverarbeitung nach dem Löschen von 1.000 Fehlern fehlgeschlagen: gone away")
+      end
+
+      it "names no count when none went (hardening-1-0-rc2/REQ-157)" do
+        delete_failing_at(1, stored: 2)
+
+        expect(logs.count).to eq(2)
+        expect(flash[:alert]).to eq("Batch operation failed: gone away")
+      end
+    end
+
     # An unrecognized action is rejected by the case statement before the
     # message is built, so the lookup can never be handed a verb it cannot name.
     it "rejects an unrecognized action without raising" do

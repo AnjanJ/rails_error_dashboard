@@ -1359,6 +1359,10 @@ fr:
           other: "%{count} erreurs supprimées avec succès"
           many: "%{count} erreurs supprimées avec succès"
         failed: 'Échec de l''opération par lot : %{reason}'
+        deleted_before_failure:
+          one: 'Échec de l''opération par lot après la suppression de %{count} erreur : %{reason}'
+          other: 'Échec de l''opération par lot après la suppression de %{count} erreurs : %{reason}'
+          many: 'Échec de l''opération par lot après la suppression de %{count} erreurs : %{reason}'
       issue:
         created: Issue créée avec succès
         linked: Issue liée avec succès

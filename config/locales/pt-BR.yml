@@ -1349,6 +1349,10 @@ pt-BR:
           other: "%{count} erros excluídos com sucesso"
           many: "%{count} erros excluídos com sucesso"
         failed: 'Falha na operação em lote: %{reason}'
+        deleted_before_failure:
+          one: 'Falha na operação em lote após excluir %{count} erro: %{reason}'
+          other: 'Falha na operação em lote após excluir %{count} erros: %{reason}'
+          many: 'Falha na operação em lote após excluir %{count} erros: %{reason}'
       issue:
         created: Issue criada com sucesso
         linked: Issue vinculada com sucesso

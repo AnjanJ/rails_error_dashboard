@@ -1167,6 +1167,8 @@ ja:
         deleted:
           other: "%{count}件のエラーを削除しました"
         failed: '一括操作に失敗しました: %{reason}'
+        deleted_before_failure:
+          other: '%{count}件のエラーを削除した後、一括操作に失敗しました: %{reason}'
       issue:
         created: イシューを作成しました
         linked: イシューを連携しました

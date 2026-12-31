@@ -1162,6 +1162,8 @@ zh-CN:
         deleted:
           other: 已成功删除 %{count} 个错误
         failed: 批量操作失败：%{reason}
+        deleted_before_failure:
+          other: 删除 %{count} 个错误后批量操作失败：%{reason}
       issue:
         created: 工单创建成功
         linked: 工单关联成功

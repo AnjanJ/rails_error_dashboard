@@ -462,7 +462,16 @@ module RailsErrorDashboard
         # A batch command reports a refused write instead of raising it, so the
         # comment refuse_text_over_limit would name is named here.
         field = text_over_limit(stored: true)
-        flash[:alert] = field ? text_over_limit_alert(field) : red_t("red.flash.batch.failed", reason: result[:errors].join(", "))
+        reason = result[:errors].join(", ")
+        flash[:alert] = if field
+          text_over_limit_alert(field)
+        elsif action_type == "delete" && result[:count] > 0
+          # Those can't be got back, so the count is said
+          # (hardening-1-0-rc2/REQ-157).
+          red_tp("red.flash.batch.deleted_before_failure", count: result[:count], reason: reason)
+        else
+          red_t("red.flash.batch.failed", reason: reason)
+        end
       end
 
       redirect_to errors_path(**app_context_params)
