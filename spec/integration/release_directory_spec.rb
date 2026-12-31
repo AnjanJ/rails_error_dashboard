@@ -196,6 +196,70 @@ RSpec.describe "Code outside Rails.root in a release directory" do
     end
   end
 
+  it "creates a storm's row without the deploy path, and counts the next release on it (hardening-1-0-rc2/REQ-147)" do
+    gate = RailsErrorDashboard::Services::StormProtection::Gate
+    counted = lambda do |error|
+      entry = gate.send(:gate_parts, error, context).transform_keys(&:to_s)
+      now = Time.current.iso8601(6)
+      RailsErrorDashboard::Commands::FlushStormCounts.call(entries: [ entry.merge("count" => 3, "first_seen_at" => now, "last_seen_at" => now) ])
+    end
+    files = { "scripts/release_nightly.rb" => "ReleaseNightly", "apps/web/lib/release_sync.rb" => "ReleaseAppSync" }
+
+    %w[releases/1 releases/2].each do |release|
+      deploy(release)
+      files.each do |file, constant|
+        error = live(file, constant)
+        counted.call(error)
+        counted.call(as_text(error))
+      end
+    end
+
+    expect(logs.order(:id).pluck(:backtrace, :occurrence_count)).to eq([ [ "../../scripts/release_nightly.rb", 12 ], [ "lib/release_sync.rb", 12 ] ])
+    expect(capture(live("scripts/release_nightly.rb", "ReleaseNightly")).id).to eq(logs.order(:id).first.id)
+  end
+
+  it "stores a cause's frames without the deploy path, in the request and through the queue alike (hardening-1-0-rc2/REQ-147)" do
+    ActiveJob::Base.queue_adapter = :test
+    deploy("releases/1")
+    raised = lambda do |message|
+      raise live("scripts/release_nightly.rb", "ReleaseNightly")
+    rescue ArgumentError
+      begin
+        raise IOError, message
+      rescue IOError => e
+        e.cause.set_backtrace([ "#{@release}/scripts/release_nightly.rb:3:in 'explode'", "#{Rails.root}/config/report.rb:1:in 'x'",
+          "/usr/local/bundle/gems/rack-3.2.6/lib/rack.rb:9:in 'call'", "/srv/gems/bad-1.0/lib/\xFF.rb:1" ])
+        e
+      end
+    end
+
+    capture(raised.call("sync"))
+    config.async_logging = true
+    capture(raised.call("async"))
+    job = ActiveJob::Base.queue_adapter.enqueued_jobs.sole
+    ActiveJob::Base.execute(job.slice(*job.keys.grep(String)))
+
+    frames = logs.order(:id).map { JSON.parse(_1.exception_cause).sole["backtrace"] }
+    expect(frames.first.first(3)).to eq([ "../../scripts/release_nightly.rb:3:in 'explode'", "config/report.rb:1:in 'x'", "gems/rack-3.2.6/lib/rack.rb:9:in 'call'" ])
+    expect(frames.first).to eq(frames.last)
+  end
+
+  it "names a missing translation's call site without the deploy path (hardening-1-0-rc2/REQ-147)" do
+    tracker = RailsErrorDashboard::Services::MissingTranslationTracker
+    deploy("releases/1")
+    caller_file = File.join(@release, "scripts/release_translate.rb")
+    File.write(caller_file, "\nRELEASE_CALL_SITE.call\n")
+    site = nil
+    stub_const("RELEASE_CALL_SITE", -> { site = tracker.send(:host_call_site) })
+    allow(Rails).to receive(:root).and_return(Pathname.new(File.join(@release, "apps/web")))
+    # The lambda's own frame, in this spec, comes first: step over it.
+    stub_const("#{tracker}::GEM_ROOTS", [ *tracker::GEM_ROOTS, "#{__dir__}/" ])
+
+    load caller_file
+
+    expect(site).to eq("../../scripts/release_translate.rb:2")
+  end
+
   describe "a crash" do
     let(:crashes) { RailsErrorDashboard::Services::CrashCapture }
 

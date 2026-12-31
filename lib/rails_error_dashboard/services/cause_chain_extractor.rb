@@ -54,9 +54,14 @@ module RailsErrorDashboard
         nil
       end
 
+      # Shortened as the error's own backtrace is, so no frame keeps a deploy
+      # path (hardening-1-0-rc2/REQ-147). A queued capture's chain is built the
+      # same way, by LogError.serialize_cause_chain.
       def self.truncate_backtrace(backtrace)
         return nil unless backtrace.is_a?(Array)
-        backtrace.first(MAX_BACKTRACE_LINES)
+
+        root = BacktraceProcessor.rails_root_prefix
+        backtrace.first(MAX_BACKTRACE_LINES).map { |line| BacktraceProcessor.shorten_gem_path(EncodingSanitizer.scrub(line), root) }
       end
       private_class_method :truncate_backtrace
     end

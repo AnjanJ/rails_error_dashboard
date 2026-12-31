@@ -340,7 +340,10 @@ module RailsErrorDashboard
               opaque_identity_v1: opaque_v1,
               # Scrubbed before redaction: the filter's regexes raise on invalid bytes.
               message: redact(EncodingSanitizer.scrub(identity[:raw_message])),
-              first_app_frame: frame,
+              # As a stored backtrace has it, and here, where the root is the
+              # one it was raised under: the flush may run on the next release
+              # (hardening-1-0-rc2/REQ-147).
+              first_app_frame: frame && BacktraceProcessor.shorten_gem_path(EncodingSanitizer.scrub(frame)),
               controller_name: context[:controller_name]&.to_s,
               action_name: context[:action_name]&.to_s,
               custom_hash: identity[:custom_hash],
