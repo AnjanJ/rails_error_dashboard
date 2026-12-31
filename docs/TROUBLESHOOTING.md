@@ -1236,6 +1236,30 @@ blame, repository links, links that 404, slow error pages, and clearing the cach
 
 ---
 
+### A Deadlock on MySQL
+
+**Problem**: your log has "Deadlock found when trying to get lock" from RED, or a batch delete fails with it.
+
+MySQL ends one of two transactions that wait for each other. RED tries again, within limits:
+
+- **A capture** is tried again for up to `capture_connection_timeout` (0.1 s) after the first deadlock. The
+  limit is on when a retry starts, not on how long it runs: a retry that has started waits for its locks as
+  any capture does. In a stress test, the longest from the first deadlock to the end of a capture was 81 ms.
+- **The first captures of a new error** can meet a lock that something else holds, such as a long
+  transaction on RED's tables. If two of them wait and that transaction holds the lock for longer than that,
+  one of the two can be lost. The error is still recorded, by the other.
+- **A batch delete** is tried once more. A batch delete says it failed when that isn't enough, and how many
+  errors went. We saw this only while errors were captured without a pause.
+
+**Solutions**:
+
+1. Delete the errors that are left again, when fewer errors are being captured.
+2. If captures are lost, look first for what holds the lock. A longer `capture_connection_timeout` loses
+   fewer, but it is also how long a request can wait for a database connection. With
+   `config.async_logging = true`, the capture runs in a job, which is retried.
+
+---
+
 ### Prosopite or Bullet Reports a Query From RED
 
 **Problem**: Prosopite raises or logs an N+1 whose call stack is in `rails_error_dashboard`, usually in a

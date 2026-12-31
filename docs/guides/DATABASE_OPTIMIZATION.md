@@ -342,6 +342,28 @@ What to expect there:
 - In a journal mode other than WAL (Rails' default), `COMMIT` waits for readers inside SQLite, as any
   write of yours does.
 
+How many captures that loses, on Rails 7.2 at the default 0.1 s. We made 1,600 captures for each number, from
+two processes with two threads each and no pause, beside a writer that held its transaction open for 4 ms at
+a time. Under the heavy load each process also had a thread that kept the CPU busy:
+
+| | Lost, log level `:info` | Lost, log level `:debug` |
+|---|---|---|
+| Lighter load | 13 (0.8%) | 8 (0.5%) |
+| Heavy load | 117 (7.3%) | 837 (52%) |
+
+Your own numbers depend on the machine and on how much your app writes. Don't run production with Rails' log
+level at `:debug` there: under the heavy load it lost half the captures.
+
+Two things lost none in the same test:
+
+- **`config.async_logging = true`**, with a [worker](../PRODUCTION.md#1-run-a-worker-for-reds-jobs). The
+  capture then waits in RED's job for up to 5 s, not in your request. We measured the job's writes, not a
+  real queue. With a queue kept in SQLite, adding the job is itself a write in your request, which RED doesn't
+  try again.
+- **`default_transaction_mode: immediate` with the busy handler below.** A capture then waits in the request
+  for up to your `timeout`, and your own writes wait longer too: under the heavy load at `:info`, 99th percentile
+  210 ms, against 60 ms without it.
+
 Your own writes have the same problem on Rails 7.2, and RED doesn't change those. If you can't move to Rails 8,
 give your connections both halves of what it does. `default_transaction_mode: immediate` **alone makes it
 worse**: more transactions then wait inside SQLite.

@@ -185,6 +185,11 @@ Nothing in [docs/PUBLIC_API.md](PUBLIC_API.md) is removed.
   `Rails.root`, as `../../engines/bill/lib/bill.rb`. The deploy that brings the upgrade starts those groups
   once more, as every deploy did, and later ones don't. Nothing changes for an app deployed to the same
   path every time. See [Grouping](PUBLIC_API.md#grouping).
+- **Storm counts queued before the upgrade keep their full path** (from 1.0.0-rc.3). An error first
+  recorded by a storm flush now shows its file from `Rails.root`, as other errors do. A flush that the old
+  version had queued, and the new one runs, still shows the server's full path, such as
+  `/srv/shop/releases/20261230101010/app/models/cart.rb`. This happens once, for the jobs waiting in the
+  queue during that deploy. Grouping is not affected, and there is nothing to do.
 - **On Rails 7.2, RED's own jobs reach the queue at once** (from 1.0.0-rc.3), as on 8.0 and 8.1. Rails 7.2
   held a job enqueued inside a transaction until your commit with most queue adapters, Sidekiq's and Solid
   Queue's among them, so a rollback dropped it. RED's jobs no longer follow `enqueue_after_transaction_commit`.

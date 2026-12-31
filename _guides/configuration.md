@@ -384,6 +384,8 @@ One switch enables all platform integration: issue creation, auto-create, lifecy
 
 Automatic updates (opening an issue for a new error, commenting when it recurs, closing and reopening it) run in Active Job. In an app that doesn't load it (`rails new --minimal`) they stay off; the dashboard's own issue buttons still work.
 
+Deleting an error deletes its link to the issue, and leaves the issue as it is on the platform. If the error happens again, RED can open a new issue for it, because the link to the old one went with the error. To keep one issue for an error, resolve it instead: when it happens again, RED reopens the issue it is linked to.
+
 Minimal setup:
 
 ```ruby
