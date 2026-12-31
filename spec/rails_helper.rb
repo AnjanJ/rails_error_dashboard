@@ -57,6 +57,9 @@ RSpec.configure do |config|
     # Likewise per process: whether live updates pause after a failed publish
     # (hardening-1-0-rc2/REQ-169).
     RailsErrorDashboard::Services::ErrorBroadcaster.resume_publishing
+    # Likewise per process: whether the pubsub was out of reach in the last
+    # minute, as an example of that leaves it.
+    RailsErrorDashboard::Services::ErrorBroadcaster.instance_variable_set(:@broadcast_unavailable_until, nil)
 
     # async_logging is forced off for the same reason, and it is the more
     # dangerous leak of the two: when it escapes, LogError enqueues
