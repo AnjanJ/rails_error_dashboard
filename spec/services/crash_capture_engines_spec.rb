@@ -116,6 +116,48 @@ RSpec.describe RailsErrorDashboard::Services::CrashCapture, "an engine's app/ fi
     end
   end
 
+  # A release directory's are in spec/integration/release_directory_spec.rb.
+  describe "its lib/ file, beside the app" do
+    let(:file) { "lib/client.rb" }
+
+    { "in any directory" => "mono", "in Docker's /usr/src/app" => "usr/src/app" }.each do |where, directory|
+      it "makes two groups with the host's file of the same name, whose hash is as it was, #{where} (hardening-1-0-rc2/REQ-171)" do
+        root, engine = "#{directory}/apps/web", "#{directory}/engines/bill"
+        add("#{root}/#{file}", "#{engine}/#{file}")
+        [ root, engine, root, engine ].each { |from| crash(root, "#{from}/#{file}") }
+
+        expect(logs.order(:id).pluck(:occurrence_count)).to eq([ 2, 2 ])
+        expect(logs.order(:id).first.error_hash).to eq(rc2_hash(file))
+      end
+    end
+
+    it "leaves a group from before to the host's file, whichever crashes first (hardening-1-0-rc2/REQ-171)" do
+      add("mono/apps/web/#{file}")
+      group = rc2_group(file)
+      %w[engines/bill apps/web engines/bill].each { |from| crash("mono/apps/web", "mono/#{from}/#{file}") }
+
+      expect(counts).to eq([ [ group.id, 2 ], [ logs.maximum(:id), 2 ] ])
+      expect(group.reload.error_hash).to eq(rc2_hash(file))
+    end
+
+    it "keeps its group from before when the host has no such file (hardening-1-0-rc2/REQ-171)" do
+      group = rc2_group(file)
+      2.times { crash("mono/apps/web", "mono/engines/bill/#{file}") }
+
+      expect(counts).to eq([ [ group.id, 3 ] ])
+      expect(group.reload.error_hash).not_to eq(rc2_hash(file))
+    end
+
+    it "keeps the host's hash when its frame came through current/, in a lib/ below lib/ too (hardening-1-0-rc2/REQ-171)" do
+      add("releases/1/#{file}", "releases/1/lib/pay/lib/api.rb")
+      File.symlink(File.join(@machine, "releases/1"), File.join(@machine, "current"))
+      { file => file, "lib/pay/lib/api.rb" => "lib/api.rb" }.each do |path, hashed|
+        crash("releases/1", "current/#{path}")
+        expect(logs.order(:id).last.error_hash).to eq(rc2_hash(hashed))
+      end
+    end
+  end
+
   it "tells two engines apart, and an engine's file in an app/ below its own app/ (hardening-1-0-rc2/REQ-171)" do
     paths = %w[engines/bill/app/x.rb engines/pay/app/x.rb engines/bill/app/js/app/x.rb engines/pay/app/js/app/x.rb]
     paths.each { |path| 2.times { crash("shop", "shop/#{path}") } }

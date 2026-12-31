@@ -596,13 +596,15 @@ module RailsErrorDashboard
         # A frame as it is stored, but for an engine's app/ file: from_attributes
         # reads any path from its last app/ on, so engines/bill/app/models/x.rb
         # was the host's app/models/x.rb. Its engine stays in the hash because
-        # the "/" before app/ is a ":" there (hardening-1-0-rc2/REQ-171).
+        # the "/" before app/ is a ":" there. The lib/ file of an engine beside
+        # the app has lost its engine as it is stored (hardening-1-0-rc2/REQ-171).
         #
-        # A file in the host's own app/ is left as it was, and so is its hash.
+        # A file in the host's own app/ or lib/ is left as it was, and so is its
+        # hash.
         def with_engine_name(line, root, directories)
           stored = Services::BacktraceProcessor.shorten_gem_path(line, root)
-          # Outside the root and its release directory, app/ is all that is stored
-          if stored.match?(%r{\Aapp/.+?:\d+}) && line.start_with?("/") && !line.start_with?(root)
+          # Outside the root and its release directory, a path is stored from there
+          if stored.match?(%r{\A(?:app|lib)/.+?:\d+}) && line.start_with?("/") && !line.start_with?(root)
             directory = directories[line.delete_suffix("/#{stored}")]
             stored = "#{directory}/#{stored}" if directory
           end
@@ -622,7 +624,7 @@ module RailsErrorDashboard
 
           from, to = [ root, real_path(directory) ].map { |path| Pathname.new(Services::BacktraceProcessor.without_release_names(path)) }
           relative = to.relative_path_from(from).to_s
-          relative unless relative == "." || "#{relative}/".start_with?("app/")
+          relative unless relative == "." || "#{relative}/".start_with?("app/", "lib/")
         rescue StandardError
           nil
         end
