@@ -73,11 +73,23 @@ With it on, every capture that creates or updates an error row renders that row'
 
 Broadcasts carry rows only. No dashboard stats are computed for them.
 
+The row is also published on that thread, so a cable adapter that hangs holds one capture for as long as the adapter's own timeouts allow, once a minute in each process. Other captures that arrive meanwhile wait half a second at most. With Redis and Rails' defaults that one wait is 2 seconds: a 1-second timeout, tried twice. Shorter timeouts in `config/cable.yml` bring it down to about 0.2 seconds:
+
+```yaml
+# config/cable.yml
+production:
+  adapter: redis
+  url: <%= ENV["REDIS_URL"] %>
+  timeout: 0.1            # seconds, to connect, read and write; the default is 1
+```
+
+Add `reconnect_attempts: 0` for about 0.1 seconds, with no second try after a dropped connection. Both settings apply to all of your app's Action Cable traffic, so choose a timeout your Redis meets on a slow day. Solid Cable 4.1 and later write on a thread of their own, so a capture doesn't wait for them; earlier versions and the `postgresql` adapter publish on the capture's thread, and wait as long as your database does.
+
 The cost is bounded in four ways:
 
 - each open error list makes one small renewal request to the dashboard every 5 minutes;
 - while storm protection's circuit breaker is open, nothing is broadcast, and the page catches up on its next load;
-- if the cable adapter cannot be reached (for example, Redis is down), broadcasting pauses for 60 seconds instead of retrying on every error;
+- after a publish that fails or takes longer than half a second (for example, Redis is down or hangs), broadcasting pauses for 60 seconds in that process instead of retrying on every error. Errors are stored as usual, and the page catches up on its next load;
 - the turbo-rails client (about 41 KB compressed) loads only on the error list, and only when live updates are on.
 
 ## Streams
@@ -125,7 +137,7 @@ The page did not subscribe. Check these in order:
 
 1. `config.enable_live_updates` is `true`.
 2. The boot log has no `enable_live_updates is on but …` warning.
-3. `ActionCable.server.pubsub` works in a Rails console. That means `config/cable.yml` has an entry for this environment, and its adapter is reachable. After a failure, RED waits 60 seconds before trying again.
+3. `ActionCable.server.pubsub` works in a Rails console. That means `config/cable.yml` has an entry for this environment, and its adapter can be loaded. If it can't, RED waits 60 seconds before trying again.
 
 ### The Live badge disappears while the list is open
 
@@ -137,6 +149,7 @@ Renewal is failing. In the browser's network tab, look at the requests to `/erro
 
 ### The badge shows, but new errors never appear
 
+- **Look for a pause in the log.** `Live updates pause for 60 s: …` says that a publish failed or was slow, and why. RED tries again after 60 seconds.
 - **Check the WebSocket.** In the browser's developer tools, filter the network tab by WS. There should be one connection to `/cable` (or to your cable URL). If it closes straight away, your `ApplicationCable::Connection` probably rejected it.
 - **Check where errors are captured.** If they are captured in another process, such as a job worker or a second Puma worker, the `async` adapter cannot reach the browser. Use Solid Cable or Redis.
 - **Check the list's filters.** A filtered, sorted or later page does not receive new rows, by design (see [Streams](#streams)).

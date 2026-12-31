@@ -54,6 +54,9 @@ RSpec.configure do |config|
     # Likewise per process: which columns a live update's row has
     # (hardening-1-0-rc2/REQ-163).
     RailsErrorDashboard::Services::ErrorBroadcaster.forget_columns
+    # Likewise per process: whether live updates pause after a failed publish
+    # (hardening-1-0-rc2/REQ-169).
+    RailsErrorDashboard::Services::ErrorBroadcaster.resume_publishing
 
     # async_logging is forced off for the same reason, and it is the more
     # dangerous leak of the two: when it escapes, LogError enqueues
