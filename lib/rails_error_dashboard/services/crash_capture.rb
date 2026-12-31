@@ -177,6 +177,11 @@ module RailsErrorDashboard
           root = rails_root_prefix
           data[:root] = root if root
 
+          # The environment that raised it, as every other capture names its own.
+          # The process that imports the file can be another environment's
+          # (hardening-1-0-rc2/REQ-176).
+          data[:environment] = RailsErrorDashboard.configuration.current_environment
+
           # Boot or runtime: a process that died before initialize! finished
           # never served a request, which is a different kind of outage.
           data[:phase] = boot_phase? ? BOOT_PHASE : RUNTIME_PHASE
@@ -518,6 +523,10 @@ module RailsErrorDashboard
             attributes[:environment_info] = env_info.to_json
           end
 
+          if ErrorLog.column_names.include?("environment")
+            attributes[:environment] = crashed_environment(data)
+          end
+
           if ErrorLog.column_names.include?("exception_cause") && cause_json
             attributes[:exception_cause] = cause_json
           end
@@ -564,6 +573,13 @@ module RailsErrorDashboard
           attributes = ErrorLog.clamp_text_attributes(ErrorLog.clamp_string_attributes(attributes))
 
           store_once(entry) { write_crash(attributes, application, previous_hash) }
+        end
+
+        # The environment the file names. One from before 1.0.0-rc.3 names none:
+        # its crash gets the importing process's (hardening-1-0-rc2/REQ-176).
+        def crashed_environment(data)
+          name = data["environment"]
+          (name.strip.presence if name.is_a?(String)) || RailsErrorDashboard.configuration.current_environment
         end
 
         # Through the same find-or-increment as every other capture: a crash

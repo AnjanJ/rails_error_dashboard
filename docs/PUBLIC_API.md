@@ -472,7 +472,9 @@ its first three frames outside gems and Ruby's library, each as its path and met
 line number. An engine's frame keeps the engine's name (from 1.0.0-rc.3), so its `app/models/invoice.rb`
 isn't your app's. A crash that finds no group under its fingerprint looks for one under the form used
 before 1.0.0-rc.3 and moves it to the current one, unless your app has a file of the name that form gave
-the engine's. `custom_fingerprint` isn't called for a crash.
+the engine's. `custom_fingerprint` isn't called for a crash. A crash belongs to the environment that
+raised it, which its file records (from 1.0.0-rc.3); a file from an earlier version names none, so its
+crash gets the environment of the process that imports it (`config.environment`, or `Rails.env`).
 
 A row your own code inserts with `ErrorLog.create!` and no `error_hash` is grouped by an older rule, which
 reads each path from its last `app/` on, so an engine's `app/models/invoice.rb` counts as your app's file
