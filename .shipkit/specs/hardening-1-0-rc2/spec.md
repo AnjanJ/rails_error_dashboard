@@ -985,6 +985,10 @@ which we know isnt working as expected"). rc.3 now adds one migration (REQ-124).
   Hashes shall not change.
 
   Both chosen by the maintainer 2026-12-31 from T164's findings.
+- **REQ-176.** A crash shall be stored under the environment that raised it, so it groups and filters per
+  environment like any other error.
+
+  Found 2026-12-31 by T167, by reading: crash import never sets the `environment` column.
 - **REQ-148 amended (names).** A crash file, kept or set aside, shall never be overwritten by a later one: two crashes
   of processes with the same pid (pid 1 in a container, every restart) leave two files.
 
