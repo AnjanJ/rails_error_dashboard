@@ -844,11 +844,15 @@ module RailsErrorDashboard
         # _application is the application found above. A new group is
         # validated against it, so the capture doesn't read the row it has just
         # read (hardening-1-0-rc2/REQ-99).
+        #
+        # _retry_limit is the one time limit for the retries of this write and
+        # of the occurrence's below (hardening-1-0-rc2/REQ-172).
         attributes = ErrorLog.clamp_text_attributes(attributes)
+        retry_limit = FindOrIncrementError::RetryLimit.new
         error_log = ErrorLog.find_or_increment_by_hash(
           error_hash,
           attributes.merge(error_hash: error_hash, _error_hash_v1: error_hash_v1, _context_fidelity: storm_lite ? "lite" : nil,
-                           _application: application)
+                           _application: application, _retry_limit: retry_limit)
         )
 
         # OTel: now that the error_log exists, attach its id + dedup flag + severity
@@ -878,7 +882,7 @@ module RailsErrorDashboard
             occurrence_attrs[:git_sha] = attributes[:git_sha] if occurrence_columns.include?("git_sha")
             occurrence_attrs[:capture_source] = capture_source if occurrence_columns.include?("capture_source")
             occurrence_attrs = Services::EncodingSanitizer.scrub_deep(occurrence_attrs)
-            store_occurrence(ErrorOccurrence.clamp_string_attributes(occurrence_attrs), attributes)
+            store_occurrence(ErrorOccurrence.clamp_string_attributes(occurrence_attrs), attributes, retry_limit)
           rescue => e
             Services::CaptureFailureLog.report("Commands::LogError#capture (occurrence)", e, @exception) do
               "Failed to create error occurrence: #{e.message}"
@@ -940,24 +944,23 @@ module RailsErrorDashboard
       # one transaction (hardening-1-0-rc2/REQ-136; see RecordOccurrenceContext).
       # A deadlock ends both on MySQL, so the occurrence is then written again,
       # alone: its context is never worth it. And again, by the rule its group is
-      # written by (FindOrIncrementError#again?): for as long as a capture may
-      # wait for a connection, counted from the first deadlock, but not once the
+      # written by (FindOrIncrementError#again?): until the capture's retry_limit
+      # is over, which its group's write may have started, but not once the
       # write was done nor inside a caller's transaction
-      # (hardening-1-0-rc2/REQ-155).
-      def store_occurrence(occurrence_attrs, attributes)
-        retry_until = nil
+      # (hardening-1-0-rc2/REQ-155, REQ-172).
+      def store_occurrence(occurrence_attrs, attributes, retry_limit)
+        deadlocked = false
         begin
           written = false
           ErrorOccurrence.write_transaction do
             occurrence = ErrorOccurrence.create(occurrence_attrs)
-            RecordOccurrenceContext.call(occurrence, attributes) if occurrence.persisted? && !retry_until
+            RecordOccurrenceContext.call(occurrence, attributes) if occurrence.persisted? && !deadlocked
             written = true
           end
         rescue ActiveRecord::Deadlocked
-          now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-          retry_until ||= now + Services::CaptureWriteGuard.connection_timeout
-          raise if written || ErrorOccurrence.current_transaction.open? || now >= retry_until
+          raise if written || ErrorOccurrence.current_transaction.open? || !retry_limit.left.positive?
 
+          deadlocked = true
           retry
         end
       end

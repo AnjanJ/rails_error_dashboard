@@ -87,7 +87,8 @@ RSpec.describe RailsErrorDashboard::Commands::LogError, "a capture the database 
     tries
   end
 
-  # Makes every try take this many seconds, by the clock the capture reads.
+  # Makes every try, or pause, take this many seconds, by the clock the capture
+  # reads.
   def each_try_takes(seconds, tries)
     allow(Process).to receive(:clock_gettime).and_call_original
     allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC).and_wrap_original do |original, *args|
@@ -341,6 +342,25 @@ RSpec.describe RailsErrorDashboard::Commands::LogError, "a capture the database 
       expect(capture).to be_a(logs)
       expect(pauses).to match([ be_within(0.0001).of(0.002) ])
     end
+
+    # A pause can take longer than it was asked to. At 6 s each, the second one
+    # ends 12 s after the first deadlock.
+    it "begins no try when the pause outlasted the time (hardening-1-0-rc2/REQ-172)" do
+      RailsErrorDashboard.configuration.capture_connection_timeout = 10
+      tries = deadlock_writes(50)
+      each_try_takes(6, pauses)
+
+      expect(capture).to be_nil
+      expect([ tries.size, pauses.size ]).to eq([ 2, 2 ])
+    end
+
+    it "still tries once more when the first pause did (hardening-1-0-rc2/REQ-155)" do
+      deadlock_writes(1)
+      each_try_takes(6, pauses)
+
+      expect(capture).to be_a(logs)
+      stored_once(1)
+    end
   end
 
   it "leaves a deadlock after that in the capture job to the job's own retry (hardening-1-0-rc2/REQ-110, hardening-1-0-rc2/REQ-155)" do
@@ -419,6 +439,77 @@ RSpec.describe RailsErrorDashboard::Commands::LogError, "a capture the database 
 
       expect(capture).to be_a(logs)
       expect(tries.size).to eq(2)
+      stored_once(4)
+    end
+
+    # One limit for the two writes, from the first refusal of either. That is at
+    # 4 s here, so it is over at 14.
+    describe "after its group's" do
+      let(:tries) { [] }
+
+      before do
+        RailsErrorDashboard.configuration.capture_connection_timeout = 10
+        each_try_takes(4, tries)
+      end
+
+      # Refuses the group's write this many times, and the occurrence's for as
+      # long as it is tried, up to 50 in all. Each try of either takes its time.
+      def refuse_both(times, with: ActiveRecord::Deadlocked)
+        allow_any_instance_of(grouping).to receive(:move_to_current_hash).and_wrap_original do |original, error|
+          original.call(error).tap do
+            tries << :group
+            raise with, "refused" if tries.size <= times
+          end
+        end
+        allow(occurrences).to receive(:create).and_wrap_original do |original, *args|
+          original.call(*args).tap do
+            tries << :occurrence
+            raise ActiveRecord::Deadlocked, "deadlock detected" if tries.size < 50
+          end
+        end
+      end
+
+      it "begins no try once the time from the group's first deadlock is over (hardening-1-0-rc2/REQ-172)" do
+        refuse_both(1)
+
+        expect(capture).to be_a(logs)
+        # The occurrence's are refused at 12 and 16 s.
+        expect(tries).to eq([ :group ] * 2 + [ :occurrence ] * 2)
+        expect([ logs.pluck(:occurrence_count), occurrences.count ]).to eq([ [ 4 ], 0 ])
+      end
+
+      it "isn't tried again when the group's tries took all the time (hardening-1-0-rc2/REQ-172)" do
+        refuse_both(2)
+
+        expect(capture).to be_a(logs)
+        expect(tries).to eq([ :group ] * 3 + [ :occurrence ])
+        expect(logs.pluck(:occurrence_count)).to eq([ 4 ])
+      end
+
+      it "counts the time from the unique index's refusal too (hardening-1-0-rc2/REQ-172)" do
+        refuse_both(1, with: ActiveRecord::RecordNotUnique)
+
+        expect(capture).to be_a(logs)
+        expect(tries).to eq([ :group ] * 2 + [ :occurrence ] * 2)
+      end
+
+      it "gives the next capture a time of its own (hardening-1-0-rc2/REQ-172)" do
+        refuse_both(1)
+        capture
+        tries.clear
+
+        expect(capture).to be_a(logs)
+        expect(tries).to eq([ :group ] * 2 + [ :occurrence ] * 2)
+      end
+    end
+
+    # Only a deadlock of the occurrence's own write costs it its context.
+    it "keeps its context when only its group's write met a deadlock (hardening-1-0-rc2/REQ-172)" do
+      deadlock_writes(1)
+      allow(RailsErrorDashboard::Commands::RecordOccurrenceContext).to receive(:call).and_call_original
+
+      expect(capture).to be_a(logs)
+      expect(RailsErrorDashboard::Commands::RecordOccurrenceContext).to have_received(:call).once
       stored_once(4)
     end
 

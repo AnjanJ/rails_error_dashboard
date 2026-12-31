@@ -41,6 +41,19 @@ module RailsErrorDashboard
       # The longest pause before a refused write is tried again, in seconds.
       RETRY_PAUSE = 0.01
 
+      # The time in which a capture may begin to write again what the database
+      # refused: as long as it may wait for a connection, counted from the first
+      # refusal. One per capture. LogError hands the same one to the group's
+      # write and to the occurrence's (hardening-1-0-rc2/REQ-172).
+      class RetryLimit
+        # Seconds left, none or less once it is over. The first call starts it.
+        def left
+          now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+          @ends_at ||= now + Services::CaptureWriteGuard.connection_timeout
+          @ends_at - now
+        end
+      end
+
       def self.call(error_hash, attributes = {})
         new(error_hash, attributes).call
       end
@@ -59,10 +72,12 @@ module RailsErrorDashboard
 
       # attributes[:_error_hash_v1] is the same capture's rc.1 hash, if any.
       # The lookups fall back to it, and a group found by it moves to
-      # error_hash (REQ-5).
+      # error_hash (REQ-5). attributes[:_retry_limit] is the capture's
+      # RetryLimit; a caller with no other write to share it with leaves it out.
       def initialize(error_hash, attributes = {})
         @error_hash = error_hash
         @attributes = attributes
+        @retry_limit = attributes[:_retry_limit] || RetryLimit.new
         v1 = attributes[:_error_hash_v1]
         @error_hash_v1 = v1.present? && v1 != error_hash ? v1 : nil
       end
@@ -105,8 +120,8 @@ module RailsErrorDashboard
       # as long as a capture may wait for a connection, counted from the first
       # refusal: beside deletes that never pause, MySQL ended 1 in 1,000
       # captures twice in a row (hardening-1-0-rc2/REQ-155). No try begins after
-      # that time. The first one always begins in it, so a capture PostgreSQL
-      # ended, a second after it began to wait, still has its second try.
+      # that time. The first refusal starts it, and always has its second try: a
+      # capture PostgreSQL ended, a second after it began to wait, has one too.
       #
       # It pauses before it says yes, for a random time. Two captures that look
       # for their groups both lock the gap the other's INSERT needs, and the one
@@ -114,16 +129,18 @@ module RailsErrorDashboard
       # other up to eleven times, until the time was nearly over. With a pause of
       # up to 10 ms, four at most; with 2 ms, six.
       def again?(error)
-        now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-        @retry_until ||= now + Services::CaptureWriteGuard.connection_timeout
-        return false if now >= @retry_until
+        left = @retry_limit.left
+        return false unless left.positive?
         unless error.is_a?(ActiveRecord::Deadlocked)
           return false if @refused
 
           @refused = true
         end
-        sleep(rand * [ RETRY_PAUSE, @retry_until - now ].min)
-        true
+        first = !@paused
+        @paused = true
+        sleep(rand * [ RETRY_PAUSE, left ].min)
+        # A pause can take longer than it was asked to.
+        first || @retry_limit.left.positive?
       end
 
       def find_or_create
