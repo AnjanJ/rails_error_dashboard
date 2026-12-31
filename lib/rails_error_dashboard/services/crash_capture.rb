@@ -3,6 +3,7 @@
 require "digest"
 require "fileutils"
 require "json"
+require "pathname"
 require "securerandom"
 require "tmpdir"
 require "timeout"
@@ -464,16 +465,12 @@ module RailsErrorDashboard
           # the root (REQ-86) is imported as written.
           backtrace = data["backtrace"]
           root = data["root"]
-          backtrace_before_rc3 = nil # the text frames had then, when it can only be this crash's
+          hashed_backtrace = hashed_before_rc3 = nil
           backtrace_text =
             if backtrace.is_a?(Array) && root.is_a?(String) && root.end_with?("/")
               lines = backtrace.map(&:to_s)
-              text = Services::BacktraceProcessor.truncate(lines, root: root)
-              if Services::BacktraceProcessor.release_directories(root).any?
-                before = Services::BacktraceProcessor.truncate(lines, root: root, releases: [])
-                backtrace_before_rc3 = before unless names_host_file?(before, text, root)
-              end
-              text
+              hashed_backtrace, hashed_before_rc3 = hashed_backtraces(lines, root)
+              Services::BacktraceProcessor.truncate(lines, root: root)
             elsif backtrace.is_a?(Array)
               backtrace.join("\n")
             else
@@ -540,12 +537,12 @@ module RailsErrorDashboard
               message: attributes[:message].to_s.sub(Services::CaptureLimits::MESSAGE_MARKER, ""),
               application_id: application.id
             }
-            attributes[:error_hash] = Services::ErrorHashGenerator.from_attributes(**identity, backtrace: backtrace_text)
-            # An engine beside the app lost its name from its lib/ frames
-            # before 1.0.0-rc.3. A group stored then is found by that form and
-            # moved, as an rc.1 group is (hardening-1-0-rc2/REQ-147).
-            if backtrace_before_rc3
-              previous_hash = Services::ErrorHashGenerator.from_attributes(**identity, backtrace: backtrace_before_rc3)
+            attributes[:error_hash] = Services::ErrorHashGenerator.from_attributes(**identity, backtrace: hashed_backtrace || backtrace_text)
+            # An engine lost its name from its app/ and lib/ frames before
+            # 1.0.0-rc.3. A group stored then is found by that form and moved,
+            # as an rc.1 group is (hardening-1-0-rc2/REQ-147, REQ-171).
+            if hashed_before_rc3
+              previous_hash = Services::ErrorHashGenerator.from_attributes(**identity, backtrace: hashed_before_rc3)
             end
           end
 
@@ -585,13 +582,66 @@ module RailsErrorDashboard
           end
         end
 
-        # Whether the first frame whose form changed in 1.0.0-rc.3 was stored
-        # before it under the name of a file the host has too: lib/client.rb for
-        # an engine's. That name is then the host's crash as well, whose group
-        # the engine's would take over (hardening-1-0-rc2/REQ-147).
+        # The backtrace a crash is hashed by, and the one it was hashed by before
+        # 1.0.0-rc.3: nil when that is the same, or is the host's crash too.
+        def hashed_backtraces(lines, root)
+          lines = lines.first(RailsErrorDashboard.configuration.max_backtrace_lines).map { |line| Services::EncodingSanitizer.scrub(line) }
+          directories = Hash.new { |known, directory| known[directory] = engine_directory(directory, root) }
+          now = lines.map { |line| with_engine_name(line, root, directories) }
+          before = lines.map { |line| Services::BacktraceProcessor.shorten_gem_path(line, root, []) }
+
+          [ now.join("\n"), (before.join("\n") unless now == before || names_host_file?(before, now, root)) ]
+        end
+
+        # A frame as it is stored, but for an engine's app/ file: from_attributes
+        # reads any path from its last app/ on, so engines/bill/app/models/x.rb
+        # was the host's app/models/x.rb. Its engine stays in the hash because
+        # the "/" before app/ is a ":" there (hardening-1-0-rc2/REQ-171).
+        #
+        # A file in the host's own app/ is left as it was, and so is its hash.
+        def with_engine_name(line, root, directories)
+          stored = Services::BacktraceProcessor.shorten_gem_path(line, root)
+          # Outside the root and its release directory, app/ is all that is stored
+          if stored.match?(%r{\Aapp/.+?:\d+}) && line.start_with?("/") && !line.start_with?(root)
+            directory = directories[line.delete_suffix("/#{stored}")]
+            stored = "#{directory}/#{stored}" if directory
+          end
+          return stored if stored.start_with?("app/", "/")
+
+          stored.sub(/\A.+?(?=:\d+)/) { |path| path.gsub(%r{/(?=app/)}, ":") }
+        end
+
+        # The directory of an engine outside the crashed root, as that root sees
+        # it ("../../engines/bill"), so a deploy that renames what both are in
+        # changes nothing. nil when it is the host's own directory by another
+        # name ("current/"), or may be: a root that was set to a symlink says
+        # nothing about where its files are.
+        def engine_directory(directory, root)
+          root = root.chomp("/")
+          return nil unless real_path(root) == root
+
+          from, to = [ root, real_path(directory) ].map { |path| Pathname.new(Services::BacktraceProcessor.without_release_names(path)) }
+          relative = to.relative_path_from(from).to_s
+          relative unless relative == "." || "#{relative}/".start_with?("app/")
+        rescue StandardError
+          nil
+        end
+
+        # The path itself when it is gone, as an old release's is
+        def real_path(path)
+          File.realpath(path)
+        rescue SystemCallError
+          path
+        end
+
+        # Whether the first frame whose form changed in 1.0.0-rc.3 was hashed
+        # before it under the name of a file the host has too: lib/client.rb or
+        # app/models/x.rb for an engine's. That name is then the host's crash as
+        # well, whose group the engine's would take over
+        # (hardening-1-0-rc2/REQ-147, REQ-171).
         def names_host_file?(before, now, root)
-          changed, = before.lines.zip(now.lines).find { |old, new| old != new }
-          file = changed && changed[/\A(.+?):\d+/, 1]
+          changed, = before.zip(now).find { |old, new| old != new }
+          file = changed && changed[/\A(.+?):\d+/, 1]&.sub(%r{.*/(?=app/)}, "")
           return false if file.nil? || file.start_with?("/")
 
           [ root, rails_root_prefix ].compact.any? { |directory| File.file?(File.join(directory, file)) }
