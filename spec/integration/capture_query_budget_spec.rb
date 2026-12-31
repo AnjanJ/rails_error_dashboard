@@ -64,6 +64,7 @@ RSpec.describe "Capture query budget" do
     # Worst case: every cache is cold, so this capture pays for spike
     # detection and the broadcast's column-visibility scans.
     cache.clear
+    RailsErrorDashboard::Services::ErrorBroadcaster.forget_columns
 
     statements = count_queries { RailsErrorDashboard::Commands::LogError.call(exception, {}) }
 

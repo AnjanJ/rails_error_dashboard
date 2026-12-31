@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "concurrent/map"
+
 module RailsErrorDashboard
   module Services
     # Infrastructure service: Turbo Stream broadcasting for real-time UI updates
@@ -146,22 +148,42 @@ module RailsErrorDashboard
       end
 
       # Which optional columns the index table shows, for the global view or for
-      # one application -- the same rule the index itself applies. Cached for
-      # COLUMN_VISIBILITY_TTL and keyed on the cache generation, so a user
-      # action that could change it (a batch delete) refreshes it at once.
+      # one application -- the same rule the index itself applies. Kept in this
+      # process for COLUMN_VISIBILITY_TTL, or until a user action that could
+      # change it (a batch delete, AnalyticsCacheManager.clear); another
+      # process's answer is at most the TTL old.
+      #
+      # Never through Rails.cache (hardening-1-0-rc2/REQ-163). This runs on the
+      # capture's thread, where a store that hangs holds the host's request for
+      # as long as the store's own timeouts let it, once for each call.
       def self.column_visibility(application_id)
-        key = [ "red/columns", AnalyticsCacheManager.generation, application_id || "all" ].join("/")
+        # Held from before the queries: an answer read while forget_columns runs
+        # goes into the map it dropped.
+        kept = @columns
+        now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        columns, read_at = kept[application_id]
+        return columns if columns && now - read_at < COLUMN_VISIBILITY_TTL
 
-        DashboardCache.fetch(key, expires_in: COLUMN_VISIBILITY_TTL) do
-          scope = application_id ? ErrorLog.where(application_id: application_id) : ErrorLog.all
-          {
-            platform: scope.platform_listed.distinct.pluck(:platform).compact.size > 1,
-            environment: ErrorLog.column_names.include?("environment") &&
-              scope.distinct.pluck(:environment).compact.size > 1,
-            application: application_id.nil? && Application.count > 1
-          }
-        end
+        read_columns(application_id).tap { |fresh| kept[application_id] = [ fresh, now ].freeze }
       end
+
+      # The next broadcast in this process reads the columns again.
+      def self.forget_columns
+        @columns = Concurrent::Map.new
+        nil
+      end
+      forget_columns
+
+      def self.read_columns(application_id)
+        scope = application_id ? ErrorLog.where(application_id: application_id) : ErrorLog.all
+        {
+          platform: scope.platform_listed.distinct.pluck(:platform).compact.size > 1,
+          environment: ErrorLog.column_names.include?("environment") &&
+            scope.distinct.pluck(:environment).compact.size > 1,
+          application: application_id.nil? && Application.count > 1
+        }.freeze
+      end
+      private_class_method :read_columns
 
       # Live updates are a convenience; during a storm they are load. While the
       # breaker is anything but :closed nothing is broadcast -- the page catches

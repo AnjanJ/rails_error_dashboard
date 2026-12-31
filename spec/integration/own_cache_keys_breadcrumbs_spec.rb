@@ -4,9 +4,10 @@ require "rails_helper"
 require "tmpdir"
 
 # hardening-1-0-rc2/REQ-121. A trail is what the host did before the error. RED
-# uses Rails.cache while a trail is open: a capture with live updates on asks it
+# uses Rails.cache while a trail is open: a capture with live updates on asked it
 # which columns the error list shows, so the next error of the same request used
-# to have RED's own cache reads in its trail.
+# to have RED's own cache reads in its trail. A capture makes no cache call now
+# (REQ-163); the pages, the jobs and the rate limiter still do.
 # RED's own code runs with the trail set aside (BreadcrumbCollector.without_trail),
 # whatever its keys are called.
 RSpec.describe "RED's own cache keys in a capture's breadcrumbs", type: :request do
@@ -69,9 +70,8 @@ RSpec.describe "RED's own cache keys in a capture's breadcrumbs", type: :request
         own.concat(keys_used { RailsErrorDashboard::Commands::LogError.call(StandardError.new("own keys #{%w[a b][index]}")) })
       end
 
-      # Of each capture: the first one's would be in the second one's trail.
-      expect(own.map { |key| CGI.unescape(key) }.grep(%r{red/columns/}).size).to be >= 2
-      expect(own.grep(/application_id/)).to eq([]) # the application is looked up in the database (REQ-112)
+      # The application (REQ-112) and the columns (REQ-163) come from the database.
+      expect(own).to eq([])
       trails = RailsErrorDashboard::ErrorLog.where("message LIKE 'own keys%'").order(:id).map { |error| JSON.parse(error.breadcrumbs) }
       expect(trails.map { |trail| trail.select { |crumb| crumb["c"] == "cache" }.map { |crumb| crumb["m"][/\A\w+ \w+/] } })
         .to eq([ [ "cache read", "cache write" ] ] * 2)
@@ -129,8 +129,6 @@ RSpec.describe "RED's own cache keys in a capture's breadcrumbs", type: :request
       config.enable_rate_limiting = true
       work = lambda do
         RailsErrorDashboard::Services::AnalyticsCacheManager.clear
-        RailsErrorDashboard::Services::ErrorBroadcaster.column_visibility(nil)
-        RailsErrorDashboard::Services::ErrorBroadcaster.column_visibility(7)
         [ nil, 7 ].each do |id|
           RailsErrorDashboard::Queries::DashboardStats.call(application_id: id)
           RailsErrorDashboard::Queries::AnalyticsStats.call(30, application_id: id)
@@ -193,7 +191,7 @@ RSpec.describe "RED's own cache keys in a capture's breadcrumbs", type: :request
           used = (own_keys + page_keys).map { |key| CGI.unescape(key) }
 
           %w[
-            red/cache_gen red/columns/ red/retention_overdue/ red/issue_state/ red/issue_comments/ dashboard_stats/
+            red/cache_gen red/retention_overdue/ red/issue_state/ red/issue_comments/ dashboard_stats/
             analytics_stats/ filter_options/ rate_limit: source_code/ git_blame/ views/rails_error_dashboard/
           ].each { |own| expect(used).to include(a_string_including(own)) }
           expect(crumbs.map(&:first)).to include("controller") # the pages did have a trail
@@ -220,7 +218,6 @@ RSpec.describe "RED's own cache keys in a capture's breadcrumbs", type: :request
         lib/rails_error_dashboard/queries/filter_options.rb
         lib/rails_error_dashboard/services/analytics_cache_manager.rb
         lib/rails_error_dashboard/services/dashboard_cache.rb
-        lib/rails_error_dashboard/services/error_broadcaster.rb
       ])
     end
   end

@@ -51,6 +51,10 @@ RSpec.configure do |config|
     # last minute (hardening-1-0-rc2, REQ-54).
     RailsErrorDashboard::Services::CaptureFailureLog.reset!
 
+    # Likewise per process: which columns a live update's row has
+    # (hardening-1-0-rc2/REQ-163).
+    RailsErrorDashboard::Services::ErrorBroadcaster.forget_columns
+
     # async_logging is forced off for the same reason, and it is the more
     # dangerous leak of the two: when it escapes, LogError enqueues
     # AsyncErrorLoggingJob instead of writing a row, so any example asserting
