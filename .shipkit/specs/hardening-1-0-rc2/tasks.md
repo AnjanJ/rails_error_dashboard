@@ -1996,11 +1996,18 @@ and chaos on the combined branch before a push.
     full suites SQLite 9,324, PostgreSQL 9,287, MySQL 9,289, Rails 7.2 9,350, 0 failures; the PR's Upgrade Path ran
     0.18.1 -> branch and 1.0.0.pre.rc.3 -> branch, 168 of 168 each.
 
-- [ ] **T172** A capture in a host transaction runs no statement there → REQ-179
+- [x] **T172** A capture in a host transaction runs no statement there → REQ-179
   - Files: lib/rails_error_dashboard/services/system_health_snapshot.rb, lib/rails_error_dashboard/commands/log_error.rb, lib/rails_error_dashboard/services/capture_write_guard.rb, lib/rails_error_dashboard/services/storm_protection/gate.rb, lib/rails_error_dashboard/queries/job_health_summary.rb, docs/guides/CONFIGURATION.md, spec/services/system_health_snapshot_spec.rb, spec/integration/host_conditions_spec.rb, a new spec under spec/integration/, test/pre_release/chaos/phase_q_host_conditions.rb
   - Test: on SQLite, PostgreSQL and MySQL, a capture inside a host transaction with system health on runs no RED statement before the commit, and the stored row has the queue counts (fails before on each); on PostgreSQL the host's transaction commits with Solid Queue loaded and not the adapter, with its tables missing, and with a permission error on the adapter in use; Job Health names the adapter in use; a storm flush due inside a host transaction runs no statement there and keeps its counts through a rollback; a `joinable: false` transaction counts as open for the counts
   - After: researched 2027-01-01 (spec.md, REQ-179): the adapter in use (`ActiveJob::Base.queue_adapter_name`, with plain Sidekiq by `defined?(::Sidekiq::Stats)`), no count while a transaction is open (the cache served, a skip never cached), the counts taken when the capture is written, under `CaptureWriteGuard.lease`, stopping at the first failure. Queue-stats specs need `use_transactional_tests = false`
   - Done when: its specs on SQLite, PostgreSQL and MySQL → 0 failures; `bin/benchmark` keeps the snapshot and capture budgets. Due before 1.0.0.
+  - Done 2027-01-02 (this pull request): spec/integration/capture_in_host_transaction_spec.rb,
+    19 examples, 18 of 18 failing before on PostgreSQL; the report sends no BEGIN (own_work_breadcrumbs_spec); Job Health
+    shows N/A for a missing count; the storm gate's and the swallowed-exception tracker's enqueues wait for the
+    transaction. The Rails 7.2 suite first failed one example: a missing table fails there on the schema lookup before
+    any COUNT, so the spec now matches every statement on a queue table. bin/benchmark: snapshot 13.6 -> 14.1 µs,
+    async capture 103 -> 103 µs, storm check 3.11 -> 3.19 µs. full_host_conditions 39/39 on each database. Full suites
+    on 9ef04c17, before the rebase onto #422: SQLite 9,352, PostgreSQL 9,315, MySQL 9,317, Rails 7.2 9,378 examples, 0 failures; RuboCop 957 files.
 - [x] **T173** Flash messages show → REQ-180
   - Files: app/views/layouts/rails_error_dashboard.html.erb, a system spec
   - Test: a system spec sees the toast after Send Test Error and after a refused batch action (fails before)
