@@ -1982,7 +1982,7 @@ and chaos on the combined branch before a push.
 
 ## Found at the rc.3 release (2027-01-01)
 
-- [ ] **T171** The upgrade test starts from the newest prerelease too → REQ-178
+- [x] **T171** The upgrade test starts from the newest prerelease too → REQ-178
   - Files: test/pre_release/lib/upgrade_from.sh (new), bin/pre-release-test, .github/workflows/ci.yml,
     spec/integration/upgrade_from_spec.rb (new), spec/ci/workflows_spec.rb, .claude/skills/release/SKILL.md
   - Test: with `gem` stubbed, the newest prerelease is chosen when it is newer than the newest stable release and
@@ -1992,6 +1992,9 @@ and chaos on the combined branch before a push.
   - After: none
   - Done when: the new specs and spec/ci -> 0 failures; `bin/pre-release-test full_upgrade_prerelease` upgrades
     rc.3 to the working copy locally; the pull request's Upgrade Path runs both. Due before 1.0.0.
+  - Done 2027-01-01 in #421: 12 failures before, 101 examples, 0 failures after; four deliberate breaks caught;
+    full suites SQLite 9,324, PostgreSQL 9,287, MySQL 9,289, Rails 7.2 9,350, 0 failures; the PR's Upgrade Path ran
+    0.18.1 -> branch and 1.0.0.pre.rc.3 -> branch, 168 of 168 each.
 
 - [ ] **T172** A capture in a host transaction reads no queue it doesn't use → REQ-179
   - Files: lib/rails_error_dashboard/services/system_health_snapshot.rb, a spec, the host-conditions chaos phase
