@@ -216,6 +216,14 @@ Nothing in [docs/PUBLIC_API.md](https://github.com/AnjanJ/rails_error_dashboard/
   outside that database (Redis, or Solid Queue in a database of its own) its notification job can run before
   your transaction commits the error's row. The job then finds no error, sends nothing and isn't tried again.
   Leave `isolate_capture_writes` on if you rely on those notifications.
+- **A failed job's arguments are stored as references** (from 1.0.0-rc.4). Before, a record given to a job was
+  stored with all of its columns, except those your `filter_parameters` name, so a customer's phone number or
+  address could be in the error's `request_params`, and in the generic webhook and Copy for LLM. Now a record is
+  stored as its GlobalID, such as `gid://shop/Customer/42`, inside hashes and arrays too. An object without one,
+  such as an unsaved record, a Struct or a relation, is stored as its class name. Strings, numbers, symbols and
+  times are stored as before. Errors stored before the upgrade keep the columns they have until they are
+  deleted, by retention (`retention_days`) or by hand: delete a failed job's old errors if its records hold
+  personal data.
 
 ### The steps
 

@@ -104,6 +104,64 @@ RSpec.describe RailsErrorDashboard::ValueObjects::ErrorContext do
       it 'detects platform as API' do
         expect(subject.platform).to eq('API')
       end
+
+      # What to_json would write of a record: every column.
+      describe 'its arguments (hardening-1-0-rc2/REQ-189)' do
+        let(:record) do
+          Class.new do
+            def initialize(id) = @id = id
+            def to_global_id = @id ? URI("gid://shop/Customer/#{@id}") : raise(URI::GID::MissingModelIdError, 'no id')
+            def as_json(*) = { 'phone' => '+1-555-010-4477' }
+          end
+        end
+
+        before { stub_const('Customer', record) }
+
+        def stored(*arguments)
+          allow(job).to receive(:arguments).and_return(arguments)
+          JSON.parse(described_class.new(context).request_params)['arguments']
+        end
+
+        it 'are references and plain data, which stays readable (hardening-1-0-rc2/REQ-189)' do
+          time = Time.utc(2027, 1, 2, 3, 4, 5)
+          plain = [ nil, true, false, 3, 1.5, BigDecimal('2.5'), 'invoice', :eu, time, time.in_time_zone('Tokyo'),
+                    time.to_date, time.to_datetime, { region: :eu, 'lines' => [ { 7 => 'seven' } ] } ]
+
+          expect(stored(*plain, Customer.new(1))).to eq(JSON.parse(plain.to_json) + [ 'gid://shop/Customer/1' ])
+        end
+
+        it 'are class names where there is no reference (hardening-1-0-rc2/REQ-189)' do
+          stub_const('Address', Struct.new(:street))
+          stub_const('Basket', Class.new { def initialize = @phone = '+1-555-010-4477' })
+
+          expect(stored(Customer.new(nil), Address.new('12 Elm Street'), [ Basket.new ]))
+            .to eq([ 'Customer', 'Address', [ 'Basket' ] ])
+        end
+
+        it 'hold no columns in a hash key (hardening-1-0-rc2/REQ-189)' do
+          stub_const('Address', Struct.new(:street))
+
+          expect(stored({ Customer.new(1) => 2, Address.new('12 Elm Street') => 3 }))
+            .to eq([ { 'gid://shop/Customer/1' => 2, 'Address' => 3 } ])
+        end
+
+        it 'are cut where they nest too deep, or hold themselves (hardening-1-0-rc2/REQ-189)' do
+          loop_of_records = [ Customer.new(1) ]
+          loop_of_records << loop_of_records
+
+          outer, inner = stored(loop_of_records).first
+
+          expect(outer).to eq('gid://shop/Customer/1')
+          expect(inner.flatten.uniq).to eq([ 'gid://shop/Customer/1', RailsErrorDashboard::Services::EncodingSanitizer::TOO_DEEP ])
+        end
+
+        it 'never fail the capture (hardening-1-0-rc2/REQ-189)' do
+          stub_const('Broken', Class.new { def to_global_id = raise(NotImplementedError) })
+          unreadable = RailsErrorDashboard::Services::EncodingSanitizer::UNREADABLE
+
+          expect(stored(Broken.new, BasicObject.new, 'kept')).to eq([ 'Broken', unreadable, 'kept' ])
+        end
+      end
     end
 
     context 'with Sidekiq context' do

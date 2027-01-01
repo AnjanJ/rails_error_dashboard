@@ -10,6 +10,13 @@ module RailsErrorDashboard
                   :http_method, :hostname, :content_type, :request_duration_ms, :environment,
                   :occurred_at, :app_version
 
+      # Job arguments that are stored as they are. Any other object is stored as
+      # a reference or a class name: see #job_argument.
+      PLAIN_ARGUMENTS = [
+        nil, true, false, Numeric, String, Symbol, Time, Date, DateTime, ActiveSupport::TimeWithZone
+      ].freeze
+      private_constant :PLAIN_ARGUMENTS
+
       def initialize(context, source = nil)
         @context = context
         @source = source
@@ -132,7 +139,7 @@ module RailsErrorDashboard
             job_class: @context[:job].class.name,
             job_id: @context[:job].job_id,
             queue: @context[:job].queue_name,
-            arguments: @context[:job].arguments,
+            arguments: job_argument(@context[:job].arguments),
             executions: @context[:job].executions
           }
         end
@@ -165,6 +172,37 @@ module RailsErrorDashboard
         # Params read off a live request or job object never passed through the
         # context scrub LogError does, and to_json raises on an invalid byte.
         Services::EncodingSanitizer.scrub_deep(params).to_json
+      end
+
+      # A failed job's arguments hold the records it was given, loaded, and
+      # to_json writes a record as all of its columns. So a record becomes its
+      # GlobalID, and any other object that isn't plain data its class name
+      # (hardening-1-0-rc2/REQ-189). Only a Hash or an Array is walked: walking
+      # any Enumerable would load a relation. As deep as the scrub goes, since an
+      # array can hold itself.
+      def job_argument(value, depth = 0)
+        case value
+        when *PLAIN_ARGUMENTS then value
+        when Hash, Array
+          return Services::EncodingSanitizer::TOO_DEEP if depth >= Services::EncodingSanitizer::MAX_DEPTH
+          return value.map { |item| job_argument(item, depth + 1) } if Array === value
+
+          # A key becomes a string, as to_json makes it: a Struct's holds its values.
+          value.each_with_object({}) do |(key, item), result|
+            result[job_argument(key, depth + 1).to_s] = job_argument(item, depth + 1)
+          end
+        else
+          argument_reference(value) || value.class.name || "anonymous class"
+        end
+      rescue StandardError, ScriptError
+        Services::EncodingSanitizer::UNREADABLE
+      end
+
+      # nil for an object without one: an unsaved record raises, as it has no id.
+      def argument_reference(value)
+        value.to_global_id.to_s if value.respond_to?(:to_global_id)
+      rescue StandardError, ScriptError
+        nil
       end
 
       def extract_user_agent
