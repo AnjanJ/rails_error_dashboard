@@ -95,25 +95,38 @@
                 <tr>
                   <td><%= link_to "##{entry[:error_id]}", error_path(entry[:error_id]), class: "text-decoration-none" %></td>
                   <td><span class="badge bg-secondary"><%= entry[:adapter] %></span></td>
+                  <%# A missing count is unknown, not 0: a capture in a host transaction stores the adapter alone (hardening-1-0-rc2/REQ-179) %>
+                  <% not_counted = capture do %><span class="text-muted"><%= red_t("red.common.not_available") %></span><% end %>
                   <td>
-                    <% failed = entry[:failed] || entry[:errored] || 0 %>
-                    <% if failed > 0 %>
+                    <% failed = entry[:failed] || entry[:errored] %>
+                    <% if failed.nil? %>
+                      <%= not_counted %>
+                    <% elsif failed > 0 %>
                       <span class="badge bg-danger"><%= red_number(failed) %></span>
                     <% else %>
                       <span class="text-success">0</span>
                     <% end %>
                   </td>
                   <td>
-                    <% case entry[:adapter] %>
-                    <% when "sidekiq" %>
-                      <%= red_number(entry[:enqueued]) %> <%= red_t("red.health.job.table.enqueued") %>
-                    <% when "solid_queue" %>
-                      <%= red_number(entry[:ready]) %> <%= red_t("red.health.job.table.ready") %>
-                    <% when "good_job" %>
-                      <%= red_number(entry[:queued]) %> <%= red_t("red.health.job.table.queued") %>
+                    <% depth_key = { "sidekiq" => :enqueued, "solid_queue" => :ready, "good_job" => :queued }[entry[:adapter]] %>
+                    <% if depth_key.nil? || entry[depth_key].nil? %>
+                      <%= not_counted %>
+                    <% else %>
+                      <% case entry[:adapter] %>
+                      <% when "sidekiq" %>
+                        <%= red_number(entry[:enqueued]) %> <%= red_t("red.health.job.table.enqueued") %>
+                      <% when "solid_queue" %>
+                        <%= red_number(entry[:ready]) %> <%= red_t("red.health.job.table.ready") %>
+                      <% when "good_job" %>
+                        <%= red_number(entry[:queued]) %> <%= red_t("red.health.job.table.queued") %>
+                      <% end %>
                     <% end %>
                   </td>
                   <td>
+                    <% other_keys = { "sidekiq" => %i[dead retry workers], "solid_queue" => %i[claimed blocked scheduled], "good_job" => %i[finished] }[entry[:adapter]] %>
+                    <% if other_keys.nil? || entry.values_at(*other_keys).all?(&:nil?) %>
+                      <%= not_counted %>
+                    <% else %>
                     <small class="text-muted">
                       <% case entry[:adapter] %>
                       <% when "sidekiq" %>
@@ -124,6 +137,7 @@
                         <%= red_t("red.health.job.table.other_stats_good_job", finished: red_number(entry[:finished])) %>
                       <% end %>
                     </small>
+                    <% end %>
                   </td>
                   <td><%= local_time_ago(entry[:occurred_at]) %></td>
                 </tr>
