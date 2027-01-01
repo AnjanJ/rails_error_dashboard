@@ -240,3 +240,10 @@ jobs:
 
       - name: Run upgrade path test
         run: bin/pre-release-test full_upgrade
+
+      # A release candidate's testers upgrade from it, not from the latest
+      # release (hardening-1-0-rc2/REQ-178). A step of this job, because the
+      # ruleset requires the job by its name. It says so and passes when no
+      # prerelease is newer than the latest release.
+      - name: Run upgrade path test from the newest prerelease
+        run: bin/pre-release-test full_upgrade_prerelease

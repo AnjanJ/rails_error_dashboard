@@ -251,6 +251,17 @@ RSpec.describe "GitHub Actions workflows" do
       expect(upgrade.fetch("steps").map { |step| step["if"] }.compact).to eq([])
     end
 
+    # The ruleset requires the job by this name, so the second upgrade is a step
+    # of the same job, not a job of its own.
+    it "upgrades from the newest release and from the newest prerelease, under its required name (hardening-1-0-rc2/REQ-178)" do
+      upgrade = ci_jobs.fetch("upgrade")
+
+      expect(upgrade["name"]).to eq("Upgrade Path (published → this branch)")
+      expect(upgrade.fetch("steps").filter_map { |step| step["run"] }).to include(
+        "bin/pre-release-test full_upgrade", "bin/pre-release-test full_upgrade_prerelease"
+      )
+    end
+
     it "says no for a pull request that changes no migration (test-gaps-0-17/REQ-14)" do
       expect(decide(head_ref: "fix/something", changed: "lib/something.rb")).to eq("run=false")
     end
