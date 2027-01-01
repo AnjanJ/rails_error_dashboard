@@ -18,7 +18,9 @@ module RailsErrorDashboard
     #   pool's checkout_timeout, and a step that needs no connection (an
     #   enqueue to Redis) waits for none.
     #
-    # send_host_begin is used with isolate_capture_writes off as well.
+    # send_host_begin and any_transaction_open? are used with
+    # isolate_capture_writes off as well, and so are defer by the storm gate's
+    # enqueues and lease by system health's queue counts.
     #
     # None of them raises an error of its own. Internal: not public API.
     class CaptureWriteGuard
@@ -38,8 +40,7 @@ module RailsErrorDashboard
       # Caps the wait of any checkout made while a lease is running on this
       # thread (or fiber, under fiber isolation, as Rails keys its leases).
       # Outside a lease it reads one value and calls Rails' own checkout. It is
-      # prepended the first time a lease runs, so with isolate_capture_writes
-      # off it never is.
+      # prepended the first time a lease runs.
       module CheckoutBudget
         def checkout(checkout_timeout = @checkout_timeout)
           budget = ActiveSupport::IsolatedExecutionState[BUDGET_KEY]
@@ -51,8 +52,8 @@ module RailsErrorDashboard
 
       # Tells the guard when one of the host's transactions has ended, committed
       # or rolled back, whatever its callbacks raised (REQ-52, REQ-76). It is
-      # prepended to Rails' transaction manager the first time a capture waits,
-      # so with isolate_capture_writes off it never is.
+      # prepended to Rails' transaction manager the first time a capture, or a
+      # storm gate's enqueue, waits.
       module TransactionEnd
         def commit_transaction(...)
           super
@@ -97,6 +98,21 @@ module RailsErrorDashboard
         # (a test's) doesn't count, as Rails itself doesn't offer it callbacks.
         def transaction_open?
           !open_transaction.nil?
+        end
+
+        # Whether a statement on the host's connection, or on the connection of
+        # one of the owners, would run inside an open transaction: any at all,
+        # joinable: false ones too, as the database makes no difference between
+        # them. On PostgreSQL a statement that fails there aborts the
+        # transaction (hardening-1-0-rc2/REQ-179). Checks out no connection.
+        # True when it can't tell.
+        def any_transaction_open?(*owners)
+          [ ActiveRecord::Base, *owners ].any? do |owner|
+            owner.connection_pool.active_connection?&.transaction_open?
+          end
+        rescue StandardError => e
+          RailsErrorDashboard::Logger.debug("Open transaction check failed (#{e.class})")
+          true
         end
 
         # Sends the BEGIN of a host transaction that hasn't run a query yet.
