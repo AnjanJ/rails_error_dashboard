@@ -2002,11 +2002,20 @@ and chaos on the combined branch before a push.
     the adapter, no queue tables: the host's transaction commits (fails before); Job Health names the adapter in use
   - After: research the alternatives first (the adapter in use; a savepoint; reading after the transaction)
   - Done when: the spec on SQLite, PostgreSQL and MySQL → 0 failures. Due before 1.0.0.
-- [ ] **T173** Flash messages show → REQ-180
+- [x] **T173** Flash messages show → REQ-180
   - Files: app/views/layouts/rails_error_dashboard.html.erb, a system spec
   - Test: a system spec sees the toast after Send Test Error and after a refused batch action (fails before)
   - After: none
   - Done when: spec/system → 0 failures. Due before 1.0.0.
+  - Done 2027-01-01 (1148d793): spec/system/flash_toast_spec.rb, 4 examples, 3 of 3 failing before. The alert is
+    proved through a feature-off redirect (Job Health with system health off), which sets `flash[:alert]` as a
+    refused batch does, rather than through the batch form. Also fixed in the same lines: the message was put
+    into `innerHTML` (a flash can carry an exception's message), and two toasts in one millisecond shared an id;
+    a toast now shows without Bootstrap's script too. Deliberate breaks: the definition back inside the
+    DOMContentLoaded handler, the message as HTML, no fallback `show` class, each failing its examples. Full
+    suites on 1148d793: SQLite 9,329, PostgreSQL 9,292, MySQL 9,294, Rails 7.2 9,355 examples, 0 failures;
+    RuboCop 957 files clean; the new spec with spec/integration and spec/services under seeds 1701 and 40417,
+    2,163 examples, 0 failures.
 - [ ] **T174** The Releases page and the README agree → REQ-181
   - Files: lib/rails_error_dashboard/queries/release_timeline.rb or README.md, per the maintainer's choice
   - Test: with only `git_sha` set, what the README says is what the page shows (fails before)

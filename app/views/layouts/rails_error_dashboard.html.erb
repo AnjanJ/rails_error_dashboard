@@ -1754,6 +1754,58 @@ document.addEventListener('DOMContentLoaded', function() {
 
     <!-- Utilities (tooltips, clipboard, time conversion, keyboard shortcuts) -->
     <script<%= " nonce=\"#{red_csp_nonce}\"".html_safe if red_csp_nonce %>>
+// Toasts. Defined here, not in the DOMContentLoaded handler below: the flash
+// script at the end of <body> calls it while the page parses, before that
+// event fires, so a definition inside the handler made every flash raise a
+// ReferenceError (hardening-1-0-rc2/REQ-180). The toast container is above
+// this script, and Bootstrap's bundle is loaded before it, without defer.
+//
+// The message is set as text, never parsed as markup: a flash can carry an
+// exception's message. Elements are kept by reference rather than found by
+// an id, so two toasts shown in the same millisecond both appear.
+window.showToast = function(message, type) {
+  type = type || 'success';
+  var container = document.querySelector('.toast-container');
+  if (!container) return;
+
+  var iconClass = type === 'success' ? 'bi-check-circle-fill' : type === 'danger' ? 'bi-exclamation-circle-fill' : 'bi-info-circle-fill';
+  var bgClass = type === 'success' ? 'bg-success' : type === 'danger' ? 'bg-danger' : 'bg-info';
+
+  var toastElement = document.createElement('div');
+  toastElement.className = 'toast align-items-center text-white ' + bgClass + ' border-0';
+  toastElement.setAttribute('role', 'alert');
+  toastElement.setAttribute('aria-live', 'assertive');
+  toastElement.setAttribute('aria-atomic', 'true');
+
+  var row = document.createElement('div');
+  row.className = 'd-flex';
+  var body = document.createElement('div');
+  body.className = 'toast-body';
+  var icon = document.createElement('i');
+  icon.className = 'bi ' + iconClass + ' me-2';
+  body.appendChild(icon);
+  body.appendChild(document.createTextNode(String(message)));
+  var close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'btn-close btn-close-white me-2 m-auto';
+  close.setAttribute('data-bs-dismiss', 'toast');
+  close.setAttribute('aria-label', '<%= red_js_t("red.common.close") %>');
+  row.appendChild(body);
+  row.appendChild(close);
+  toastElement.appendChild(row);
+  container.appendChild(toastElement);
+
+  if (window.bootstrap && window.bootstrap.Toast) {
+    toastElement.addEventListener('hidden.bs.toast', function() { toastElement.remove(); });
+    new window.bootstrap.Toast(toastElement, { delay: 4000 }).show();
+  } else {
+    // Bootstrap's CDN script didn't load: show the message anyway.
+    toastElement.classList.add('show');
+    close.addEventListener('click', function() { toastElement.remove(); });
+    setTimeout(function() { toastElement.remove(); }, 4000);
+  }
+};
+
 document.addEventListener('DOMContentLoaded', function() {
 
   // Tooltips
@@ -1787,29 +1839,6 @@ document.addEventListener('DOMContentLoaded', function() {
       button.innerHTML = '<i class="bi bi-x"></i> <%= red_js_t("red.ui_js.toast.failed") %>';
       showToast('<%= red_js_t("red.ui_js.toast.copy_failed") %>', 'danger');
     });
-  };
-
-  // Toasts
-  window.showToast = function(message, type) {
-    type = type || 'success';
-    var iconClass = type === 'success' ? 'bi-check-circle-fill' : type === 'danger' ? 'bi-exclamation-circle-fill' : 'bi-info-circle-fill';
-    var bgClass = type === 'success' ? 'bg-success' : type === 'danger' ? 'bg-danger' : 'bg-info';
-    var toastId = 'toast-' + Date.now();
-    var toastHTML =
-      '<div id="' + toastId + '" class="toast align-items-center text-white ' + bgClass + ' border-0" role="alert" aria-live="assertive" aria-atomic="true">' +
-        '<div class="d-flex">' +
-          '<div class="toast-body"><i class="bi ' + iconClass + ' me-2"></i>' + message + '</div>' +
-          '<button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="<%= red_js_t("red.common.close") %>"></button>' +
-        '</div>' +
-      '</div>';
-    var container = document.querySelector('.toast-container');
-    if (container) {
-      container.insertAdjacentHTML('beforeend', toastHTML);
-      var toastElement = document.getElementById(toastId);
-      var toast = new bootstrap.Toast(toastElement, { delay: 4000 });
-      toast.show();
-      toastElement.addEventListener('hidden.bs.toast', function() { toastElement.remove(); });
-    }
   };
 
   // Local time conversion
