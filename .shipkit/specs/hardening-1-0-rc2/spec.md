@@ -1104,8 +1104,10 @@ which we know isnt working as expected"). rc.3 now adds one migration (REQ-124).
   `perform_now` it was stored with its columns. In the code since v0.1.0.
 - **REQ-190.** When a Sidekiq job fails, RED shall store the job's own error (its class, message and
   backtrace) in that error's group, whether or not Sidekiq will retry it, and for a plain Sidekiq job the job's
-  class, id, queue and retry count. It shall store nothing for `Sidekiq::JobRetry::Skip`, and store no failure
-  twice. It shall not need Sidekiq to be loaded.
+  class, id, queue and retry count. On Sidekiq 7.3 and newer it shall store nothing for `Sidekiq::JobRetry::Skip`
+  (an interrupted iterable job); on older versions, where `Skip` carries every failure Sidekiq will retry, it
+  shall store its cause. It shall store nothing for `Sidekiq::Shutdown` (a job killed at shutdown, which Sidekiq
+  puts back on the queue), store no failure twice, and not need Sidekiq to be loaded.
 
   Found 2027-01-01 by reading Sidekiq 8.1.8, Active Support 8.1 and rc.3; reproduced the same day with a real
   Sidekiq (8.1.8 and 8.0.10) and Redis: two unrelated jobs with retries on (an `ArgumentError`, a
@@ -1118,6 +1120,17 @@ which we know isnt working as expected"). rc.3 now adds one migration (REQ-124).
   group. A plain Sidekiq job's row also had `request_params` `{}` and user agent "Rails Application". The
   pre-release test runs Sidekiq inline, which skips this path. The maintainer chose on 2027-01-01 to research
   the fix's shape before building it (T183).
+
+  Researched 2027-01-01 with real Sidekiq 6.5.12, 7.2.4, 7.3.10, 8.0.10 and 8.1.8 on Rails 7.2, 8.0 and 8.1: up to
+  7.2.4, `JobRetry#local` raises `Skip` for a retried failure (so dropping `Skip` lost every one); from 7.3.0 it
+  raises `Handled`, and `Skip` comes from an interrupted iterable job. A job killed at the shutdown timeout was
+  stored as `Sidekiq::Shutdown` on every version; Sidekiq requeues it and doesn't pass it to its error handlers.
+  Of Sentry, Honeybadger, AppSignal, Bugsnag and Rollbar, none unwraps `Handled`; each registers a Sidekiq error
+  handler, and Rollbar's opt-in subscriber has RED's bug. A handler runs after the reloader has finished, so it
+  loses the capture's context (user id, Active Job params). Chosen by the maintainer on 2027-01-02: unwrap in
+  `ErrorReporter#report` by class name, plus a Sidekiq server middleware that puts the job's class, id, queue and
+  retry count in `ActiveSupport::ExecutionContext`, with a pre-release phase on a real Sidekiq process, 7.2.4
+  included.
 - **REQ-191.** In the default recipe (v2), the values PostgreSQL writes into a constraint error's `DETAIL` line
   (`Key (columns)=(values)`, `Failing row contains (...)`) shall be replaced, and the column names kept, so one
   bug is one group whatever row it hit. v1 shall not change, as in REQ-187.

@@ -2082,14 +2082,10 @@ and chaos on the combined branch before a push.
   - Done when: its specs → 0 failures; UPGRADING says that rows stored before keep what they have until they are
     deleted. Due before 1.0.0.
 - [ ] **T183** A failed Sidekiq job is stored as its own error → REQ-190
-  - Files: lib/rails_error_dashboard/error_reporter.rb, or a Sidekiq error handler the engine registers;
-    value_objects/error_context.rb; their specs; a pre-release phase with a real Sidekiq process and Redis
-  - Test: with a real Sidekiq and Redis, two unrelated retried jobs, plain and through Active Job, give two
-    groups of their own classes (fails before); `retry: false` is unchanged; a `Skip` stores nothing; a plain
-    job stores its class, id, queue and retry count; no failure is stored twice
-  - After: research the two shapes first, with evidence (unwrap `Handled` in `ErrorReporter#report`, compared by
-    class name; or a Sidekiq error handler, which gets the job's hash), and how Sentry and Honeybadger handle it
-  - Done when: its specs and the pre-release phase → 0 failures. Due before 1.0.0.
+  - Files: lib/rails_error_dashboard/error_reporter.rb, lib/rails_error_dashboard/engine.rb, lib/rails_error_dashboard/integrations/sidekiq_job_context.rb (new), lib/rails_error_dashboard/value_objects/error_context.rb, spec/lib/rails_error_dashboard/error_reporter_spec.rb, spec/integrations/sidekiq_job_context_spec.rb (new), spec/value_objects/error_context_spec.rb, test/pre_release/ (a phase and template with a real Sidekiq process), bin/pre-release-test, docs/FEATURES.md and its Jekyll copy
+  - Test: with a real Sidekiq and Redis, two unrelated retried jobs, plain and through Active Job, give two groups of their own classes and first app frames (fails before); `retry: false` is unchanged; on Sidekiq 7.3 and newer an interrupted iterable job's `Skip` stores nothing; on 7.2.4 a retried failure is stored as its own error; a job killed at shutdown (`Sidekiq::Shutdown`) stores nothing; a plain job stores its class, id, queue and retry count; no failure is stored twice; with Sidekiq not loaded nothing changes
+  - After: researched 2027-01-01 (spec.md, REQ-190; /tmp/red-research/t183/NOTES.md): unwrap `Sidekiq::JobRetry::Handled` (and, before 7.3.0, `Skip`) to its cause at the top of `ErrorReporter#report`, compared by class name; return for `Skip` on 7.3.0 and newer and for `Sidekiq::Shutdown`; a Sidekiq server middleware, prepended, registered only when Sidekiq is loaded and only in the Sidekiq process, that puts job_class, jid, queue and retry_count (not the whole job) in `ActiveSupport::ExecutionContext` and skips jobs with a "wrapped" key; `Sidekiq::Context.current` for a class that doesn't load. A second pre-release run on Sidekiq 7.2.4
+  - Done when: its specs and the pre-release phase → 0 failures, on Sidekiq 8.1 and 7.2.4. Due before 1.0.0.
 - [ ] **T184** v2 replaces the values in PostgreSQL's DETAIL line → REQ-191
   - Files: as T180
   - Test: three `RecordNotUnique` messages that differ only in the key's value give one v2 fingerprint, two
