@@ -1055,6 +1055,71 @@ which we know isnt working as expected"). rc.3 now adds one migration (REQ-124).
   that `verify` checks tables, not pending migrations, or it checks them (UPGRADING); comments come from mute and
   snooze reasons (README); Telegram among QUICKSTART's channels; a job error's user agent names its adapter
   (M1 to M8). Each item is checked against the code before it is changed.
+- **REQ-187.** In the default recipe (v2), an apostrophe inside a word shall not open or close quoted text, so
+  two messages that differ outside their quotes keep that difference. The v1 identity shall keep the message
+  text rc.1 hashed, so REQ-5's fallback still finds older groups.
+
+  Found 2027-01-01 by reading and running rc.3's `ErrorHashGenerator` outside Rails, and reproduced the same day
+  in a Rails 8.1 app on PostgreSQL with rc.3 from RubyGems: `normalize_message` blanks `'[^']*'`, so
+  "Validation failed: Email can't be blank, Name can't be blank" and the same message with Phone both become
+  "Validation failed: Email can''t be blank" and, raised in one method, were one group; so were `User.find` and
+  `Product.find` ("Couldn't find User with 'id'=..." becomes "Couldn''id'=N"). v1 and v2 share
+  `normalize_message`, so changing it in place would change v1 too and break the fallback for such groups.
+  Chosen by the maintainer on 2027-01-01: a group made by rc.2 or rc.3 whose v2 changes opens a new group once,
+  and UPGRADING says so; 0.18's groups are still found through v1. Due before 1.0.0, which freezes the recipe
+  (decision 0010).
+- **REQ-188.** In the default recipe (v2), a UUID in a message shall be replaced as a whole, in either case,
+  before its digits are, so one bug whose message carries a UUID is one group. v1 shall not change, as in
+  REQ-187. `docs/PUBLIC_API.md` shall name the random values that still split a group (ULIDs, tokens, e-mail
+  addresses outside quotes).
+
+  Found the same way: 1,000 messages that differ only in an unquoted UUID gave 1,000 fingerprints, and 5 gave 5
+  groups in the app, because only the digits are replaced. `ErrorNormalizer` has the pattern, but only the
+  crash recipe uses it. Same choice and deadline as REQ-187.
+- **REQ-189.** When a job's error is captured, the stored job arguments shall hold a reference (its GlobalID)
+  to each Active Record object, inside hashes and arrays too, not its columns. An argument that has no
+  reference, such as an unsaved record, shall be stored as its class name, and the capture shall not fail.
+
+  Found 2026-12-31 by reading; reproduced 2027-01-01 in the same app: a job given a user failed, and the row's
+  `request_params` held the user's name, phone number and address in clear, through Sidekiq, `:async` and
+  `perform_now`, with `async_logging` on and off, and inside a hash or an array argument. Only the columns the
+  app's `filter_parameters` names (email, password digest, token) were hidden. `ErrorContext#extract_params`
+  calls `to_json` on `job.arguments`; by the time a job fails, Active Job has loaded the records, and a record's
+  JSON is every column. `request_params` also goes out in the generic webhook (`WebhookPayloadBuilder`) and
+  Copy for LLM (`MarkdownErrorFormatter`). An unsaved record is refused by `perform_later`; through
+  `perform_now` it was stored with its columns. In the code since v0.1.0.
+- **REQ-190.** When a Sidekiq job fails, RED shall store the job's own error (its class, message and
+  backtrace) in that error's group, whether or not Sidekiq will retry it, and for a plain Sidekiq job the job's
+  class, id, queue and retry count. It shall store nothing for `Sidekiq::JobRetry::Skip`, and store no failure
+  twice. It shall not need Sidekiq to be loaded.
+
+  Found 2027-01-01 by reading Sidekiq 8.1.8, Active Support 8.1 and rc.3; reproduced the same day with a real
+  Sidekiq (8.1.8 and 8.0.10) and Redis: two unrelated jobs with retries on (an `ArgumentError`, a
+  `NoMethodError`), as plain Sidekiq jobs and through Active Job, gave one row, `Sidekiq::JobRetry::Handled`,
+  count 2, the same fingerprint on both versions. The `NoMethodError` was stored nowhere, the `ArgumentError`
+  only as the row's cause. A job with `retry: false` was stored as its own error. `Processor#dispatch` runs
+  `JobRetry#local` inside `Sidekiq::Rails::Reloader` (`reloader.wrap(source: "job.sidekiq")`); `local`
+  schedules the retry and raises `Handled` with the real error as its cause, the executor reports what reaches
+  it, and neither Rails nor RED unwraps it. `Handled`'s frames are all Sidekiq's, so every such failure is one
+  group. A plain Sidekiq job's row also had `request_params` `{}` and user agent "Rails Application". The
+  pre-release test runs Sidekiq inline, which skips this path. The maintainer chose on 2027-01-01 to research
+  the fix's shape before building it (T183).
+- **REQ-191.** In the default recipe (v2), the values PostgreSQL writes into a constraint error's `DETAIL` line
+  (`Key (columns)=(values)`, `Failing row contains (...)`) shall be replaced, and the column names kept, so one
+  bug is one group whatever row it hit. v1 shall not change, as in REQ-187.
+
+  Found 2027-01-01 while verifying REQ-187, reproduced in the same app: `ActiveRecord::RecordNotUnique` for
+  three different duplicate e-mail addresses, raised in one method, gave three groups (`DETAIL:  Key
+  (email)=(...) already exists.`), and `ActiveRecord::NotNullViolation` a group per row. MySQL and Trilogy quote
+  the value (`Duplicate entry '...'`), so only PostgreSQL splits. Same choice and deadline as REQ-187.
+- **REQ-192.** When RED stores an error's message or cause, it shall redact a PostgreSQL `Key (column)=(value)`
+  value whose column the sensitive-data filter names, and the whole list in `Failing row contains (...)`.
+
+  Found 2027-01-01 in the same reproduction: a unique violation's stored message held the duplicate e-mail
+  address although `email` was filtered in `request_params`, and a not-null violation's held the row's e-mail
+  address and street address. `SensitiveDataFilter.filter_message` recognises `key=value` with a word character
+  before `=`; PostgreSQL writes `)=(`, and the failing row names no columns. Chosen by the maintainer on
+  2027-01-01: redact, not document only.
 
 ## Spikes (they decide requirements; no product code)
 - **S1, host conditions.** Which mechanism stores a capture through a host rollback, through prevented

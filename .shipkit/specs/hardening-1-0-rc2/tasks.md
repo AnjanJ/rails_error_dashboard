@@ -2047,6 +2047,62 @@ and chaos on the combined branch before a push.
   - Test: spec/docs examples for each changed promise (each fails before)
   - After: none
   - Done when: spec/docs → 0 failures. Due before 1.0.0.
+- [ ] **T180** v2 keeps the text around an apostrophe inside a word, and v1 doesn't change → REQ-187
+  - Files: lib/rails_error_dashboard/services/error_hash_generator.rb, services/storm_protection/gate.rb,
+    commands/flush_storm_counts.rb (its rc.1 fallback keeps v1's text), design.md and an amendment to decision
+    0010, docs/PUBLIC_API.md, docs/UPGRADING.md and its Jekyll copy, spec/services/error_hash_generator_v2_spec.rb,
+    spec/commands/log_error_identity_v2_spec.rb, a storm flush spec
+  - Test: two validation messages that differ only in the second field get two v2 fingerprints, and
+    `User.find` and `Product.find` in one method two groups (fail before); "undefined method 'name' for nil"
+    keeps its v2; for a message with an apostrophe, v1 equals a literal value recorded from rc.1's code (the REQ-5
+    example compares with `.call`, which shares the normaliser, so it can't see a v1 change), and a group stored
+    under it is found and moved to v2 by a capture and by a storm flush; the gate puts no two v2 groups in one
+    entry
+  - After: research the alternatives first, on messages taken from real Rails, PostgreSQL, MySQL and SQLite
+  - Done when: its specs → 0 failures; `bin/benchmark` records the capture and storm-check medians, the storm
+    check under 15 µs. Due before 1.0.0.
+  - Draft: a v2-only quote pattern, `/(?<!\w)'[^']*'(?!\w)/`: on 13 sample message pairs it fixed both cases,
+    for 0.1 µs a message more; a quoted value with an apostrophe inside (`'O'Brien'`) still splits.
+- [ ] **T181** v2 replaces a UUID as a whole → REQ-188
+  - Files: as T180
+  - Test: one message with two different UUIDs gives one v2 fingerprint (fails before), in lower and upper case;
+    v1 equals rc.1's recorded value; spec/docs checks that `docs/PUBLIC_API.md` names UUIDs, and what still splits
+  - After: T180 (the same lines)
+  - Done when: its specs → 0 failures; the benchmark as T180. Due before 1.0.0.
+  - Draft: `ErrorNormalizer::PATTERNS[:uuid]`, replaced first.
+- [ ] **T182** A failed job stores references to records, not their columns → REQ-189
+  - Files: lib/rails_error_dashboard/value_objects/error_context.rb, spec/value_objects/error_context_spec.rb, a
+    job spec with a real model, docs/UPGRADING.md and its Jekyll copy
+  - Test: a job given a user with a phone number fails; the row's `request_params` holds the user's GlobalID and
+    not the phone number, in sync and async capture (fails before), also inside a hash or an array argument; an
+    unsaved record (`perform_now`) stores its class name and the capture is kept; plain arguments stay readable
+  - After: research the alternatives first: `ActiveJob::Arguments.serialize` with its `_aj_*` keys removed, or a
+    walk that replaces each object that has a GlobalID
+  - Done when: its specs → 0 failures; UPGRADING says that rows stored before keep what they have until they are
+    deleted. Due before 1.0.0.
+- [ ] **T183** A failed Sidekiq job is stored as its own error → REQ-190
+  - Files: lib/rails_error_dashboard/error_reporter.rb, or a Sidekiq error handler the engine registers;
+    value_objects/error_context.rb; their specs; a pre-release phase with a real Sidekiq process and Redis
+  - Test: with a real Sidekiq and Redis, two unrelated retried jobs, plain and through Active Job, give two
+    groups of their own classes (fails before); `retry: false` is unchanged; a `Skip` stores nothing; a plain
+    job stores its class, id, queue and retry count; no failure is stored twice
+  - After: research the two shapes first, with evidence (unwrap `Handled` in `ErrorReporter#report`, compared by
+    class name; or a Sidekiq error handler, which gets the job's hash), and how Sentry and Honeybadger handle it
+  - Done when: its specs and the pre-release phase → 0 failures. Due before 1.0.0.
+- [ ] **T184** v2 replaces the values in PostgreSQL's DETAIL line → REQ-191
+  - Files: as T180
+  - Test: three `RecordNotUnique` messages that differ only in the key's value give one v2 fingerprint, two
+    constraints give two, a not-null violation's failing rows give one (fail before); an expression index's
+    `Key (lower(email::text))=(...)`; v1 unchanged
+  - After: T180; the messages taken from a real PostgreSQL (unique, foreign key, not null, check, exclusion)
+  - Done when: its specs → 0 failures; the benchmark as T180. Due before 1.0.0.
+- [ ] **T185** PostgreSQL's DETAIL values are redacted as params are → REQ-192
+  - Files: lib/rails_error_dashboard/services/sensitive_data_filter.rb, spec/services/sensitive_data_filter_spec.rb,
+    the guide that lists the shapes the filter recognises
+  - Test: a stored unique-violation message hides a filtered column's value and keeps an unfiltered one's; a
+    failing row's list is redacted whole; a cause chain's message too (fails before)
+  - After: none
+  - Done when: its specs → 0 failures. Due before 1.0.0.
 
 ## After the gate
 Release steps, not tasks: each needs the maintainer's yes.
