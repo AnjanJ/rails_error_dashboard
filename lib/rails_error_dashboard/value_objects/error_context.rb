@@ -183,6 +183,14 @@ module RailsErrorDashboard
       def job_argument(value, depth = 0)
         case value
         when *PLAIN_ARGUMENTS then value
+        # Readable, and none can hold a record's columns.
+        when ActiveSupport::Duration then value.iso8601
+        when Module then value.name || "anonymous class"
+        when Range
+          ends = [ value.begin, value.end ]
+          return value.class.name unless ends.all? { |item| PLAIN_ARGUMENTS.any? { |plain| plain === item } }
+
+          "#{value.begin}#{value.exclude_end? ? "..." : ".."}#{value.end}"
         when Hash, Array
           return Services::EncodingSanitizer::TOO_DEEP if depth >= Services::EncodingSanitizer::MAX_DEPTH
           return value.map { |item| job_argument(item, depth + 1) } if Array === value

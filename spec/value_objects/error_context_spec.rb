@@ -130,6 +130,22 @@ RSpec.describe RailsErrorDashboard::ValueObjects::ErrorContext do
           expect(stored(*plain, Customer.new(1))).to eq(JSON.parse(plain.to_json) + [ 'gid://shop/Customer/1' ])
         end
 
+        # None of these can hold a record's columns, so each stays readable.
+        it 'keep a duration, a range of plain values and a class readable (hardening-1-0-rc2/REQ-189)' do
+          from = Time.utc(2027, 1, 2)
+
+          expect(stored(5.minutes, 1..3, 1...3, (from..), ('a'..'c'), Integer, RailsErrorDashboard::ErrorLog))
+            .to eq([ 'PT5M', '1..3', '1...3', "#{from}..", 'a..c', 'Integer', 'RailsErrorDashboard::ErrorLog' ])
+          versioned = Class.new do
+            include Comparable
+            attr_reader :n
+            def initialize(n) = @n = n
+            def <=>(other) = n <=> other.n
+            def as_json(*) = { 'phone' => '+1-555-010-4477' }
+          end
+          expect(stored(versioned.new(1)..versioned.new(2))).to eq([ 'Range' ])
+        end
+
         it 'are class names where there is no reference (hardening-1-0-rc2/REQ-189)' do
           stub_const('Address', Struct.new(:street))
           stub_const('Basket', Class.new { def initialize = @phone = '+1-555-010-4477' })
