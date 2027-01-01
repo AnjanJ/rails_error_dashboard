@@ -270,6 +270,15 @@ RSpec.describe "GitHub Actions workflows" do
       expect(decide(head_ref: "fix/something", changed: "db/migrate/20990101000000_x.rb")).to eq("run=true")
     end
 
+    # Otherwise a change that breaks the upgrade test is first run on the
+    # release pull request, where it stops the release.
+    it "says yes for a pull request that changes the upgrade test itself (hardening-1-0-rc2/REQ-178)" do
+      %w[bin/pre-release-test test/pre_release/lib/upgrade_from.sh test/pre_release/chaos/phase_j_upgrade_verification.rb].each do |path|
+        expect(decide(head_ref: "fix/something", changed: path)).to eq("run=true"), path
+      end
+      expect(decide(head_ref: "fix/something", changed: "bin/pre-release-test-notes.md")).to eq("run=false")
+    end
+
     # hardening-1-0-rc2/T93. `git diff | grep -q` under pipefail: grep stops at
     # its first match, git dies writing the rest (SIGPIPE), and the pipeline
     # fails, so a matching pull request read as "no". It takes a diff longer

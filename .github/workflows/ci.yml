@@ -148,7 +148,9 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # Release PRs always run it; other PRs only when they touch migrations.
+      # Release PRs always run it; other PRs only when they touch migrations,
+      # or the upgrade test itself (hardening-1-0-rc2/REQ-178), which would
+      # otherwise first run on the release PR and stop the release there.
       #
       # The branch names reach the script as env vars rather than being
       # expanded into it, so a branch name is always data, never script text.
@@ -164,12 +166,12 @@ jobs:
           # Read whole, not piped: grep -q stops at its first match, and git
           # would die writing the rest, which pipefail turns into a "no".
           elif changed=$(git diff --name-only "origin/$BASE_REF"...HEAD) &&
-               grep -qE '^db/migrate/' <<< "$changed"; then
+               grep -qE '^(db/migrate/|bin/pre-release-test$|test/pre_release/)' <<< "$changed"; then
             echo "run=true"  >> "$GITHUB_OUTPUT"
-            echo "Migrations changed — verifying the upgrade path."
+            echo "Migrations or the upgrade test changed — verifying the upgrade path."
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "No migration changes and not a release PR — skipping."
+            echo "No migration or upgrade-test changes and not a release PR — skipping."
           fi
 
       # The benchmark's answer, for pull requests. A push to main always runs

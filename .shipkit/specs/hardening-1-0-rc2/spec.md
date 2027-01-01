@@ -1014,7 +1014,8 @@ which we know isnt working as expected"). rc.3 now adds one migration (REQ-124).
 
 - **REQ-178.** The upgrade test shall also start from the newest published prerelease, whenever it is newer than
   the newest stable release, and shall accept a prerelease as the version to start from. The release pull request's
-  Upgrade Path shall run both upgrades, and the one from the prerelease shall say so when there is none to run.
+  Upgrade Path shall run both upgrades, and the one from the prerelease shall say so when there is none to run. A pull
+  request that changes the upgrade test itself (`bin/pre-release-test`, `test/pre_release/`) shall run it too.
 
   Found 2027-01-01 at the rc.3 release (maintainer's yes, "yes to all"): `full_upgrade` starts from
   `gem list -r`, which lists stable releases only, and refuses any version but `N.N.N`. So every release

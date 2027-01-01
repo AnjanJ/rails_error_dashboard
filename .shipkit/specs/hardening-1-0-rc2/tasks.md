@@ -1988,7 +1988,7 @@ and chaos on the combined branch before a push.
   - Test: with `gem` stubbed, the newest prerelease is chosen when it is newer than the newest stable release and
     none when it is older; a failed lookup fails the run; `1.0.0.pre.rc.2` is accepted as a start and `latest` or
     `1.0` are refused; ci.yml's upgrade job runs `full_upgrade` and `full_upgrade_prerelease` under its required
-    name (each fails before)
+    name, and runs for a pull request that changes the upgrade test (each fails before)
   - After: none
   - Done when: the new specs and spec/ci -> 0 failures; `bin/pre-release-test full_upgrade_prerelease` upgrades
     rc.3 to the working copy locally; the pull request's Upgrade Path runs both. Due before 1.0.0.
