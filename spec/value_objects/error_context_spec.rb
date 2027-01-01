@@ -125,6 +125,21 @@ RSpec.describe RailsErrorDashboard::ValueObjects::ErrorContext do
       it 'sets ip_address as sidekiq_worker' do
         expect(subject.ip_address).to eq('sidekiq_worker')
       end
+
+      it 'has the job in the params, and Sidekiq as the user agent (hardening-1-0-rc2/REQ-190)' do
+        expect(JSON.parse(subject.request_params))
+          .to eq('job_class' => 'MyWorker', 'job_id' => 'xyz789', 'queue' => 'urgent', 'retry_count' => 2)
+        expect(subject.user_agent).to eq('Sidekiq Worker')
+      end
+
+      # Active Job leaves its job in the context after perform_now.
+      it 'is one job, not two, after it ran an Active Job job itself (hardening-1-0-rc2/REQ-190)' do
+        job = double('ActiveJob', class: double(name: 'InnerJob'), job_id: 'inner', queue_name: 'low', arguments: [], executions: 1)
+        both = described_class.new(context.merge(job: job))
+
+        expect(both).to have_attributes(request_url: 'Sidekiq: MyWorker', ip_address: 'sidekiq_worker', request_id: 'xyz789')
+        expect(JSON.parse(both.request_params)).to include('job_class' => 'MyWorker', 'job_id' => 'xyz789')
+      end
     end
 
     context 'with minimal context' do

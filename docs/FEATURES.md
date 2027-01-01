@@ -55,6 +55,7 @@ All optional features are disabled by default and can be toggled on/off at any t
 ### Automatic Error Capture
 - **Rails Controllers** - Catches all unhandled exceptions via Rails error reporting
 - **Background Jobs** - ActiveJob, Sidekiq, Solid Queue, Delayed Job, Resque
+- **Sidekiq jobs** - Each failure is stored as the job's own error, whether or not Sidekiq will retry it. For a job that doesn't go through ActiveJob, the error also has the job's class, id, queue and Sidekiq's retry count (empty until the first retry). A job that a Sidekiq shutdown interrupts or kills is not stored, because Sidekiq puts it back on the queue
 - **Rack Middleware** - Catches any errors that slip through
 - **Manual Logging** - API for logging custom errors from any source
 

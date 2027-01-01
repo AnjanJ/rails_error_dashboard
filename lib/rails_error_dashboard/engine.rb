@@ -176,6 +176,8 @@ module RailsErrorDashboard
 
       if RailsErrorDashboard.configuration.enable_error_subscriber
         Rails.error.subscribe(RailsErrorDashboard::ErrorReporter.new)
+        # Only the subscriber reads what it adds.
+        RailsErrorDashboard::Integrations::SidekiqJobContext.register!
       end
 
       # Subscribe to AS::Notifications for breadcrumb collection

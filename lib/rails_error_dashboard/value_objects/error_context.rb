@@ -108,8 +108,10 @@ module RailsErrorDashboard
         end
 
         return @context[:request_url] if @context[:request_url]
-        return "Background Job: #{@context[:job]&.class}" if @context[:job]
+        # A Sidekiq job comes before an Active Job job: one that ran an Active
+        # Job job with perform_now has both, and is the job that failed.
         return "Sidekiq: #{@context[:job_class]}" if @context[:job_class]
+        return "Background Job: #{@context[:job]&.class}" if @context[:job]
         return "Service: #{@context[:service]}" if @context[:service]
         return @source if @source
 
@@ -167,7 +169,7 @@ module RailsErrorDashboard
 
       def extract_user_agent
         return @context[:request]&.user_agent if @context[:request]
-        return "Sidekiq Worker" if @source&.to_s&.include?("active_job") || @context[:job]
+        return "Sidekiq Worker" if @source&.to_s&.include?("active_job") || @context[:job] || @context[:job_class]
         return @context[:user_agent] if @context[:user_agent]
 
         "Rails Application"
@@ -175,8 +177,8 @@ module RailsErrorDashboard
 
       def extract_ip_address
         return @context[:request]&.remote_ip if @context[:request]
-        return "background_job" if @context[:job]
         return "sidekiq_worker" if @context[:job_class]
+        return "background_job" if @context[:job]
         return @context[:ip_address] if @context[:ip_address]
 
         "application_layer"
@@ -235,8 +237,8 @@ module RailsErrorDashboard
         return @context[:request_id] if @context[:request_id]
 
         # From job ID (for background jobs)
-        return @context[:job]&.job_id if @context[:job]
         return @context[:jid] if @context[:jid]
+        return @context[:job]&.job_id if @context[:job]
 
         # From CurrentAttributes (if app defines Current.request_id)
         current_attributes_value(:request_id)

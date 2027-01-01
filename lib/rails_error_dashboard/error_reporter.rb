@@ -6,7 +6,7 @@
 # This catches errors from:
 # - Controllers (Rails reports unhandled request errors through its executor)
 # - Background Jobs (via ActiveJob integration)
-# - Sidekiq (via ActiveJob)
+# - Sidekiq (its own jobs, and Active Job's)
 # - Code that calls Rails.error.report or Rails.error.record
 # - Rails.error.handle blocks only when given a severity other than :warning:
 #   handle reports at :warning by default, and #report skips handled warnings
@@ -18,8 +18,16 @@
 # Based on Rails 7+ Error Reporting Guide:
 # https://guides.rubyonrails.org/error_reporting.html
 
+require "rails_error_dashboard/integrations/sidekiq_job_context"
+
 module RailsErrorDashboard
   class ErrorReporter
+    # Set on each exception RED takes, so that a Sidekiq job's error the job
+    # reported itself isn't stored again when Sidekiq's signal carries it here.
+    # Rails marks what it has reported too, and can't tell: the signal is a new
+    # exception, and its mark is also on a warning RED skips.
+    TAKEN_IVAR = :@_red_taken
+
     def report(error, handled:, severity:, context:, source: nil)
       # Skip low-severity warnings
       return if handled && severity == :warning
@@ -33,6 +41,14 @@ module RailsErrorDashboard
       # CRITICAL: Wrap entire process in rescue to ensure failures don't break the app
       begin
         Thread.current[:rails_error_dashboard_logging] = true
+
+        # A failed Sidekiq job arrives as Sidekiq's signal, not as its own
+        # error (hardening-1-0-rc2/REQ-190).
+        job_error = Integrations::SidekiqJobContext.job_error(error)
+        return if job_error.nil?
+        return if !job_error.equal?(error) && job_error.instance_variable_defined?(TAKEN_IVAR)
+
+        error = job_error
 
         # Enrich context with request data from Thread.current when available.
         # Rails internals (ActionDispatch::Executor) report errors with
@@ -60,7 +76,10 @@ module RailsErrorDashboard
           Thread.current[:rails_error_dashboard_reported_errors].add(error.object_id)
         end
 
+        error.instance_variable_set(TAKEN_IVAR, true) unless error.frozen?
+
         # Extract context information
+        context = Integrations::SidekiqJobContext.add_running_job(context)
         error_context = ValueObjects::ErrorContext.new(context, source)
 
         # Log to our error dashboard using Command
