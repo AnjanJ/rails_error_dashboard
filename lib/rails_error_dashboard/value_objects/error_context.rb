@@ -215,10 +215,22 @@ module RailsErrorDashboard
 
       def extract_user_agent
         return @context[:request]&.user_agent if @context[:request]
-        return "Sidekiq Worker" if @source&.to_s&.include?("active_job") || @context[:job] || @context[:job_class]
+        # A plain Sidekiq job (hardening-1-0-rc2/REQ-190); an Active Job names
+        # its adapter, whichever it is (hardening-1-0-rc2/REQ-186, M8).
+        return "Sidekiq Worker" if @context[:job_class]
+        return active_job_user_agent(@context[:job]) if @context[:job]
+        return "Active Job" if @source&.to_s&.include?("active_job")
         return @context[:user_agent] if @context[:user_agent]
 
         "Rails Application"
+      end
+
+      def active_job_user_agent(job)
+        # A host can put any object in context[:job], not only an Active Job.
+        adapter = job.class.queue_adapter_name if job.class.respond_to?(:queue_adapter_name)
+        adapter.present? ? "Active Job (#{adapter})" : "Active Job"
+      rescue StandardError
+        "Active Job"
       end
 
       def extract_ip_address

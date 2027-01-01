@@ -71,7 +71,7 @@ RSpec.describe RailsErrorDashboard::ValueObjects::ErrorContext do
     context 'with background job context' do
       let(:job) do
         double('ActiveJob',
-          class: double(name: 'TestJob'),
+          class: double(name: 'TestJob', queue_adapter_name: 'async'),
           job_id: 'abc123',
           queue_name: 'default',
           arguments: [ 1, 2, 3 ],
@@ -93,8 +93,14 @@ RSpec.describe RailsErrorDashboard::ValueObjects::ErrorContext do
         expect(params['queue']).to eq('default')
       end
 
-      it 'sets user_agent as Sidekiq Worker' do
-        expect(subject.user_agent).to eq('Sidekiq Worker')
+      # Any adapter, not only Sidekiq (hardening-1-0-rc2/REQ-186, M8).
+      it 'names Active Job and its adapter as the user agent (hardening-1-0-rc2/REQ-186)' do
+        expect(subject.user_agent).to eq('Active Job (async)')
+      end
+
+      it 'names Active Job alone when its adapter is unknown (hardening-1-0-rc2/REQ-186)' do
+        allow(job.class).to receive(:queue_adapter_name).and_raise(NoMethodError)
+        expect(subject.user_agent).to eq('Active Job')
       end
 
       it 'sets ip_address as background_job' do
