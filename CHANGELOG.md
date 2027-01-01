@@ -27,6 +27,167 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 * release as 1.0.0-rc.3 ([#409](https://github.com/AnjanJ/rails_error_dashboard/issues/409)) ([9e1e54e](https://github.com/AnjanJ/rails_error_dashboard/commit/9e1e54e22bba4b47dfe0147ea18835186db114b4)), refs [#402](https://github.com/AnjanJ/rails_error_dashboard/issues/402) [#374](https://github.com/AnjanJ/rails_error_dashboard/issues/374)
 
+<!-- demo-summary: Third release candidate for 1.0: queries that stay flat as data grows, and rc.2's known defects fixed -->
+
+### Upgrade instructions
+
+This is the third release candidate for 1.0. It began with a report from a user who ran rc.2 under
+Prosopite and Bullet ([discussion #402](https://github.com/AnjanJ/rails_error_dashboard/discussions/402)).
+It fixes what they found, and every other defect found in rc.2 since, by a performance test and further
+review. Like rc.1 and rc.2, it needs **Rails 7.2 or newer and Ruby 3.3 or newer**. Bundler takes a prerelease only when the
+Gemfile names one, so name it exactly:
+
+```ruby
+gem "rails_error_dashboard", "1.0.0.pre.rc.3"
+```
+
+From 0.18.x, follow [0.x to 1.0](https://github.com/AnjanJ/rails_error_dashboard/blob/main/docs/UPGRADING.md#0x-to-10)
+first. Then, from 0.18.x, rc.1 or rc.2:
+
+```sh
+bundle update rails_error_dashboard
+bin/rails generate rails_error_dashboard:install --no-interactive
+bin/rails db:migrate
+bin/rails rails_error_dashboard:verify
+```
+
+The installer copies one new migration, **`add_counted_occurrences_to_cascade_patterns`**, on every
+database: two columns on `rails_error_dashboard_cascade_patterns`, `parent_occurrences` and
+`counted_until`. If you schedule `RailsErrorDashboard::CascadeDetectionJob`, run it hourly with
+`lookback_hours: 24`.
+
+Every change below that can need something of you is also in
+[What behaves differently](https://github.com/AnjanJ/rails_error_dashboard/blob/main/docs/UPGRADING.md#what-behaves-differently),
+marked "from 1.0.0-rc.3".
+
+### What changes from rc.2
+
+**Queries**
+- **Dashboard pages run the same statements whatever the data size.** Five pages ran more with each
+  platform, version, git SHA, error type or user. With five of each, the Overview ran 138 statements and
+  now runs 54, Platform Comparison 113 and now 26, Correlation 80 and now 28 (measured in #405).
+- **Jobs, flushes and batch actions no longer read once for each entry**: the baseline calculation,
+  cascade detection, the storm flush, the flushes of missing translations, Rack::Attack events and
+  swallowed exceptions, occurrence retention, batch resolve, mute and unmute, and four rake tasks. A storm
+  flush of a thousand new fingerprints ran four thousand SELECTs in one transaction.
+- **Capturing a new error runs one SELECT fewer**: 4 with default settings, 5 with a user id. An error seen
+  before still runs 3. Storing an occurrence's context runs 1 SELECT where it ran 3. On `load_defaults`
+  below 7.1, a save of an error no longer reads its application again.
+- **Less memory in the big reads.** On PostgreSQL, the baseline calculation over a million occurrences
+  peaked 57 MB above its start, where it took 1,164 MB; the Releases page, over 365 days and 50,000
+  groups, takes 153 ms and 28 MB, where it took 1,417 ms and 402 MB.
+- If you run Prosopite or Bullet,
+  [Running Prosopite or Bullet in Your App](https://github.com/AnjanJ/rails_error_dashboard/blob/main/docs/guides/DATABASE_OPTIMIZATION.md#running-prosopite-or-bullet-in-your-app)
+  names the statements RED repeats on purpose and gives the `allow_stack_paths` that let you open every
+  page in raise mode.
+
+**Cascades**
+- **A cascade's probability is a share**: how many of the earlier error's occurrences the later one
+  followed, from 0% to 100%, and the error page shows both numbers. Before, a cascade that happened every
+  time fell to 52% and then 36% over three hourly runs, and one could show over 100%. A pair is stored
+  only when it is seen more often than chance would give, and overlapping windows no longer count twice.
+- Those figures can't be converted: cascades detected before the upgrade are hidden, each comes back once
+  detection finds its pair again, and the rest are deleted after 30 days. `lookback_hours` defaults to 24.
+  Until `db:migrate` has run, detection logs one line and does nothing. See
+  [Error Cascades](https://github.com/AnjanJ/rails_error_dashboard/blob/main/docs/features/ADVANCED_ERROR_GROUPING.md#error-cascades).
+
+**Grouping**
+- **Code beside the app in a release directory keeps its groups across deploys.** This concerns an app
+  whose `Rails.root` is below the directory each deploy creates, as in a monorepo. An error raised in an
+  engine, a path gem or a script outside the app started a new group on every deploy. The deploy that
+  brings the upgrade starts those groups once more, and later ones don't. See
+  [Grouping](https://github.com/AnjanJ/rails_error_dashboard/blob/main/docs/PUBLIC_API.md#grouping).
+- **An error is one group whether it arrives live or with its backtrace as text**, when its code is
+  reached through a symlink, such as a script loaded through Capistrano's `current/`.
+- **An engine's lines in a backtrace name the engine**, as `../../engines/bill/app/models/invoice.rb`, and
+  View Source and the repository link open the engine's file, not your app's file of the same name.
+- **A backtrace queued by one release and stored by a worker on the next keeps the first release's
+  paths.**
+
+**Capture**
+- **Deletes no longer leave a group stripped of its occurrences.** A delete claims its groups first; a
+  capture that a group being deleted refuses is stored. On MySQL, a capture outlasts repeated deadlocks
+  within `capture_connection_timeout`.
+- **On SQLite before Rails 8, every RED write goes through one transaction that waits for a busy
+  database**, so far fewer captures are lost under heavy writes.
+  [Several writers at once](https://github.com/AnjanJ/rails_error_dashboard/blob/main/docs/guides/DATABASE_OPTIMIZATION.md#several-writers-at-once)
+  gives the measured losses and two setups that lost none.
+- **Storm flushes running at once keep each other's counts**, and take their groups in one order, so
+  they no longer deadlock each other. A flush that fails logs the counts it lost.
+- **On Rails 7.2, RED's own jobs reach the queue at once**, as on 8.0 and 8.1. Rails 7.2 held them until
+  your commit with most queue adapters, so a rollback dropped them. Your own jobs keep your setting.
+- **Live updates**: a capture makes no cache call for them; after a failed or slow publish they pause for
+  60 s; a failing cable adapter is never captured and broadcast in a loop.
+- **Breadcrumbs hold your app's activity only**: RED's own cache reads and queries stay off them, and
+  your code that RED calls, such as plugins, callbacks, `dashboard_actor` and `custom_fingerprint`,
+  stays on them.
+- **RED boots in an app without Active Job or Action Mailer**, such as one made with
+  `rails new --minimal`, and saves each error during the request there.
+- **Slack alerts are sent in an app with no `User` class.** An error with a user id raised and its alert
+  was dropped.
+- **Two flushes of one counter at once no longer lose a count** (Rack::Attack events, swallowed
+  exceptions), and one group with no platform no longer stops the day's baseline calculation.
+
+**Crashes** (with `enable_crash_capture` on)
+- **An app imports only its own crash files.** Before, the first app on a machine to boot imported every
+  app's crashes. **Only the user that wrote a crash file can read it**, so a job worker that runs as
+  another user no longer imports the web server's crashes; the web server does, on its next boot.
+- **A crash is stored under the environment that raised it**, so the environment filter finds it, and a
+  crash seen in two environments makes two groups.
+- **An engine's crash is no longer in the group of your app's file of the same name.**
+- A crash file is written whole, imported once even when it can't be deleted, and never overwritten by a
+  later one. The crash grouping recipe is stable for all of 1.x. See
+  [Process Crash Capture](https://github.com/AnjanJ/rails_error_dashboard/blob/main/docs/FEATURES.md#process-crash-capture-v040).
+
+**The dashboard**
+- **A cache error is a miss on every page**, not a failed page.
+- **Long text, a NUL byte or a huge issue number in a form gets a message**, instead of an HTTP 500.
+- **Error pages and the pager keep the session's language**, and every count and decimal follows the
+  dashboard's language, in its pages, flash messages and emails, and in chat and issue messages.
+- **A batch delete or retention run that stops part way says how many errors went**, and the retention
+  task's preview counts everything it prunes. The release timeline and webhooks ignore groups being
+  deleted.
+- A release stored with invalid bytes lists its git SHAs. On SQLite, counts by day and hour, release
+  times and swallowed-exception times no longer move by your `Time.zone`'s offset.
+- On Rails 7.2, the AI helper sends one request per question, where it sent two, and its answer streams.
+
+**What you may notice**
+- **`config.user_model` decides what an error's user is**, whatever the model is called. Left unset, it
+  is `User` when your app has one, and the error page, the Slack alert and the lists of users read
+  e-mails from that model. It is read when RED's models load, so set it in the initializer.
+- The error page shows "User ID: n" for a user that has no e-mail.
+- Storm counts queued before the upgrade keep the server's full path, once, for the jobs waiting in the
+  queue during that deploy. Grouping is not affected.
+- Platform resolution times are the average over a platform's errors, rounded once, so a figure's last
+  decimal can differ from rc.2's. A version's platforms and a git SHA's versions are sorted without regard
+  to case.
+- `rails_error_dashboard:backfill_application` prints a dot for each 1,000 rows, and no longer raises
+  after a backfill that takes under 5 ms.
+
+### Known limits
+
+These are kept on purpose and documented:
+- Two deletes of the same errors at the same time can both announce them, and a batch delete can fail on
+  a MySQL deadlock under heavy capture load; it tries once more and then says how many errors went. See
+  [Limits](https://github.com/AnjanJ/rails_error_dashboard/blob/main/docs/guides/BATCH_OPERATIONS.md#limits).
+- A deleted error that happens again can open a new issue.
+- On MySQL, a capture's deadlock retries start within `capture_connection_timeout`; a lock held past it
+  can lose a first capture. See
+  [A Deadlock on MySQL](https://github.com/AnjanJ/rails_error_dashboard/blob/main/docs/TROUBLESHOOTING.md#a-deadlock-on-mysql).
+- On SQLite before Rails 8, heavy host writes can still lose captures at the default 0.1 s wait; the guide
+  above gives the figures and the setups that lose none.
+- The new and changed translations have had no review by a native speaker. Corrections are welcome.
+
+### Tested upgrades
+
+An app on rc.2 was upgraded to this release, in production mode, on SQLite, PostgreSQL and MySQL, and
+one on 0.18.1 on SQLite: every check passed, and on PostgreSQL and MySQL the new columns were there
+afterwards. rc.3's own suites passed on SQLite, PostgreSQL and MySQL and on Rails 7.2, 8.0 and 8.1.
+
+### Try it
+
+1.0.0 is planned for 2027-01-15. If something breaks, or behaves differently from rc.2, please open an issue.
+
 ## [1.0.0-rc.2](https://github.com/AnjanJ/rails_error_dashboard/compare/rails_error_dashboard/v1.0.0-rc.1...rails_error_dashboard/v1.0.0-rc.2) (2026-12-08)
 
 
