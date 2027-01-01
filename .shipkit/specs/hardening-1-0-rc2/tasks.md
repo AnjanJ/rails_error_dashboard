@@ -1996,12 +1996,22 @@ and chaos on the combined branch before a push.
     full suites SQLite 9,324, PostgreSQL 9,287, MySQL 9,289, Rails 7.2 9,350, 0 failures; the PR's Upgrade Path ran
     0.18.1 -> branch and 1.0.0.pre.rc.3 -> branch, 168 of 168 each.
 
-- [ ] **T172** A capture in a host transaction reads no queue it doesn't use → REQ-179
-  - Files: lib/rails_error_dashboard/services/system_health_snapshot.rb, a spec, the host-conditions chaos phase
-  - Test: on PostgreSQL, a capture inside a host transaction with system health on, Solid Queue loaded and not
-    the adapter, no queue tables: the host's transaction commits (fails before); Job Health names the adapter in use
-  - After: research the alternatives first (the adapter in use; a savepoint; reading after the transaction)
-  - Done when: the spec on SQLite, PostgreSQL and MySQL → 0 failures. Due before 1.0.0.
+- [ ] **T172** A capture in a host transaction runs no statement there → REQ-179
+  - Files: lib/rails_error_dashboard/services/system_health_snapshot.rb, commands/log_error.rb,
+    services/capture_write_guard.rb, services/storm_protection/gate.rb, docs/guides/CONFIGURATION.md (and its
+    Jekyll copy), specs, the host-conditions chaos phase
+  - Test: on SQLite, PostgreSQL and MySQL, a capture inside a host transaction with system health on runs no RED
+    statement before the commit, and the stored row has the queue counts (fails before on each); on PostgreSQL
+    the host's transaction commits with Solid Queue loaded and not the adapter, with its tables missing, and with
+    a permission error on the adapter in use; Job Health names the adapter in use; a storm flush due inside a
+    host transaction runs no statement there and keeps its counts through a rollback; a `joinable: false`
+    transaction counts as open
+  - After: researched 2027-01-01 (spec.md, REQ-179): the adapter in use (`ActiveJob::Base.queue_adapter_name`,
+    with plain Sidekiq by `defined?(::Sidekiq::Stats)`), no count while a transaction is open (the cache served,
+    a skip never cached), the counts taken when the capture is written, under `CaptureWriteGuard.lease`, stopping
+    at the first failure. Queue-stats specs need `use_transactional_tests = false`
+  - Done when: its specs on SQLite, PostgreSQL and MySQL → 0 failures; `bin/benchmark` keeps the snapshot and
+    capture budgets. Due before 1.0.0.
 - [x] **T173** Flash messages show → REQ-180
   - Files: app/views/layouts/rails_error_dashboard.html.erb, a system spec
   - Test: a system spec sees the toast after Send Test Error and after a refused batch action (fails before)
@@ -2024,7 +2034,9 @@ and chaos on the combined branch before a push.
 - [ ] **T175** Send Test Error goes through the app's capture path → REQ-182
   - Files: app/controllers/rails_error_dashboard/errors_controller.rb, its request spec
   - Test: under `async_logging`, the button enqueues the capture job and logs no capture failure (fails before)
-  - After: none
+  - After: research first (maintainer, 2027-01-01): with the capture queued, the button's second click within 24
+    hours gets no notification unless the job is told to send one; today that works only through the
+    synchronous fallback. Its own pull request, not T173's
   - Done when: its spec → 0 failures. Due before 1.0.0.
 - [ ] **T176** Rack::Attack events are written when idle and at a graceful stop, or the guide says they aren't → REQ-183
   - Files: lib/rails_error_dashboard/services/rack_attack_tracker.rb and engine.rb, or docs/guides/CONFIGURATION.md
@@ -2103,6 +2115,12 @@ and chaos on the combined branch before a push.
     failing row's list is redacted whole; a cause chain's message too (fails before)
   - After: none
   - Done when: its specs → 0 failures. Due before 1.0.0.
+- [ ] **T186** A page's JavaScript error fails its system spec → REQ-193
+  - Files: spec/support/capybara.rb, spec/system/browser_options_spec.rb, whatever each uncovered error needs
+  - Test: an example that raises a JavaScript error on a dashboard page fails (passes before); every system spec
+    passes with the option on
+  - After: T173 merged (the flash error would fail every page with a flash)
+  - Done when: spec/system → 0 failures on SQLite, and the system specs' CI row green. Due before rc.4.
 
 ## After the gate
 Release steps, not tasks: each needs the maintainer's yes.

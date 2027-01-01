@@ -1022,15 +1022,29 @@ which we know isnt working as expected"). rc.3 now adds one migration (REQ-124).
   candidate's Upgrade Path started from 0.18.1, and no run had upgraded an rc.2 app to rc.3; rc.3 -> 1.0.0 would
   go untested the same way. Checked by hand for rc.3: rc.2 -> rc.3 on SQLite, PostgreSQL and MySQL, 168 of 168 each.
 
-- **REQ-179.** While a capture runs inside a host transaction, RED shall run no statement there that can fail:
-  system health shall read the queue statistics of the adapter in use only, and no failed read shall abort the
-  host's transaction, on any adapter.
+- **REQ-179.** While a capture runs inside a host transaction, RED shall run no statement there that can fail,
+  unless `isolate_capture_writes` is off, when only RED's own writes run there: system health shall read the
+  queue statistics of the adapter in use only, and no failed read shall abort the host's transaction, on any
+  adapter.
 
   Found 2027-01-01 by the local rc.3 QA (`tasks/rc3-qa/FINDINGS.md`, D1), reproduced: a new Rails 8.1 app in
   development (`:async`, solid_queue loaded, no `solid_queue_*` tables) with `enable_system_health` on. A capture
   inside `Widget.transaction` counted Solid Queue's tables; PostgreSQL aborted the transaction, the host's rows
   rolled back and its next insert raised `PG::InFailedSqlTransaction`. Off, the same transaction commits. In rc.2
   too. Job Health names `solid_queue` with blank counts in that setup, from the same check.
+
+  Researched 2027-01-01 (Rails 7.2, 8.0 and 8.1; PostgreSQL 19, MySQL 26.10, SQLite 3.55): the five counts are
+  the only statements RED runs inside the host's transaction by default. Choosing the adapter in use is needed but
+  not enough: on the adapter in use, a statement timeout, a permission error, a lock timeout or missing tables
+  still lost the host's transaction on PostgreSQL, and on MySQL under SERIALIZABLE a count deadlocked with a
+  delete, and MySQL rolled back the host's earlier rows. A savepoint failed there too; a table check covered
+  missing tables only. What held in every case: no count while the host's or the queue's connection has a
+  transaction open, and the counts taken when the capture, which already waits for the host's transaction, is
+  written. The same research found the storm gate enqueueing its flush job inside the host's transaction: with
+  Solid Queue in the host's database, missing tables lost the transaction on PostgreSQL, and a host rollback
+  dropped the buffered counts. `CaptureWriteGuard.transaction_open?` missed a `joinable: false` transaction. The
+  maintainer chose on 2027-01-01 to exempt RED's own writes when `isolate_capture_writes` is off, as the
+  configuration guide shall say.
 - **REQ-180.** Every flash message the dashboard sets shall be shown. Found the same day (D2): `showToast` is
   defined in a `DOMContentLoaded` handler and called by the flash script while the page parses, so every message
   raises `ReferenceError` and none appears. Since v0.6.0 or earlier.
@@ -1120,6 +1134,11 @@ which we know isnt working as expected"). rc.3 now adds one migration (REQ-124).
   address and street address. `SensitiveDataFilter.filter_message` recognises `key=value` with a word character
   before `=`; PostgreSQL writes `)=(`, and the failing row names no columns. Chosen by the maintainer on
   2027-01-01: redact, not document only.
+- **REQ-193.** A JavaScript error raised on a dashboard page during a system spec shall fail that spec.
+
+  Found 2027-01-01 while building T173: the `red_cuprite` driver leaves Cuprite's `js_errors` off, so the
+  `ReferenceError` every flash raised (REQ-180, since v0.6.0 or earlier) never failed an example. Accepted by the
+  maintainer on 2027-01-01, in its own pull request before rc.4, each error it uncovers fixed at its cause.
 
 ## Spikes (they decide requirements; no product code)
 - **S1, host conditions.** Which mechanism stores a capture through a host rollback, through prevented
