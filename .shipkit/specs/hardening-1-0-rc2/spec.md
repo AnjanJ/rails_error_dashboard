@@ -1021,6 +1021,40 @@ which we know isnt working as expected"). rc.3 now adds one migration (REQ-124).
   candidate's Upgrade Path started from 0.18.1, and no run had upgraded an rc.2 app to rc.3; rc.3 -> 1.0.0 would
   go untested the same way. Checked by hand for rc.3: rc.2 -> rc.3 on SQLite, PostgreSQL and MySQL, 168 of 168 each.
 
+- **REQ-179.** While a capture runs inside a host transaction, RED shall run no statement there that can fail:
+  system health shall read the queue statistics of the adapter in use only, and no failed read shall abort the
+  host's transaction, on any adapter.
+
+  Found 2027-01-01 by the local rc.3 QA (`tasks/rc3-qa/FINDINGS.md`, D1), reproduced: a new Rails 8.1 app in
+  development (`:async`, solid_queue loaded, no `solid_queue_*` tables) with `enable_system_health` on. A capture
+  inside `Widget.transaction` counted Solid Queue's tables; PostgreSQL aborted the transaction, the host's rows
+  rolled back and its next insert raised `PG::InFailedSqlTransaction`. Off, the same transaction commits. In rc.2
+  too. Job Health names `solid_queue` with blank counts in that setup, from the same check.
+- **REQ-180.** Every flash message the dashboard sets shall be shown. Found the same day (D2): `showToast` is
+  defined in a `DOMContentLoaded` handler and called by the flash script while the page parses, so every message
+  raises `ReferenceError` and none appears. Since v0.6.0 or earlier.
+- **REQ-181.** The Releases page and the README shall agree on what it needs: the README says it works with
+  `app_version` or `git_sha` set, and the page reads `app_version` only, so an app with only a SHA (auto-detected
+  on Heroku and Render) sees "No Release Data Found" (D3). The maintainer chooses: releases by SHA, or the README.
+- **REQ-182.** Send Test Error shall take the capture path the app's settings choose, its job under
+  `async_logging`, and log no capture failure (D4: the raw request in its context can't be serialized, so it
+  always falls back to a synchronous write, and passes with no worker running).
+- **REQ-183.** Rack::Attack events buffered on a server thread shall be written within
+  `rack_attack_flush_interval` while the app is idle, and at a graceful stop; or the guide shall state the loss
+  (D5: a worker's buffer is flushed only by a later request on that thread, and `at_exit` runs after Puma has
+  joined its workers; reproduced 4 of 4 stops). The maintainer chooses. The missing-translations guide states
+  the same limit whichever is chosen.
+- **REQ-184.** Without the optional `browser` gem, the error page shall show the browser details RED can parse
+  itself and log nothing for each view; any line it does log shall follow `log_level` (D6).
+- **REQ-185.** Research: reproduce "Failed to broadcast new error: undefined method 'error_path'" on a boot crash
+  import with live updates on (D7, seen once), before a requirement is written.
+- **REQ-186.** The docs and the installer shall say what RED does: `/red/health`, not `/error_dashboard/health`
+  (README); live updates listed as opt-in, not "Always ON" (installer); how `user_id` is found (README's
+  `current_user`); that Rails doesn't report the exceptions it turns into 4xx pages in production (FEATURES);
+  that `verify` checks tables, not pending migrations, or it checks them (UPGRADING); comments come from mute and
+  snooze reasons (README); Telegram among QUICKSTART's channels; a job error's user agent names its adapter
+  (M1 to M8). Each item is checked against the code before it is changed.
+
 ## Spikes (they decide requirements; no product code)
 - **S1, host conditions.** Which mechanism stores a capture through a host rollback, through prevented
   writes and past a starved pool, on SQLite, PostgreSQL and MySQL, under Rails 7.2, 8.0 and 8.1; what it

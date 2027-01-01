@@ -1993,6 +1993,49 @@ and chaos on the combined branch before a push.
   - Done when: the new specs and spec/ci -> 0 failures; `bin/pre-release-test full_upgrade_prerelease` upgrades
     rc.3 to the working copy locally; the pull request's Upgrade Path runs both. Due before 1.0.0.
 
+- [ ] **T172** A capture in a host transaction reads no queue it doesn't use → REQ-179
+  - Files: lib/rails_error_dashboard/services/system_health_snapshot.rb, a spec, the host-conditions chaos phase
+  - Test: on PostgreSQL, a capture inside a host transaction with system health on, Solid Queue loaded and not
+    the adapter, no queue tables: the host's transaction commits (fails before); Job Health names the adapter in use
+  - After: research the alternatives first (the adapter in use; a savepoint; reading after the transaction)
+  - Done when: the spec on SQLite, PostgreSQL and MySQL → 0 failures. Due before 1.0.0.
+- [ ] **T173** Flash messages show → REQ-180
+  - Files: app/views/layouts/rails_error_dashboard.html.erb, a system spec
+  - Test: a system spec sees the toast after Send Test Error and after a refused batch action (fails before)
+  - After: none
+  - Done when: spec/system → 0 failures. Due before 1.0.0.
+- [ ] **T174** The Releases page and the README agree → REQ-181
+  - Files: lib/rails_error_dashboard/queries/release_timeline.rb or README.md, per the maintainer's choice
+  - Test: with only `git_sha` set, what the README says is what the page shows (fails before)
+  - After: the maintainer's choice
+  - Done when: its spec → 0 failures. Due before 1.0.0.
+- [ ] **T175** Send Test Error goes through the app's capture path → REQ-182
+  - Files: app/controllers/rails_error_dashboard/errors_controller.rb, its request spec
+  - Test: under `async_logging`, the button enqueues the capture job and logs no capture failure (fails before)
+  - After: none
+  - Done when: its spec → 0 failures. Due before 1.0.0.
+- [ ] **T176** Rack::Attack events are written when idle and at a graceful stop, or the guide says they aren't → REQ-183
+  - Files: lib/rails_error_dashboard/services/rack_attack_tracker.rb and engine.rb, or docs/guides/CONFIGURATION.md
+  - Test: per the maintainer's choice; the guide's promise and a Puma stop with events pending agree (fails before)
+  - After: research the alternatives first; the maintainer's choice
+  - Done when: its spec and a chaos check → 0 failures. Due before 1.0.0.
+- [ ] **T177** Browser details without the `browser` gem, and no warning per view → REQ-184
+  - Files: app/helpers/rails_error_dashboard/user_agent_helper.rb, its spec
+  - Test: without the gem, a Chrome user agent shows its browser and logs nothing (fails before)
+  - After: none
+  - Done when: its spec → 0 failures. Due before 1.0.0.
+- [ ] **T178** Research: the broadcast error on a crash import → REQ-185
+  - Files: .shipkit/research/
+  - Test: none; a reproduction or a recorded attempt that couldn't reproduce it
+  - After: none
+  - Done when: the maintainer has read it. Due before 1.0.0.
+- [ ] **T179** The docs and the installer say what RED does → REQ-186
+  - Files: README.md, docs/FEATURES.md, docs/QUICKSTART.md, docs/UPGRADING.md, the install generator, the Jekyll
+    copies; lib/rails_error_dashboard/value_objects/error_context.rb for the user agent
+  - Test: spec/docs examples for each changed promise (each fails before)
+  - After: none
+  - Done when: spec/docs → 0 failures. Due before 1.0.0.
+
 ## After the gate
 Release steps, not tasks: each needs the maintainer's yes.
 
