@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.0-rc.3](https://github.com/AnjanJ/rails_error_dashboard/compare/rails_error_dashboard/v1.0.0-rc.2...rails_error_dashboard/v1.0.0-rc.3) (2027-01-01)
+
+
+### 🐛 Bug Fixes
+
+* a capture reads no row it already holds, RED reads the same on older load_defaults, and a Slack alert no longer fails where the host has no User class ([#407](https://github.com/AnjanJ/rails_error_dashboard/issues/407)) ([d8cf0e0](https://github.com/AnjanJ/rails_error_dashboard/commit/d8cf0e066d1e318fda379e4270e130d97dc7ec86))
+* grouping across symlinks and deploys, deletes that claim first, captures that survive deadlocks, and the rest of rc.3's known defects ([#418](https://github.com/AnjanJ/rails_error_dashboard/issues/418)) ([8614332](https://github.com/AnjanJ/rails_error_dashboard/commit/86143326c647095f55f7bd0d3d9fa555f9a6a137))
+* jobs, flushes and batch actions read the same whatever the number of entries, and two flushes at once no longer lose a count ([#406](https://github.com/AnjanJ/rails_error_dashboard/issues/406)) ([d167e1e](https://github.com/AnjanJ/rails_error_dashboard/commit/d167e1eae29bb5d082d73381282e3c1d8d42f079))
+* the pages that list users show e-mails from ::User when user_model is unset ([#408](https://github.com/AnjanJ/rails_error_dashboard/issues/408)) ([1a2d2f4](https://github.com/AnjanJ/rails_error_dashboard/commit/1a2d2f401e9391da49591bb8ac28fea8caf8972b))
+* the smoke test checks the CDN tags the layout loads, and runs every check ([#399](https://github.com/AnjanJ/rails_error_dashboard/issues/399)) ([1111de1](https://github.com/AnjanJ/rails_error_dashboard/commit/1111de1dd035f4b0fe7af49249ebce3294a1dbe8))
+
+
+### ⚡ Performance
+
+* dashboard pages run the same queries whatever the data size, and a spec keeps it so ([#405](https://github.com/AnjanJ/rails_error_dashboard/issues/405)) ([7449ee8](https://github.com/AnjanJ/rails_error_dashboard/commit/7449ee8f548aa2f7e99da758033bec84da829f49))
+* fixes from the pre-release performance test ([#417](https://github.com/AnjanJ/rails_error_dashboard/issues/417)) ([ef53deb](https://github.com/AnjanJ/rails_error_dashboard/commit/ef53debe32943ca405fc2686b1af33c2114a5fed))
+
+
+### 🧹 Maintenance
+
+* release as 1.0.0-rc.3 ([#409](https://github.com/AnjanJ/rails_error_dashboard/issues/409)) ([9e1e54e](https://github.com/AnjanJ/rails_error_dashboard/commit/9e1e54e22bba4b47dfe0147ea18835186db114b4)), refs [#402](https://github.com/AnjanJ/rails_error_dashboard/issues/402) [#374](https://github.com/AnjanJ/rails_error_dashboard/issues/374)
+
 ## [1.0.0-rc.2](https://github.com/AnjanJ/rails_error_dashboard/compare/rails_error_dashboard/v1.0.0-rc.1...rails_error_dashboard/v1.0.0-rc.2) (2026-12-08)
 
 
