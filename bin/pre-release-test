@@ -25,6 +25,8 @@ set -uo pipefail
 #   bin/pre-release-test full_multi_app    # Two apps sharing one DB
 #   bin/pre-release-test full_solid_queue  # Async via SolidQueue adapter
 #   bin/pre-release-test full_upgrade      # latest published → working copy upgrade
+#   bin/pre-release-test full_upgrade_prerelease  # the newest prerelease → working copy,
+#                                          # while it is newer than the latest release
 #   UPGRADE_FROM_VERSION=0.1.38 UPGRADE_DATABASE=postgresql \
 #     UPGRADE_DATABASE_URL=postgres://user:pass@host/db bin/pre-release-test full_upgrade
 #                                          # from a chosen release, on a database
@@ -59,6 +61,8 @@ TEMPLATES_DIR="$GEM_DIR/test/pre_release/templates"
 
 # start_server, stop_server, and the EXIT trap that stops what is left running
 source "$GEM_DIR/test/pre_release/lib/server.sh"
+# latest_published_version, latest_prerelease_version, valid_upgrade_from_version
+source "$GEM_DIR/test/pre_release/lib/upgrade_from.sh"
 CHAOS_DIR="$GEM_DIR/test/pre_release/chaos"
 # Everything this run writes is in here: apps, results and logs. mktemp, so no
 # other run, now or earlier, has the same one (hardening-1-0-rc2/REQ-140).
@@ -78,20 +82,6 @@ sed_i() {
   else
     sed -i '' "$@"       # BSD
   fi
-}
-
-# Latest rails_error_dashboard published to RubyGems.
-#
-# The upgrade test used to hardcode a from-version, which silently rotted: it
-# kept proving an upgrade path no user would ever take (and one that predated
-# most of the schema). Resolving it at runtime means the test always exercises
-# "current release -> this working copy", which is the only upgrade that
-# actually happens, and it never needs bumping by hand.
-latest_published_version() {
-  local v
-  v="$(gem list -r --exact rails_error_dashboard 2>/dev/null \
-       | sed -n 's/^rails_error_dashboard (\([^,)]*\).*/\1/p' | head -1)"
-  echo "$v"
 }
 
 # Colors
@@ -1195,8 +1185,8 @@ test_full_upgrade() {
     return 1
   fi
 
-  if ! [[ "$from_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    log_error "UPGRADE_FROM_VERSION must be a published release like 0.1.38, not '${from_version}'."
+  if ! valid_upgrade_from_version "$from_version"; then
+    log_error "UPGRADE_FROM_VERSION must be a published version like 0.1.38 or 1.0.0.pre.rc.3, not '${from_version}'."
     echo "0:1:ERR" >> "$RESULTS_FILE"
     return 1
   fi
@@ -1309,6 +1299,29 @@ test_full_upgrade() {
   run_chaos_tests "$app_dir" \
     "$CHAOS_DIR/phase_j_upgrade_verification.rb" \
     "$CHAOS_DIR/phase_c_queries.rb"
+}
+
+# The upgrade a release candidate's testers take: from the newest prerelease to
+# the working copy, while that prerelease is newer than the newest stable
+# release (hardening-1-0-rc2/REQ-178). When none is, it says so and runs
+# nothing: no one upgrades from a candidate its release has passed.
+test_full_upgrade_prerelease() {
+  local from_version
+  if ! from_version="$(latest_prerelease_version)"; then
+    log_error "Could not look up the latest prerelease on RubyGems."
+    log_error "The upgrade test needs network access to rubygems.org. Skipping is NOT"
+    log_error "safe here — a green run would mean the upgrade path went unverified."
+    echo "0:1:ERR" >> "$RESULTS_FILE"
+    return 1
+  fi
+
+  if [ -z "$from_version" ]; then
+    log_header "full_upgrade_prerelease"
+    echo -e "  ${YELLOW}!${NC} No prerelease is newer than v$(latest_published_version), the latest release: nothing to upgrade from"
+    return 0
+  fi
+
+  UPGRADE_FROM_VERSION="$from_version" test_full_upgrade
 }
 
 # The newest installed rails gem of a series ("8.0" gives "8.0.5.2"), or
@@ -1431,6 +1444,9 @@ case "$TARGET" in
   full_upgrade)
     test_full_upgrade
     ;;
+  full_upgrade_prerelease)
+    test_full_upgrade_prerelease
+    ;;
   full_host_conditions)
     test_full_host_conditions
     ;;
@@ -1453,10 +1469,11 @@ case "$TARGET" in
     test_full_multi_app
     test_full_solid_queue
     test_full_upgrade
+    test_full_upgrade_prerelease
     check_cdn_integrity
     ;;
   *)
-    echo "Usage: bin/pre-release-test [all|release_audit|full_sync|full_async|full_http|full_separate_db|full_api|full_kitchen_sink|full_multi_app|full_solid_queue|full_upgrade|full_host_conditions|cdn_integrity]"
+    echo "Usage: bin/pre-release-test [all|release_audit|full_sync|full_async|full_http|full_separate_db|full_api|full_kitchen_sink|full_multi_app|full_solid_queue|full_upgrade|full_upgrade_prerelease|full_host_conditions|cdn_integrity]"
     rm -rf "$TEST_DIR"
     exit 1
     ;;

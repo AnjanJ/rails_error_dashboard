@@ -67,12 +67,12 @@ has a line `Release-As: X.Y.Z` sets the version outright, as #367's set 1.0.0-rc
    produce a patch bump, not a minor).
 
 3. **Run the full local verification** — CI does not run `bin/pre-release-test all`
-   (its only chaos run is the `full_upgrade` app, on release PRs):
+   (its only chaos runs are the Upgrade Path's two upgrades, on release PRs):
    ```bash
    bundle exec rspec        # expect 0 failures
    bundle exec rubocop      # expect no offenses
-   bin/pre-release-test all # builds 5 apps (one API-only); the summary says "Apps passed: 6"
-                            # because the HTTP app records two runs. Expect 0 failed assertions
+   bin/pre-release-test all # builds 5 apps (one API-only); the summary says "Apps passed: 7"
+                            # because the async and HTTP apps record two runs each. Expect 0 failed assertions
    ```
    Test the release head, not main. Chaos loads the gem by `path:`, so it tests
    whatever is checked out: `git switch --detach <release head>` first, and switch
@@ -84,7 +84,8 @@ has a line `Release-As: X.Y.Z` sets the version outright, as #367's set 1.0.0-rc
    ```bash
    gh pr checks <PR>
    ```
-   Every row must pass, the upgrade path included (it runs on a release PR), except
+   Every row must pass, the upgrade path included (it runs on a release PR, upgrading the latest
+   release and, while one is newer, the latest prerelease, so a candidate's testers are covered), except
    `Overhead benchmark`, which isn't required and shows as skipped. The ruleset
    requires only some of the rows, so read them all.
    `gh pr checks` shows nothing while runs are held, so read them by head SHA with

@@ -251,12 +251,32 @@ RSpec.describe "GitHub Actions workflows" do
       expect(upgrade.fetch("steps").map { |step| step["if"] }.compact).to eq([])
     end
 
+    # The ruleset requires the job by this name, so the second upgrade is a step
+    # of the same job, not a job of its own.
+    it "upgrades from the newest release and from the newest prerelease, under its required name (hardening-1-0-rc2/REQ-178)" do
+      upgrade = ci_jobs.fetch("upgrade")
+
+      expect(upgrade["name"]).to eq("Upgrade Path (published → this branch)")
+      expect(upgrade.fetch("steps").filter_map { |step| step["run"] }).to include(
+        "bin/pre-release-test full_upgrade", "bin/pre-release-test full_upgrade_prerelease"
+      )
+    end
+
     it "says no for a pull request that changes no migration (test-gaps-0-17/REQ-14)" do
       expect(decide(head_ref: "fix/something", changed: "lib/something.rb")).to eq("run=false")
     end
 
     it "says yes for a pull request that changes a migration (test-gaps-0-17/REQ-15)" do
       expect(decide(head_ref: "fix/something", changed: "db/migrate/20990101000000_x.rb")).to eq("run=true")
+    end
+
+    # Otherwise a change that breaks the upgrade test is first run on the
+    # release pull request, where it stops the release.
+    it "says yes for a pull request that changes the upgrade test itself (hardening-1-0-rc2/REQ-178)" do
+      %w[bin/pre-release-test test/pre_release/lib/upgrade_from.sh test/pre_release/chaos/phase_j_upgrade_verification.rb].each do |path|
+        expect(decide(head_ref: "fix/something", changed: path)).to eq("run=true"), path
+      end
+      expect(decide(head_ref: "fix/something", changed: "bin/pre-release-test-notes.md")).to eq("run=false")
     end
 
     # hardening-1-0-rc2/T93. `git diff | grep -q` under pipefail: grep stops at
