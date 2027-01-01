@@ -787,7 +787,7 @@ on `2503faf0` (Rails 7.2) and on `8ccdc73b` (mysql), and nobody had read either 
     cause; an ordinary example runs inside the guard.
   - After: none
   - Done when: the full suite → 0 failures on SQLite, PostgreSQL 16 and MySQL 8.4 with the guard on
-- [ ] **T58** The release workflow's publish job passes once the gem is out → REQ-91, REQ-92
+- [x] **T58** The release workflow's publish job passes once the gem is out → REQ-91, REQ-92
   - Files: .github/workflows/release.yml, spec/ci/workflows_spec.rb
   - Test: spec/ci/workflows_spec.rb: `rubygems/release-gem` is pinned at v1.4.2 or later, which waits without
     `rubygems-await`; the publish job installs its bundle in `vendor/bundle` and leaves attestations on.
@@ -798,6 +798,8 @@ on `2503faf0` (Rails 7.2) and on `8ccdc73b` (mysql), and nobody had read either 
   - Amended 2026-12-09, for the maintainer to confirm: the task pins release-gem v1.5.0 itself, the line #380
     also changes, so its test passes without waiting on #380; #380 keeps its own yes for setup-ruby. The
     attestation's cause and fix are in design.md ("The publish job's bundle stays out of Ruby's gem directory").
+  - Done 2027-01-01: 1.0.0-rc.3's publish job passed (run 53141128516, smoke test too), and RubyGems lists one
+    sigstore bundle for 1.0.0.pre.rc.3 (none for rc.2). Dependabot closed #380 unmerged ("updatable in another way").
 - [x] **T59** REQ-46's end-to-end example holds in a checkout of any name → REQ-46
   - Files: spec/services/local_variable_capturer_spec.rb, spec/dummy/app/ruby/local_capture_fixture.rb
   - Test: spec/services/local_variable_capturer_spec.rb: the example that captures a raise in a root whose path
@@ -1977,6 +1979,19 @@ and chaos on the combined branch before a push.
     23:59:59 UTC on each; every example that fails is fixed at its cause
   - After: T135, batch 1 of the third round (the machine's load)
   - Done when: the suite passes at each time on PostgreSQL and MySQL
+
+## Found at the rc.3 release (2027-01-01)
+
+- [ ] **T171** The upgrade test starts from the newest prerelease too → REQ-178
+  - Files: test/pre_release/lib/upgrade_from.sh (new), bin/pre-release-test, .github/workflows/ci.yml,
+    spec/integration/upgrade_from_spec.rb (new), spec/ci/workflows_spec.rb, .claude/skills/release/SKILL.md
+  - Test: with `gem` stubbed, the newest prerelease is chosen when it is newer than the newest stable release and
+    none when it is older; a failed lookup fails the run; `1.0.0.pre.rc.2` is accepted as a start and `latest` or
+    `1.0` are refused; ci.yml's upgrade job runs `full_upgrade` and `full_upgrade_prerelease` under its required
+    name (each fails before)
+  - After: none
+  - Done when: the new specs and spec/ci -> 0 failures; `bin/pre-release-test full_upgrade_prerelease` upgrades
+    rc.3 to the working copy locally; the pull request's Upgrade Path runs both. Due before 1.0.0.
 
 ## After the gate
 Release steps, not tasks: each needs the maintainer's yes.

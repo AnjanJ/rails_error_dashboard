@@ -455,6 +455,8 @@ was last seen less than `retention_days` ago (`RetentionCleanupJob.expired_scope
   waits without it; dependabot's #380 moves the pin to v1.5.0.
 - **REQ-92.** A gem the release workflow publishes shall carry its sigstore attestation on RubyGems.
   [untested: checked on RubyGems after the next release]
+  Checked 2027-01-01: `/api/v1/attestations/rails_error_dashboard-1.0.0.pre.rc.3.json` holds one sigstore bundle
+  (`application/vnd.dev.sigstore.bundle.v0.3+json`); rc.2's holds none.
 
   Added 2026-12-08, with the maintainer's yes; due before 1.0.0. Both release candidates were pushed without
   one: `sigstore-cli` 0.2.3 failed on json 3.x (`unknown keywords: allow_blank, create_additions,
@@ -1009,6 +1011,15 @@ which we know isnt working as expected"). rc.3 now adds one migration (REQ-124).
 - **REQ-129 amended.** RED shall describe a cascade as one error often following another everywhere it says so:
   the generator's initializer template, the guides, locale strings and code comments; only Ruby's exception cause
   is called a cause.
+
+- **REQ-178.** The upgrade test shall also start from the newest published prerelease, whenever it is newer than
+  the newest stable release, and shall accept a prerelease as the version to start from. The release pull request's
+  Upgrade Path shall run both upgrades, and the one from the prerelease shall say so when there is none to run.
+
+  Found 2027-01-01 at the rc.3 release (maintainer's yes, "yes to all"): `full_upgrade` starts from
+  `gem list -r`, which lists stable releases only, and refuses any version but `N.N.N`. So every release
+  candidate's Upgrade Path started from 0.18.1, and no run had upgraded an rc.2 app to rc.3; rc.3 -> 1.0.0 would
+  go untested the same way. Checked by hand for rc.3: rc.2 -> rc.3 on SQLite, PostgreSQL and MySQL, 168 of 168 each.
 
 ## Spikes (they decide requirements; no product code)
 - **S1, host conditions.** Which mechanism stores a capture through a host rollback, through prevented
