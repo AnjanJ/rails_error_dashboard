@@ -298,7 +298,7 @@ The features guide's [Sensitive Data Filtering](/rails_error_dashboard/docs/feat
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | `enable_system_health` | Boolean | `false` | Capture GC, memory, threads, connection pool, RubyVM cache, YJIT stats at error time |
-| `system_health_queue_stats` | Boolean | `true` | Include job-queue depth counts (Sidekiq/Solid Queue/GoodJob) in the snapshot. These are queries against the queue store, not in-process reads |
+| `system_health_queue_stats` | Boolean | `true` | Include job-queue depth counts (Sidekiq/Solid Queue/GoodJob) in the snapshot. These are queries against the queue store, not in-process reads. Only the adapter in use is counted, and never inside an open transaction |
 | `system_health_queue_stats_cache_seconds` | Integer | `10` | Reuse the queue counts for this long per process, so an error burst runs them once per interval. `0` runs them on every error |
 
 ### Local Variable Capture (v0.4.0)
@@ -827,12 +827,16 @@ with the database when it reported the error:
 - **An open transaction.** A capture reported inside a transaction waits for it, and for every
   transaction around it, to end, and is then written, whether it committed or rolled back. A
   rollback no longer takes the capture with it. The capture keeps the time it was reported, and the
-  breadcrumbs and system health of that moment. It is written late if the transaction runs long, and
-  lost if the process dies before the transaction ends, as it was before. At most 100 captures wait
-  on one transaction; further ones are dropped. A capture that never runs, because one of your
+  breadcrumbs and system health of that moment, except the job-queue counts: those are queries, and
+  are taken once the transaction has ended. RED runs no statement of its own inside your
+  transaction. The capture is written late if the transaction runs long, and lost if the process dies
+  before the transaction ends, as it was before. At most 100 captures wait on one transaction; further
+  ones are dropped. A capture that never runs, because one of your
   `after_commit` or `after_rollback` callbacks raised before RED's, stops counting once that
   transaction ends: from the first capture that waits, RED prepends a hook to Rails' transaction
-  manager that checks, as each of your transactions ends, whether any is still open.
+  manager that checks, as each of your transactions ends, whether any is still open. Storm
+  protection's jobs wait in the same way, with this setting on or off, so a rollback loses none of the
+  errors it counted.
 - **Prevented writes and reading roles.** A capture inside `while_preventing_writes`, or in a
   reading role with `prevent_writes` (as Rails' automatic role switching sets), is written through
   the writing role. With a read replica that means the primary database: if your writing database
@@ -855,6 +859,11 @@ end
 
 `config.isolate_capture_writes = false` turns all of this off: captures are written as in
 1.0.0-rc.1, inside your transaction and role, waiting up to the pool's `checkout_timeout`.
+
+With it off, RED's own writes (the capture, or the enqueue of its job) are the only statements RED runs inside
+your transaction, and on PostgreSQL one that fails there aborts it. System health's job-queue counts are never
+taken inside a transaction: a capture reported in one is stored with the queue adapter's name and no counts,
+unless the process still holds counts from the last `system_health_queue_stats_cache_seconds`.
 
 With it off, two errors reported inside one of your transactions are written in that transaction, in the
 order your code reports them, and their groups stay locked until it ends. A storm flush that writes the same
@@ -1166,7 +1175,7 @@ end
 | Puma stats | `Puma.stats` | running, max_threads, pool_capacity, backlog (when available) |
 | RubyVM cache | `RubyVM.stat` | constant_cache invalidations, class serial, global state (when available) |
 | YJIT stats | `RubyVM::YJIT.runtime_stats` | compiled ISEQs, code region size, inline/outlined bytes (when YJIT enabled) |
-| Job queue depth | Sidekiq, Solid Queue or GoodJob | queries against the queue store, cached per process for `system_health_queue_stats_cache_seconds` (10). Off with `system_health_queue_stats = false` |
+| Job queue depth | Sidekiq, Solid Queue or GoodJob, whichever is your Active Job adapter (Sidekiq also when used without Active Job) | the adapter's name, and its counts: queries against the queue store, never run inside an open transaction (see [Captures Inside Your Transactions](#captures-inside-your-transactions)), cached per process for `system_health_queue_stats_cache_seconds` (10). Off with `system_health_queue_stats = false` |
 
 ### Safety
 

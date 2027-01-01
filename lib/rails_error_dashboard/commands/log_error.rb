@@ -121,9 +121,9 @@ module RailsErrorDashboard
       # write would otherwise read at the commit, after more of the
       # transaction had run (maintainer's decision, 2026-11-24). The sync
       # write and call_async both read these keys before their own. The
-      # queue counts are left to dispatch. The BEGIN is the host's own, which
-      # Rails still holds back: sent here, it is on the host's trail whatever
-      # the snapshot goes on to run.
+      # queue counts are left to dispatch, so the report runs no statement in
+      # the host's transaction (hardening-1-0-rc2/REQ-179); its BEGIN goes out
+      # with the host's own first query.
       def self.at_report_time(context)
         context = context.merge(_captured_at: (normalized_occurred_at(context) || Time.current).iso8601(6))
         return context if storm_lite?(context)
@@ -131,7 +131,6 @@ module RailsErrorDashboard
         config = RailsErrorDashboard.configuration
         context = context.merge(_serialized_breadcrumbs: report_trail) if config.enable_breadcrumbs
         if config.enable_system_health
-          Services::CaptureWriteGuard.send_host_begin
           context = context.merge(_serialized_system_health: Services::SystemHealthSnapshot.capture)
         end
         context

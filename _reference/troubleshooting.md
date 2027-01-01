@@ -1262,6 +1262,24 @@ MySQL ends one of two transactions that wait for each other. RED tries again, wi
 
 ---
 
+### PG::InFailedSqlTransaction After an Error Inside Your Transaction
+
+**Problem**: On PostgreSQL, an error reported inside one of your transactions aborts it: your rows roll back and
+your next statement raises `PG::InFailedSqlTransaction`.
+
+**When**: 1.0.0-rc.2 and 1.0.0-rc.3, with `config.enable_system_health = true`, when the solid_queue gem is loaded
+but Solid Queue isn't the adapter in use. A new Rails 8 app in development is one: it runs `:async` and has no
+`solid_queue_*` tables. A queue count that fails on the adapter in use (a statement timeout, a permission error,
+a lock timeout) does the same. On MySQL under `SERIALIZABLE`, a count that deadlocked rolled back your earlier
+rows in the same way.
+
+**Cause**: system health counted the queue's tables on your connection, inside your transaction. RED rescued the
+failed count, but PostgreSQL had already aborted the transaction.
+
+**Fix**: fixed in the release after 1.0.0-rc.3: system health counts only the adapter in use, never inside an
+open transaction, and takes the counts once the transaction has ended. On rc.2 or rc.3, set
+`config.enable_system_health = false` until you upgrade.
+
 ### Prosopite or Bullet Reports a Query From RED
 
 **Problem**: Prosopite raises or logs an N+1 whose call stack is in `rails_error_dashboard`, usually in a
