@@ -27,6 +27,13 @@ module RailsErrorDashboard
       # :params, which is covered here.
       CONTEXT_PARAM_KEYS = %i[params additional_context metadata].freeze
 
+      # Set by Send Test Error only. The button exists to prove delivery, so
+      # its write notifies even when the capture path wouldn't (a second click
+      # is occurrence two, which notifies nobody; notification_environments
+      # may leave this one out). Carried in the context, so it holds whether
+      # the write runs now or in the capture job (hardening-1-0-rc2/REQ-182).
+      TEST_ERROR_NOTIFY = :_test_error_notify
+
       # A capture is RED's own work, so the host's breadcrumb trail is set aside
       # from start to end (hardening-1-0-rc2/REQ-121). The host code it calls
       # (custom_fingerprint, plugins, callbacks, subscribers) gets it back.
@@ -623,6 +630,7 @@ module RailsErrorDashboard
           kind: :capture,
           attributes: self.class.build_capture_span_attributes(@exception, was_async: false)
         ) do |span|
+        started_at = Time.current
         # Check if this exception should be logged (ignore list + sampling).
         # Skipped when self.call already filtered (re-rolling the sampling
         # dice here would square the effective rate).
@@ -921,6 +929,7 @@ module RailsErrorDashboard
           maybe_notify(error_log) { Services::NotificationThrottler.threshold_reached?(error_log) }
           PluginRegistry.dispatch(:on_error_recurred, error_log)
         end
+        notify_test_error(error_log, started_at) if @context[TEST_ERROR_NOTIFY]
 
         #  Check for baseline anomalies
         check_baseline_anomaly(error_log)
@@ -1019,6 +1028,21 @@ module RailsErrorDashboard
         # caller asked us to record an error, and we did. Log, don't raise.
         Services::CaptureFailureLog.report("Commands::LogError#maybe_notify", e, @exception) do
           "Failed to dispatch notification for error #{error_log&.id}: #{e.class} - #{e.message}"
+        end
+      end
+
+      # Send Test Error's write (TEST_ERROR_NOTIFY): if nothing above notified
+      # during this write, notify now, past the throttle and the environment
+      # list, as the button promises. Read from the row, not from a flag of
+      # maybe_notify's, because a claim another process won also counts.
+      def notify_test_error(error_log, since)
+        stamp = error_log.class.where(id: error_log.id).pick(:last_notified_at)
+        return if stamp.present? && stamp >= since
+
+        Services::ErrorNotificationDispatcher.call(error_log)
+      rescue => e
+        Services::CaptureFailureLog.report("Commands::LogError#notify_test_error", e, @exception) do
+          "Failed to dispatch the test error's notification for error #{error_log&.id}: #{e.class} - #{e.message}"
         end
       end
 

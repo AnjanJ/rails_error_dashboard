@@ -1426,6 +1426,7 @@ fr:
       test_error:
         logged: Erreur de test enregistrée avec succès. Vérifiez vos canaux de notification
           (Slack, Discord, e-mail, etc.) pour confirmer la réception.
+        queued: "Erreur de test mise en file d'attente. Elle apparaîtra ici une fois traitée par votre worker de tâches, puis sera envoyée à vos canaux de notification."
         failed: 'Échec de l''enregistrement de l''erreur de test : %{message}'
       ai_help:
         not_configured: L'aide IA n'est pas configurée

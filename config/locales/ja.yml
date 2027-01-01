@@ -1229,6 +1229,7 @@ ja:
         unavailable: カバレッジを有効にできませんでした。Ruby 3.2 以上が必要です。
       test_error:
         logged: テストエラーを記録しました。通知チャネル (Slack、Discord、メールなど) で受信をご確認ください。
+        queued: "テストエラーをキューに追加しました。ジョブワーカーが処理するとここに表示され、その後通知チャネルに送信されます。"
         failed: 'テストエラーの記録に失敗しました: %{message}'
       ai_help:
         not_configured: AI サポートが設定されていません

@@ -1426,6 +1426,7 @@ es:
       test_error:
         logged: Error de prueba registrado correctamente. Revise sus canales de notificación
           (Slack, Discord, correo electrónico, etc.) para confirmar la entrega.
+        queued: "Error de prueba en cola. Aparecerá aquí cuando su worker de trabajos lo haya procesado, y luego llegará a sus canales de notificación."
         failed: 'No se pudo registrar el error de prueba: %{message}'
       ai_help:
         not_configured: La ayuda con IA no está configurada
