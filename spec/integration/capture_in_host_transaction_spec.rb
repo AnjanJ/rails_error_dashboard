@@ -111,7 +111,9 @@ RSpec.describe "A capture inside a host transaction", :non_transactional do
     ActiveSupport::Notifications.unsubscribe(subscriber)
   end
 
-  def queue_counts(seen) = seen.grep(/COUNT\(.*red_host_transaction_/i)
+  # Every statement on a queue table, whatever its form: a COUNT, or on Rails 7.2 the
+  # schema lookup that runs (and, for a missing table, fails) before it.
+  def queue_reads(seen) = seen.grep(/red_host_transaction_(?!rows\b|jobs\b)/i)
 
   def stored_queue
     JSON.parse(logs.last.system_health)["job_queue"]
@@ -206,7 +208,7 @@ RSpec.describe "A capture inside a host transaction", :non_transactional do
     it "counts nothing in a joinable: false transaction (hardening-1-0-rc2/REQ-179)" do
       load_solid_queue
 
-      expect(queue_counts(host_transaction(joinable: false))).to eq([])
+      expect(queue_reads(host_transaction(joinable: false))).to eq([])
       expect(stored_queue).to eq("adapter" => "solid_queue")
     end
 
@@ -243,7 +245,7 @@ RSpec.describe "A capture inside a host transaction", :non_transactional do
       after_commit = statements { expect { host_transaction }.not_to raise_error }
 
       expect(spec::Row.count).to eq(2)
-      expect(queue_counts(after_commit).size).to eq(1)
+      expect(queue_reads(after_commit).size).to eq(1)
       expect(stored_queue).to eq("adapter" => "solid_queue")
       expect(RailsErrorDashboard::Queries::JobHealthSummary.call(30)[:entries].sole).to include(adapter: "solid_queue", ready: nil)
     end
@@ -289,7 +291,7 @@ RSpec.describe "A capture inside a host transaction", :non_transactional do
       seen = nil
       spec::QueueRecord.transaction { seen = statements { report } }
 
-      expect(queue_counts(seen)).to eq([])
+      expect(queue_reads(seen)).to eq([])
       expect(stored_queue).to eq("adapter" => "solid_queue")
     end
 
