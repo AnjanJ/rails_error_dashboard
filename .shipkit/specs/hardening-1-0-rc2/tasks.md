@@ -2027,13 +2027,17 @@ and chaos on the combined branch before a push.
   - Test: with only `git_sha` set, what the README says is what the page shows (fails before)
   - After: the maintainer's choice
   - Done when: its spec → 0 failures. Due before 1.0.0.
-- [ ] **T175** Send Test Error goes through the app's capture path → REQ-182
+- [x] **T175** Send Test Error goes through the app's capture path → REQ-182
   - Files: app/controllers/rails_error_dashboard/errors_controller.rb, its request spec
   - Test: under `async_logging`, the button enqueues the capture job and logs no capture failure (fails before)
   - After: research first (maintainer, 2027-01-01): with the capture queued, the button's second click within 24
     hours gets no notification unless the job is told to send one; today that works only through the
     synchronous fallback. Its own pull request, not T173's
   - Done when: its spec → 0 failures. Due before 1.0.0.
+  - Done 2027-01-02 (#425): the button's context is built with ErrorContext, so under async_logging the capture
+    job is enqueued and no capture failure is logged; a private key, LogError::TEST_ERROR_NOTIFY, makes the write
+    notify a second click, now or in the job; the flash says the test error is queued (11 locales), and
+    QUICKSTART says so. spec/requests/test_error_spec.rb: 13 examples, 6 new; 10 deliberate breaks.
 - [ ] **T176** Rack::Attack events are written when idle and at a graceful stop, or the guide says they aren't → REQ-183
   - Files: lib/rails_error_dashboard/services/rack_attack_tracker.rb and engine.rb, or docs/guides/CONFIGURATION.md
   - Test: per the maintainer's choice; the guide's promise and a Puma stop with events pending agree (fails before)
@@ -2119,6 +2123,32 @@ and chaos on the combined branch before a push.
     passes with the option on
   - After: T173 merged (the flash error would fail every page with a flash)
   - Done when: spec/system → 0 failures on SQLite, and the system specs' CI row green. Due before rc.4.
+- [x] **T196** Records a host passes in a capture's context are stored as references → REQ-203
+  - Files: lib/rails_error_dashboard/value_objects/error_context.rb, spec/value_objects/error_context_spec.rb, spec/integration/job_argument_references_spec.rb, docs/UPGRADING.md, _getting_started/upgrading.md
+  - Test: `Rails.error.report` with a record in `params`, `additional_context` and `metadata` (and inside a hash or an array there) stores its GlobalID and not its columns, sync and async (fails before); an unsaved record and a Struct store their class names; `ActionController::Parameters` and plain hashes keep their values; the HTTP request's own params are unchanged
+  - After: T182 (the walk, in #426)
+  - Done when: its specs → 0 failures on SQLite, PostgreSQL and MySQL; UPGRADING names the change. Due before rc.4.
+  - Done 2027-01-02: reproduced first (19 of 73 examples failed: a record in each key stored its phone number, and
+    unpermitted Parameters or a bare record lost the error). ErrorContext walks the three keys with T182's walk,
+    now reference_deep; a value that isn't a hash goes under its key, metadata's is dropped as API_REFERENCE says.
+    9 deliberate breaks; SQLite, PostgreSQL and MySQL. Then, with async_logging on, LogError.call_async walks them
+    before it redacts and queues: a record deleted before RED's job ran lost the error, and permitted Parameters
+    reached the queue unfiltered (3 examples failing before, 4 deliberate breaks).
+    A record given to LogError.call as current_user or user is queued as its id, resolved as a sync capture does:
+    a deleted one lost the error too (2 examples failing before, 4 deliberate breaks).
+    The id is resolved before every capture is queued, so Current.user's is kept through ManualErrorReporter and
+    LogError.call, where the job found Current empty and stored none (1 example failing before, 6 deliberate breaks).
+- [x] **T197** A Sidekiq process with fewer connections than threads is warned about → REQ-204
+  - Files: lib/rails_error_dashboard/integrations/sidekiq_job_context.rb, lib/rails_error_dashboard/engine.rb, spec/integrations/sidekiq_job_context_spec.rb, docs/PRODUCTION.md, docs/TROUBLESHOOTING.md, _reference/troubleshooting.md, _getting_started/production.md
+  - Test: a Sidekiq server starting with a concurrency above the pool's size logs one warning naming both numbers (fails before); equal or larger pool, no warning; outside a Sidekiq server or without Sidekiq, nothing; the check never raises; spec/docs checks that PRODUCTION and TROUBLESHOOTING say it
+  - After: T183 (the middleware's registration, in #426)
+  - Done when: its specs → 0 failures. Due before rc.4.
+  - Done 2027-01-02: a Sidekiq :startup block compares config.total_concurrency (every capsule) with the size of
+    the pool RED writes to, and logs one line through Logger.boot_warning; the cost it names
+    follows async_logging and isolate_capture_writes. 10 deliberate breaks; seen in real Sidekiq 7.2.4 and 8.1.8
+    processes, with a separate error database too. spec/docs/sidekiq_pool_docs_spec.rb checks both pages.
+    Logger.boot_warning is new: seen by default, and silent at log_level :silent, which the configuration's
+    warnings, OTel's and the unloaded frameworks' ignored too (boot_warnings_spec; 9 deliberate breaks).
 
 ## After the gate
 Release steps, not tasks: each needs the maintainer's yes.

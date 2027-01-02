@@ -224,6 +224,14 @@ Nothing in [docs/PUBLIC_API.md](PUBLIC_API.md) is removed.
   times are stored as before. Errors stored before the upgrade keep the columns they have until they are
   deleted, by retention (`retention_days`) or by hand: delete a failed job's old errors if its records hold
   personal data.
+- **Records you add to a capture's context are stored as references too** (from 1.0.0-rc.4): those in `params`,
+  `additional_context` and `metadata`, given to `Rails.error.report`, `Rails.error.set_context` or
+  `ManualErrorReporter`. They follow the rules for a job's arguments above, so an object that isn't plain data,
+  such as a Struct, a Set or a URI, is now stored as its class name: pass `to_h`, `to_a` or `to_s` of it to keep
+  what it holds. `ActionController::Parameters` are stored as their values, permitted or not; before, unpermitted
+  ones in `params` lost the error. So did a value in `params` or `additional_context` that isn't a hash, such as
+  a record or an array: it is now stored under that key. The request's own params are stored as before, and so are errors stored
+  before the upgrade, until they are deleted.
 
 ### The steps
 

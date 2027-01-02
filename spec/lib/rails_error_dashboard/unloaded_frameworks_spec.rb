@@ -8,10 +8,12 @@ require "rake"
 RSpec.describe RailsErrorDashboard::Engine, ".turn_off_unloaded_frameworks" do
   let(:config) { RailsErrorDashboard::Configuration.new }
   let(:lines) { [] }
-  let(:logger) { instance_double(Logger).tap { |logger| allow(logger).to receive(:warn) { |line| lines << line } } }
   let(:settings) { (described_class::QUEUE_SETTINGS + described_class::MAILER_SETTINGS).uniq }
 
-  before { settings.each { |setting| config.public_send(:"#{setting}=", true) } }
+  before do
+    settings.each { |setting| config.public_send(:"#{setting}=", true) }
+    allow(Rails.logger).to receive(:warn) { |line| lines << line }
+  end
 
   # Hidden for the block alone: rspec-rails clears ActionMailer's deliveries
   # when an example ends.
@@ -22,7 +24,7 @@ RSpec.describe RailsErrorDashboard::Engine, ".turn_off_unloaded_frameworks" do
     end
   end
 
-  def turn_off = described_class.turn_off_unloaded_frameworks(config, logger: logger)
+  def turn_off = described_class.turn_off_unloaded_frameworks(config)
 
   def on = settings.select { |setting| config.public_send(setting) }
 

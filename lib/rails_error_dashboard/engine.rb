@@ -113,25 +113,25 @@ module RailsErrorDashboard
     #
     # @param config [Configuration]
     # @return [void]
-    def self.turn_off_unloaded_frameworks(config, logger: Rails.logger)
+    def self.turn_off_unloaded_frameworks(config)
       unless defined?(::ActionMailer::Base)
-        turn_off_settings(config, MAILER_SETTINGS, "Action Mailer", "action_mailer/railtie", logger)
+        turn_off_settings(config, MAILER_SETTINGS, "Action Mailer", "action_mailer/railtie")
       end
       return if defined?(::ActiveJob::Base)
 
       # enable_issue_tracking stays on: the dashboard's own issue buttons need
       # no job. Only what a capture or a resolve does with an issue is off.
       also = config.enable_issue_tracking ? [ "enable_issue_tracking's automatic issue updates" ] : []
-      turn_off_settings(config, QUEUE_SETTINGS, "Active Job", "active_job/railtie", logger, also: also)
+      turn_off_settings(config, QUEUE_SETTINGS, "Active Job", "active_job/railtie", also: also)
     end
 
-    def self.turn_off_settings(config, settings, framework, railtie, logger, also: [])
+    def self.turn_off_settings(config, settings, framework, railtie, also: [])
       on = settings.select { |setting| config.public_send(setting) }
       on.each { |setting| config.public_send(:"#{setting}=", false) }
       return if on.empty? && also.empty?
 
-      logger.warn(
-        "[RailsErrorDashboard] This app doesn't load #{framework}, so these are off: #{(on + also).join(', ')}. " \
+      RailsErrorDashboard::Logger.boot_warning(
+        "This app doesn't load #{framework}, so these are off: #{(on + also).join(', ')}. " \
         "Errors are still captured. To use them, add `require \"#{railtie}\"` to config/application.rb."
       )
     end
@@ -304,8 +304,8 @@ module RailsErrorDashboard
       # may install OTel later in the boot sequence.
       if RailsErrorDashboard.configuration.enable_otel_export &&
          !RailsErrorDashboard::Integrations::Tracer.otel_api_loaded?
-        Rails.logger.warn(
-          "[RailsErrorDashboard] enable_otel_export = true but the OpenTelemetry API " \
+        RailsErrorDashboard::Logger.boot_warning(
+          "enable_otel_export = true but the OpenTelemetry API " \
           "(opentelemetry-api gem) isn't loaded. Outbound spans will not emit. " \
           "Add `gem \"opentelemetry-api\"` (or the full opentelemetry-sdk) to your Gemfile."
         )

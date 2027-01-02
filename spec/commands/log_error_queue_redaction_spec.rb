@@ -142,6 +142,20 @@ RSpec.describe "capture payload redaction at the queue boundary" do
       expect(payload).not_to include("QUEUE_META_SECRET")
     end
 
+    # The filter takes a Hash, and these aren't one.
+    it "redacts permitted ActionController::Parameters, and hashes in an array (hardening-1-0-rc2/REQ-203)" do
+      permitted = ActionController::Parameters.new(password: "QUEUE_PERMITTED", step: "pay").permit!
+      RailsErrorDashboard::ManualErrorReporter.report(error_type: "Boom", message: "plain failure", metadata: permitted)
+      RailsErrorDashboard::Commands::LogError.call(
+        boom("plain failure"), params: permitted, additional_context: [ { password: "QUEUE_IN_ARRAY", step: "pay" } ]
+      )
+
+      payloads = enqueued_jobs.select { |job| job[:job] == RailsErrorDashboard::AsyncErrorLoggingJob }.map { |job| job[:args].to_json }
+      expect(payloads.size).to eq(2)
+      expect(payloads).to all(include("pay"))
+      expect(payloads.join).not_to match(/QUEUE_PERMITTED|QUEUE_IN_ARRAY/)
+    end
+
     it "still redacts the row itself when the job runs" do
       RailsErrorDashboard::Commands::LogError.call(
         boom, request_params: { token: "QUEUE_TOKEN" }.to_json

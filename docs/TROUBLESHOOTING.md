@@ -364,6 +364,19 @@ The installer mounts the dashboard at `/red`. Apps first installed before 0.5.8 
    `Rails.error.report` with the default severity (`:warning`, for a handled error) is ignored by
    RED.
 
+4. **Give the database pool a connection for each thread**: with `async_logging` off, a failed job's capture
+   waits at most `capture_connection_timeout` (0.1 s) for a database connection and is then given up, so some
+   errors are missing when many jobs run at once. The log then has "Capture gave up: no database connection".
+   RED also logs one warning when Sidekiq starts with more threads than the pool has connections. The pool
+   needs at least as many connections as Sidekiq has threads:
+   ```yaml
+   # config/database.yml (with a separate error database, its entry too)
+   production:
+     pool: 10  # Sidekiq's concurrency, or more
+   ```
+   With `async_logging` on and jobs queued in Redis, RED's capture job waits up to the pool's
+   `checkout_timeout` instead, and is tried 3 times.
+
 ---
 
 ### Sampling Too Aggressive

@@ -106,6 +106,7 @@ RSpec.describe "RailsErrorDashboard::Integrations::SidekiqJobContext" do
       chain = [ :host_middleware ]
       config = Object.new
       config.define_singleton_method(:server_middleware) { |&block| block.call(chain) }
+      config.define_singleton_method(:on) { |_event, &_block| nil }
       Sidekiq.define_singleton_method(:configure_server) { |&block| block.call(config) }
 
       expect(integration.register!).to be true
@@ -123,6 +124,86 @@ RSpec.describe "RailsErrorDashboard::Integrations::SidekiqJobContext" do
       Sidekiq.define_singleton_method(:configure_server) { raise FrozenError, "config is frozen" }
 
       expect(integration.register!).to be false
+    end
+  end
+
+  # A Sidekiq process whose threads can take every connection RED writes with.
+  describe "the warning at Sidekiq's startup (hardening-1-0-rc2/REQ-204)" do
+    let(:lines) { [] }
+    let(:threads) { 8 }
+    let(:settings) { RailsErrorDashboard.configuration }
+
+    before { allow(Rails.logger).to receive(:warn) { |line| lines << line } }
+
+    # Sidekiq runs configure_server's block in a server only, and a :startup
+    # block once, when the process is about to start its threads.
+    def start_sidekiq(pool_size, server: true)
+      started = []
+      config = double("Sidekiq::Config", total_concurrency: threads, server_middleware: nil)
+      allow(config).to receive(:on) { |event, &block| started << block if event == :startup }
+      Sidekiq.define_singleton_method(:configure_server) { |&block| block.call(config) if server }
+      allow(RailsErrorDashboard::ErrorLogsRecord).to receive(:connection_pool).and_return(double(size: pool_size))
+
+      integration.register!
+      expect(lines).to eq([])
+      started.each(&:call)
+    end
+
+    it "names the threads, the connections and what it costs, once (hardening-1-0-rc2/REQ-204)" do
+      settings.async_logging = false
+      start_sidekiq(5)
+
+      expect(lines.size).to eq(1)
+      expect(lines.first).to start_with("[RailsErrorDashboard] ")
+      expect(lines.first).to include("8 threads", "5 connections", "at most 0.1 s (capture_connection_timeout)", "isn't stored")
+    end
+
+    it "says what it costs when RED's own job writes the error (hardening-1-0-rc2/REQ-204)" do
+      settings.async_logging = true
+      start_sidekiq(5)
+
+      expect(lines.size).to eq(1)
+      expect(lines.first).to include("8 threads", "5 connections", "checkout_timeout", "3 tries")
+      expect(lines.first).not_to include("capture_connection_timeout")
+    end
+
+    it "says the pool's own wait when captures aren't isolated (hardening-1-0-rc2/REQ-204)" do
+      settings.async_logging = false
+      settings.isolate_capture_writes = false
+      start_sidekiq(5)
+
+      expect(lines.first).to include("at most the pool's checkout_timeout", "isn't stored")
+    end
+
+    it "isn't logged at log_level :silent (hardening-1-0-rc2/REQ-204)" do
+      settings.log_level = :silent
+      start_sidekiq(5)
+
+      expect(RailsErrorDashboard::ErrorLogsRecord).to have_received(:connection_pool)
+      expect(lines).to eq([])
+    end
+
+    # Rails 8.1 has no size for a pool without a limit.
+    [ 8, 20, nil ].each do |size|
+      it "isn't logged with a pool of #{size || "no limit"} (hardening-1-0-rc2/REQ-204)" do
+        start_sidekiq(size)
+
+        expect(RailsErrorDashboard::ErrorLogsRecord).to have_received(:connection_pool)
+        expect(lines).to eq([])
+      end
+    end
+
+    it "isn't logged outside a Sidekiq server (hardening-1-0-rc2/REQ-204)" do
+      start_sidekiq(5, server: false)
+
+      expect(lines).to eq([])
+    end
+
+    it "never stops Sidekiq from starting (hardening-1-0-rc2/REQ-204)" do
+      expect { start_sidekiq("five") }.not_to raise_error
+
+      expect(RailsErrorDashboard::ErrorLogsRecord).to have_received(:connection_pool)
+      expect(lines).to eq([])
     end
   end
 
