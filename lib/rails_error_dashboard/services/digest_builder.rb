@@ -43,7 +43,7 @@ module RailsErrorDashboard
           comparison: build_comparison
         }
       rescue => e
-        Rails.logger.error("[RailsErrorDashboard] DigestBuilder failed: #{e.class}: #{e.message}")
+        RailsErrorDashboard::Logger.error("DigestBuilder failed: #{e.class}: #{e.message}")
         empty_result
       end
 
@@ -107,7 +107,7 @@ module RailsErrorDashboard
           resolution_rate: resolution_rate
         }
       rescue => e
-        Rails.logger.error("[RailsErrorDashboard] DigestBuilder.build_stats failed: #{e.class}: #{e.message}")
+        RailsErrorDashboard::Logger.error("DigestBuilder.build_stats failed: #{e.class}: #{e.message}")
         { new_errors: 0, total_occurrences: 0, resolved: 0, unresolved: 0, critical_high: 0, resolution_rate: 0 }
       end
 
@@ -140,7 +140,7 @@ module RailsErrorDashboard
           }
         end
       rescue => e
-        Rails.logger.error("[RailsErrorDashboard] DigestBuilder.top_errors failed: #{e.class}: #{e.message}")
+        RailsErrorDashboard::Logger.error("DigestBuilder.top_errors failed: #{e.class}: #{e.message}")
         []
       end
 
@@ -159,7 +159,7 @@ module RailsErrorDashboard
             }
           end
       rescue => e
-        Rails.logger.error("[RailsErrorDashboard] DigestBuilder.critical_unresolved failed: #{e.class}: #{e.message}")
+        RailsErrorDashboard::Logger.error("DigestBuilder.critical_unresolved failed: #{e.class}: #{e.message}")
         []
       end
 
@@ -190,7 +190,7 @@ module RailsErrorDashboard
           error_delta_percentage: percentage
         }
       rescue => e
-        Rails.logger.error("[RailsErrorDashboard] DigestBuilder.build_comparison failed: #{e.class}: #{e.message}")
+        RailsErrorDashboard::Logger.error("DigestBuilder.build_comparison failed: #{e.class}: #{e.message}")
         { current_count: 0, previous_count: 0, error_delta: 0, error_delta_percentage: nil }
       end
 

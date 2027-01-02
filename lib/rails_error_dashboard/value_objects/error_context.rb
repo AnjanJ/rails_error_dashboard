@@ -291,7 +291,7 @@ module RailsErrorDashboard
           Services::PlatformDetector.detect(user_agent)
         rescue => e
           # Fallback to API if platform detection fails
-          Rails.logger.debug("[RailsErrorDashboard] Platform detection failed: #{e.message}")
+          RailsErrorDashboard::Logger.debug("Platform detection failed: #{e.message}")
           "API"
         end
       end

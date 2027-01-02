@@ -73,14 +73,13 @@ module RailsErrorDashboard
 
       # One error-level line at boot when there is a problem.
       #
-      # @param logger [Logger]
       # @return [void]
-      def self.log_current_problems(logger = Rails.logger)
+      def self.log_current_problems
         problems = current_problems
         return if problems.empty?
 
-        logger.error(
-          "[RailsErrorDashboard] Solid Queue won't run RED's jobs in #{problems.join('; ')}. " \
+        RailsErrorDashboard::Logger.error(
+          "Solid Queue won't run RED's jobs in #{problems.join('; ')}. " \
           "Errors captured in the background and notifications wait in the queue until " \
           "config/queue.yml is fixed: bin/rails rails_error_dashboard:verify shows how. Guide: #{GUIDE_URL}"
         )

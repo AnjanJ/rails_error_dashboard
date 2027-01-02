@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require "rails_helper"
+require "open3"
+require "rbconfig"
 
 # Every failure RED logs is written with the default settings, and not at
 # log_level :silent, which promises nothing is (hardening-1-0-rc2/REQ-210).
@@ -114,6 +116,87 @@ RSpec.describe "The line a failure logs, by log_level" do
 
       expect_error_line_unless_silent(/JobHealthSummary query failed: RuntimeError: no such column/) do
         RailsErrorDashboard::Queries::JobHealthSummary.call(7)
+      end
+    end
+  end
+
+  describe "in a service" do
+    it "is at error level when a service fails, and absent at :silent (hardening-1-0-rc2/REQ-210)" do
+      inspector = RailsErrorDashboard::Services::DatabaseHealthInspector
+      allow(inspector).to receive(:new).and_raise("no connection")
+
+      expect_error_line_unless_silent(/DatabaseHealthInspector failed: RuntimeError: no connection/) { inspector.call }
+    end
+
+    it "is at error level when live updates stop for a while, and absent at :silent (hardening-1-0-rc2/REQ-210)" do
+      broadcaster = RailsErrorDashboard::Services::ErrorBroadcaster
+
+      expect_error_line_unless_silent(/Live updates pause for \d+ s: a publish failed/) do
+        broadcaster.resume_publishing
+        broadcaster.send(:pause_publishing, "a publish failed: IOError")
+      end
+    ensure
+      broadcaster.resume_publishing
+    end
+
+    it "is at error level when Solid Queue won't run RED's jobs, and absent at :silent (hardening-1-0-rc2/REQ-210)" do
+      check = RailsErrorDashboard::Services::SolidQueueConfigCheck
+      allow(check).to receive(:current_problems).and_return([ "test: no dispatcher" ])
+
+      expect_error_line_unless_silent(/Solid Queue won't run RED's jobs in test: no dispatcher/) { check.log_current_problems }
+    end
+
+    it "is at error level when a locale file can't be read, and absent at :silent (hardening-1-0-rc2/REQ-210)" do
+      expect_error_line_unless_silent(/Skipped unreadable locale file de.yml: RuntimeError - bad YAML/) do
+        RailsErrorDashboard::I18nStore.send(:warn_unloadable_locale, "de.yml", RuntimeError.new("bad YAML"))
+      end
+    end
+  end
+
+  describe "at boot" do
+    # What the dummy app logs while it boots in a process of its own, with these
+    # lines of Ruby run after its initializers.
+    def boot_lines(settings, level:, env: {})
+      script = <<~'RUBY'
+        ENV["RAILS_ENV"] = "test"
+        settings, level = ARGV
+        require File.expand_path("spec/dummy/config/application", Dir.pwd)
+        Rails.application.config.logger = ActiveSupport::Logger.new($stdout).tap do |logger|
+          logger.formatter = ->(severity, _time, _program, message) { "#{severity} #{message}\n" }
+        end
+        Rails.application.config.after_initialize { puts "booted" }
+        Rails.application.initializer("log_level_spec", after: :load_config_initializers, before: "rails_error_dashboard.validate_config") do
+          RailsErrorDashboard.configuration.log_level = level.to_sym
+          eval(settings)
+        end
+        begin
+          Rails.application.initialize!
+        rescue RailsErrorDashboard::ConfigurationError
+          puts "booted"
+        end
+      RUBY
+      output, status = Open3.capture2e(env, RbConfig.ruby, "-e", script, settings, level, chdir: RailsErrorDashboard::Engine.root.to_s)
+      expect(status).to be_success, output
+      expect(output).to include("booted")
+      output.lines(chomp: true).grep(/\[RailsErrorDashboard\]/)
+    end
+
+    {
+      "a separate database that isn't configured" => [
+        "RailsErrorDashboard.configuration.use_separate_database = true; RailsErrorDashboard.configuration.database = :nowhere",
+        {}, /\AERROR \[RailsErrorDashboard\] Separate database 'nowhere' is not configured/
+      ],
+      "a setting that stops the boot" => [
+        "RailsErrorDashboard.configuration.sampling_rate = 7", {}, /\AERROR \[RailsErrorDashboard\] .*configuration is invalid/
+      ],
+      "a build environment" => [
+        "", { "SECRET_KEY_BASE_DUMMY" => "1" }, /\AWARN \[RailsErrorDashboard\] Build environment detected/
+      ]
+    }.each do |what, (settings, env, line)|
+      it "says so about #{what}, and nothing at :silent (hardening-1-0-rc2/REQ-210)" do
+        written = boot_lines(settings, level: "error", env: env)
+        expect(written.grep(line).size).to eq(1), "#{line.inspect} in #{written}"
+        expect(boot_lines(settings, level: "silent", env: env)).to eq([])
       end
     end
   end

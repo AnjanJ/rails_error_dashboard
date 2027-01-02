@@ -276,8 +276,8 @@ module RailsErrorDashboard
       # breaking the dashboard over. Logged rather than raised, and guarded
       # because the logger itself must not be the thing that raises.
       def warn_unloadable_locale(file, error)
-        ::Rails.logger&.warn(
-          "[RailsErrorDashboard] Skipped unreadable locale file #{file}: #{error.class} - #{error.message}"
+        RailsErrorDashboard::Logger.error(
+          "Skipped unreadable locale file #{file}: #{error.class} - #{error.message}"
         )
       rescue StandardError
         nil

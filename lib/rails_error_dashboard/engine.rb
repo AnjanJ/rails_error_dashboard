@@ -22,7 +22,7 @@ module RailsErrorDashboard
         # RED then uses the main database, and unless that has RED's tables no
         # error is recorded. rails_error_dashboard:verify reports it as FAILED.
         unless RailsErrorDashboard.configuration.separate_database_entry?
-          Rails.logger.error "[RailsErrorDashboard] Separate database '#{database_name}' is not configured in database.yml for the '#{Rails.env}' environment. Skipping connects_to: errors are not recorded until it is added. See https://github.com/AnjanJ/rails_error_dashboard/blob/main/docs/guides/DATABASE_OPTIONS.md"
+          RailsErrorDashboard::Logger.error "Separate database '#{database_name}' is not configured in database.yml for the '#{Rails.env}' environment. Skipping connects_to: errors are not recorded until it is added. See https://github.com/AnjanJ/rails_error_dashboard/blob/main/docs/guides/DATABASE_OPTIONS.md"
           next
         end
 
@@ -143,7 +143,7 @@ module RailsErrorDashboard
         begin
           RailsErrorDashboard.configuration.validate!
         rescue ConfigurationError => e
-          Rails.logger.error "[RailsErrorDashboard] #{e.message}"
+          RailsErrorDashboard::Logger.error "#{e.message}"
           raise
         end
       end
@@ -157,7 +157,7 @@ module RailsErrorDashboard
       # TracePoint hooks, error subscribers, or background jobs here causes
       # infinite retry loops and connection failures.
       if ENV["SECRET_KEY_BASE_DUMMY"].present?
-        Rails.logger.info "[RailsErrorDashboard] Build environment detected (SECRET_KEY_BASE_DUMMY) — skipping runtime features."
+        RailsErrorDashboard::Logger.boot_warning "Build environment detected (SECRET_KEY_BASE_DUMMY) — skipping runtime features."
         next
       end
 

@@ -12,7 +12,7 @@ module RailsErrorDashboard
       def self.call
         new.call
       rescue => e
-        Rails.logger.error("[RailsErrorDashboard] DatabaseHealthInspector failed: #{e.class}: #{e.message}")
+        RailsErrorDashboard::Logger.error("DatabaseHealthInspector failed: #{e.class}: #{e.message}")
         { adapter: nil, postgresql: false, connection_pool: nil, tables: nil,
           indexes: nil, unused_indexes: nil, activity: nil }
       end
