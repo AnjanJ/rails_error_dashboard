@@ -42,9 +42,9 @@ pre-commit:
       run: |
         echo "Checking for vulnerable dependencies..."
         gem list bundler-audit -i > /dev/null || gem install bundler-audit --conservative
-        # In a worktree, git hands hooks an absolute GIT_DIR and GIT_INDEX_FILE; --update's
-        # git pull of ~/.local/share/ruby-advisory-db then runs against this repo and fails.
-        env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE bin/with-ruby bundle audit check --update
+        # bin/audit runs `bundle audit check --update` one at a time on this machine
+        # (the advisory database is one shared git checkout) and without the hook's GIT_DIR.
+        bin/with-ruby bin/audit
 
     # 4. Check for debugger statements in staged Ruby files
     no-debuggers:
@@ -118,9 +118,9 @@ qa:
     bundle-audit:
       run: |
         gem list bundler-audit -i > /dev/null || gem install bundler-audit --conservative
-        # In a worktree, git hands hooks an absolute GIT_DIR and GIT_INDEX_FILE; --update's
-        # git pull of ~/.local/share/ruby-advisory-db then runs against this repo and fails.
-        env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE bin/with-ruby bundle audit check --update
+        # bin/audit runs `bundle audit check --update` one at a time on this machine
+        # (the advisory database is one shared git checkout) and without the hook's GIT_DIR.
+        bin/with-ruby bin/audit
 
 # Quick check on changed files only (fast)
 quick:
@@ -161,9 +161,9 @@ full:
     audit:
       run: |
         gem list bundler-audit -i > /dev/null || gem install bundler-audit --conservative
-        # In a worktree, git hands hooks an absolute GIT_DIR and GIT_INDEX_FILE; --update's
-        # git pull of ~/.local/share/ruby-advisory-db then runs against this repo and fails.
-        env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE bin/with-ruby bundle audit check --update
+        # bin/audit runs `bundle audit check --update` one at a time on this machine
+        # (the advisory database is one shared git checkout) and without the hook's GIT_DIR.
+        bin/with-ruby bin/audit
 
 # ============================================================================
 # USAGE EXAMPLES
