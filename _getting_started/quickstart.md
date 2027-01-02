@@ -56,7 +56,7 @@ That's it! The dashboard is now available at `/red` in your Rails app.
 
 Visit `http://localhost:3000/red` to see the error dashboard.
 
-Initially, you won't see any errors. The quickest test: open `/red/settings` and click **Send Test Error**. It sends a `RailsErrorDashboard::TestError` through capture and through any notifications you've set up.
+Initially, you won't see any errors. The quickest test: open `/red/settings` and click **Send Test Error**. It sends a `RailsErrorDashboard::TestError` through capture and through any notifications you've set up. With `async_logging` on (the installer turns it on), it goes through your job queue like any other capture, so it appears only once your job worker has run it.
 
 Errors raised at the Rails console prompt are not captured. To report one from the console:
 

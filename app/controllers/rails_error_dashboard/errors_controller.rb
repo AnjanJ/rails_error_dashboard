@@ -873,19 +873,25 @@ module RailsErrorDashboard
       )
       exception.set_backtrace(caller)
 
-      started_at = Time.current
-      error_log = Commands::LogError.call(exception, { request: request, source: "dashboard.test_error" })
+      # The context a real capture gets: ErrorReporter builds it with
+      # ErrorContext, so the raw request never reaches the queue, which can't
+      # serialize it. Passing the request itself made every click under
+      # async_logging log a capture failure and write synchronously, so the
+      # button passed with no worker running (hardening-1-0-rc2/REQ-182).
+      #
+      # The capture path notifies on a first occurrence and then on the 10th,
+      # 50th...: a second click within 24 hours is occurrence two and would
+      # notify nobody, which reads as "notifications are broken".
+      # TEST_ERROR_NOTIFY makes the write notify anyway, now or in the job.
+      source = "dashboard.test_error"
+      context = ValueObjects::ErrorContext.new({ request: request }, source).to_h
+        .merge(source: source, Commands::LogError::TEST_ERROR_NOTIFY => true)
+      error_log = Commands::LogError.call(exception, context)
 
-      # The capture path notifies on a first occurrence and then on the
-      # 10th, 50th... A second click within 24 hours is occurrence two of the
-      # same row, so it used to notify nobody, which reads as "notifications
-      # are broken". This button exists to prove delivery: if the capture
-      # path did not claim a notification in this request, send one now.
-      if error_log && !notified_since?(error_log, started_at)
-        Services::ErrorNotificationDispatcher.call(error_log)
-      end
-
-      flash[:notice] = red_t("red.flash.test_error.logged")
+      # No row back under async_logging means the capture is queued: it
+      # appears once the app's job worker has run it.
+      queued = error_log.nil? && RailsErrorDashboard.configuration.async_logging
+      flash[:notice] = red_t(queued ? "red.flash.test_error.queued" : "red.flash.test_error.logged")
       redirect_to errors_path(**app_context_params)
     rescue => e
       flash[:alert] = red_t("red.flash.test_error.failed", message: e.message)
@@ -985,13 +991,6 @@ module RailsErrorDashboard
     # of any size on to the database, which refuses the OFFSET.
     def countless_page_param
       params[:page].to_s.to_i.clamp(1, MAX_COUNTLESS_PAGE)
-    end
-
-    # True when NotificationThrottler claimed a notification for this error
-    # at or after +since+. The claim is an update_all, so the row is re-read.
-    def notified_since?(error_log, since)
-      stamp = error_log.class.where(id: error_log.id).pick(:last_notified_at)
-      stamp.present? && stamp >= since
     end
 
     # Coerce params[:days] into a sane integer in [1, 365]. Without clamping,

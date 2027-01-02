@@ -1377,6 +1377,7 @@ de:
       test_error:
         logged: Testfehler erfolgreich protokolliert. Prüfen Sie Ihre Benachrichtigungskanäle
           (Slack, Discord, E-Mail usw.), um die Zustellung zu bestätigen.
+        queued: "Testfehler in die Warteschlange gestellt. Er erscheint hier, sobald Ihr Job-Worker ihn ausgeführt hat, und geht dann an Ihre Benachrichtigungskanäle."
         failed: 'Testfehler konnte nicht protokolliert werden: %{message}'
       ai_help:
         not_configured: KI-Hilfe ist nicht konfiguriert

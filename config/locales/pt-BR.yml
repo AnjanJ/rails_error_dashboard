@@ -1416,6 +1416,7 @@ pt-BR:
       test_error:
         logged: Erro de teste registrado com sucesso. Verifique seus canais de notificação
           (Slack, Discord, e-mail etc.) para confirmar a entrega.
+        queued: "Erro de teste na fila. Ele aparece aqui quando o worker de jobs o processar e depois vai para seus canais de notificação."
         failed: 'Não foi possível registrar o erro de teste: %{message}'
       ai_help:
         not_configured: A ajuda com IA não está configurada

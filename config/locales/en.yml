@@ -1858,6 +1858,7 @@ en:
       test_error:
         # The channel names are products.
         logged: "Test error logged successfully. Check your notification channels (Slack, Discord, email, etc.) to confirm delivery."
+        queued: "Test error queued. It appears here when your job worker has run it, and then goes to your notification channels."
         # %{message} is an exception message and stays verbatim.
         failed: "Failed to log test error: %{message}"
 

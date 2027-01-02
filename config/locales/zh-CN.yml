@@ -1224,6 +1224,7 @@ zh-CN:
         unavailable: 无法启用覆盖率，需要 Ruby 3.2 及以上版本。
       test_error:
         logged: 测试错误已记录。请检查你的通知渠道（Slack、Discord、邮件等）以确认送达。
+        queued: "测试错误已加入队列。作业进程处理后会显示在这里，然后发送到你的通知渠道。"
         failed: 记录测试错误失败：%{message}
       ai_help:
         not_configured: AI 助手尚未配置

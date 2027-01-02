@@ -1451,6 +1451,7 @@ pl:
       test_error:
         logged: Błąd testowy został zapisany. Sprawdź swoje kanały powiadomień (Slack,
           Discord, e-mail itp.), aby potwierdzić dostarczenie.
+        queued: "Błąd testowy dodano do kolejki. Pojawi się tutaj, gdy worker zadań go przetworzy, a potem trafi do Twoich kanałów powiadomień."
         failed: 'Nie udało się zapisać błędu testowego: %{message}'
       ai_help:
         not_configured: Pomoc AI nie jest skonfigurowana
