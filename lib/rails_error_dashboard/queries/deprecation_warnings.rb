@@ -65,7 +65,7 @@ module RailsErrorDashboard
         results.values.each { |r| r[:error_ids] = r[:error_ids].uniq }
         results.values.sort_by { |r| -r[:count] }
       rescue => e
-        Rails.logger.error("[RailsErrorDashboard] DeprecationWarnings query failed: #{e.class}: #{e.message}")
+        RailsErrorDashboard::Logger.error("DeprecationWarnings query failed: #{e.class}: #{e.message}")
         []
       end
 

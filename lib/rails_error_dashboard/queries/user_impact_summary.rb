@@ -23,7 +23,7 @@ module RailsErrorDashboard
           summary: build_summary(all_entries)
         }
       rescue => e
-        Rails.logger.error("[RailsErrorDashboard] UserImpactSummary failed: #{e.class}: #{e.message}")
+        RailsErrorDashboard::Logger.error("UserImpactSummary failed: #{e.class}: #{e.message}")
         empty_result
       end
 
@@ -86,7 +86,7 @@ module RailsErrorDashboard
           }
         end.sort_by { |e| -e[:unique_users] }
       rescue => e
-        Rails.logger.error("[RailsErrorDashboard] UserImpactSummary.build_entries failed: #{e.class}: #{e.message}")
+        RailsErrorDashboard::Logger.error("UserImpactSummary.build_entries failed: #{e.class}: #{e.message}")
         []
       end
 

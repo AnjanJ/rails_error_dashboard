@@ -109,7 +109,7 @@ module RailsErrorDashboard
 
         grouped.values.sort_by { |r| -r[:count] }
       rescue => e
-        Rails.logger.error("[RailsErrorDashboard] RackAttackSummary query failed: #{e.class}: #{e.message}")
+        RailsErrorDashboard::Logger.error("RackAttackSummary query failed: #{e.class}: #{e.message}")
         []
       end
 

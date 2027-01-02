@@ -124,7 +124,7 @@ module RailsErrorDashboard
 
         finalize(results)
       rescue => e
-        Rails.logger.error("[RailsErrorDashboard] LlmHealthSummary query failed: #{e.class}: #{e.message}")
+        RailsErrorDashboard::Logger.error("LlmHealthSummary query failed: #{e.class}: #{e.message}")
         []
       end
 

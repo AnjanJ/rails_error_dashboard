@@ -33,7 +33,7 @@ module RailsErrorDashboard
           }
         }
       rescue => e
-        Rails.logger.error("[RailsErrorDashboard] SwallowedExceptionSummary failed: #{e.class}: #{e.message}")
+        RailsErrorDashboard::Logger.error("SwallowedExceptionSummary failed: #{e.class}: #{e.message}")
         { entries: [], summary: { total_swallowed_classes: 0, total_rescue_count: 0, total_raise_count: 0 } }
       end
 
@@ -80,7 +80,7 @@ module RailsErrorDashboard
           }
         end.sort_by { |e| -e[:rescue_count] }
       rescue => e
-        Rails.logger.error("[RailsErrorDashboard] SwallowedExceptionSummary query failed: #{e.class}: #{e.message}")
+        RailsErrorDashboard::Logger.error("SwallowedExceptionSummary query failed: #{e.class}: #{e.message}")
         []
       end
 

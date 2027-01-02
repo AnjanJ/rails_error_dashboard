@@ -107,4 +107,14 @@ RSpec.describe "The line a failure logs, by log_level" do
       end
     end
   end
+
+  describe "in a query" do
+    it "is at error level when a summary can't read, and absent at :silent (hardening-1-0-rc2/REQ-210)" do
+      allow(RailsErrorDashboard::ErrorLog).to receive(:where).and_raise("no such column")
+
+      expect_error_line_unless_silent(/JobHealthSummary query failed: RuntimeError: no such column/) do
+        RailsErrorDashboard::Queries::JobHealthSummary.call(7)
+      end
+    end
+  end
 end

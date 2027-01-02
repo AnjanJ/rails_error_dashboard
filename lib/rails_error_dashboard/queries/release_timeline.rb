@@ -36,7 +36,7 @@ module RailsErrorDashboard
           summary: build_summary(releases)
         }
       rescue => e
-        Rails.logger.error("[RailsErrorDashboard] ReleaseTimeline failed: #{e.class}: #{e.message}")
+        RailsErrorDashboard::Logger.error("ReleaseTimeline failed: #{e.class}: #{e.message}")
         empty_result
       end
 
@@ -137,7 +137,7 @@ module RailsErrorDashboard
           }
         end
       rescue => e
-        Rails.logger.error("[RailsErrorDashboard] ReleaseTimeline aggregate failed: #{e.class}: #{e.message}")
+        RailsErrorDashboard::Logger.error("ReleaseTimeline aggregate failed: #{e.class}: #{e.message}")
         {}
       end
 
@@ -191,7 +191,7 @@ module RailsErrorDashboard
           }
         end
       rescue => e
-        Rails.logger.error("[RailsErrorDashboard] ReleaseTimeline occurrence aggregate failed: #{e.class}: #{e.message}")
+        RailsErrorDashboard::Logger.error("ReleaseTimeline occurrence aggregate failed: #{e.class}: #{e.message}")
         {}
       end
 
@@ -215,7 +215,7 @@ module RailsErrorDashboard
         # Count how many error_hashes have each version as their earliest
         earliest.values.tally
       rescue => e
-        Rails.logger.error("[RailsErrorDashboard] ReleaseTimeline new_errors failed: #{e.class}: #{e.message}")
+        RailsErrorDashboard::Logger.error("ReleaseTimeline new_errors failed: #{e.class}: #{e.message}")
         {}
       end
 

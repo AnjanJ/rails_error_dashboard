@@ -57,7 +57,7 @@ module RailsErrorDashboard
         # Sort: nil hit_rate last, then by hit_rate asc (worst first)
         results.sort_by { |r| [ r[:hit_rate].nil? ? 1 : 0, r[:hit_rate] || 999 ] }
       rescue => e
-        Rails.logger.error("[RailsErrorDashboard] CacheHealthSummary query failed: #{e.class}: #{e.message}")
+        RailsErrorDashboard::Logger.error("CacheHealthSummary query failed: #{e.class}: #{e.message}")
         []
       end
 

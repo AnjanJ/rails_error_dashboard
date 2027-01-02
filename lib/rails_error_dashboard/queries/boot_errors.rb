@@ -48,7 +48,7 @@ module RailsErrorDashboard
 
         { entries: entries, unresolved_count: entries.count { |e| !e[:resolved] } }
       rescue => e
-        Rails.logger.error("[RailsErrorDashboard] BootErrors query failed: #{e.class}: #{e.message}")
+        RailsErrorDashboard::Logger.error("BootErrors query failed: #{e.class}: #{e.message}")
         { entries: [], unresolved_count: 0 }
       end
 

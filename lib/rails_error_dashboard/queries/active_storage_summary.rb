@@ -86,7 +86,7 @@ module RailsErrorDashboard
         end
         results.values.sort_by { |r| [ -r[:total_operations], -r[:error_count] ] }
       rescue => e
-        Rails.logger.error("[RailsErrorDashboard] ActiveStorageSummary query failed: #{e.class}: #{e.message}")
+        RailsErrorDashboard::Logger.error("ActiveStorageSummary query failed: #{e.class}: #{e.message}")
         []
       end
 
