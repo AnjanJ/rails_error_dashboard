@@ -1022,15 +1022,29 @@ which we know isnt working as expected"). rc.3 now adds one migration (REQ-124).
   candidate's Upgrade Path started from 0.18.1, and no run had upgraded an rc.2 app to rc.3; rc.3 -> 1.0.0 would
   go untested the same way. Checked by hand for rc.3: rc.2 -> rc.3 on SQLite, PostgreSQL and MySQL, 168 of 168 each.
 
-- **REQ-179.** While a capture runs inside a host transaction, RED shall run no statement there that can fail:
-  system health shall read the queue statistics of the adapter in use only, and no failed read shall abort the
-  host's transaction, on any adapter.
+- **REQ-179.** While a capture runs inside a host transaction, RED shall run no statement there that can fail,
+  unless `isolate_capture_writes` is off, when only RED's own writes run there: system health shall read the
+  queue statistics of the adapter in use only, and no failed read shall abort the host's transaction, on any
+  adapter.
 
   Found 2027-01-01 by the local rc.3 QA (`tasks/rc3-qa/FINDINGS.md`, D1), reproduced: a new Rails 8.1 app in
   development (`:async`, solid_queue loaded, no `solid_queue_*` tables) with `enable_system_health` on. A capture
   inside `Widget.transaction` counted Solid Queue's tables; PostgreSQL aborted the transaction, the host's rows
   rolled back and its next insert raised `PG::InFailedSqlTransaction`. Off, the same transaction commits. In rc.2
   too. Job Health names `solid_queue` with blank counts in that setup, from the same check.
+
+  Researched 2027-01-01 (Rails 7.2, 8.0 and 8.1; PostgreSQL 19, MySQL 26.10, SQLite 3.55): the five counts are
+  the only statements RED runs inside the host's transaction by default. Choosing the adapter in use is needed but
+  not enough: on the adapter in use, a statement timeout, a permission error, a lock timeout or missing tables
+  still lost the host's transaction on PostgreSQL, and on MySQL under SERIALIZABLE a count deadlocked with a
+  delete, and MySQL rolled back the host's earlier rows. A savepoint failed there too; a table check covered
+  missing tables only. What held in every case: no count while the host's or the queue's connection has a
+  transaction open, and the counts taken when the capture, which already waits for the host's transaction, is
+  written. The same research found the storm gate enqueueing its flush job inside the host's transaction: with
+  Solid Queue in the host's database, missing tables lost the transaction on PostgreSQL, and a host rollback
+  dropped the buffered counts. `CaptureWriteGuard.transaction_open?` missed a `joinable: false` transaction. The
+  maintainer chose on 2027-01-01 to exempt RED's own writes when `isolate_capture_writes` is off, as the
+  configuration guide shall say.
 - **REQ-180.** Every flash message the dashboard sets shall be shown. Found the same day (D2): `showToast` is
   defined in a `DOMContentLoaded` handler and called by the flash script while the page parses, so every message
   raises `ReferenceError` and none appears. Since v0.6.0 or earlier.
@@ -1055,6 +1069,89 @@ which we know isnt working as expected"). rc.3 now adds one migration (REQ-124).
   that `verify` checks tables, not pending migrations, or it checks them (UPGRADING); comments come from mute and
   snooze reasons (README); Telegram among QUICKSTART's channels; a job error's user agent names its adapter
   (M1 to M8). Each item is checked against the code before it is changed.
+- **REQ-187.** In the default recipe (v2), an apostrophe inside a word shall not open or close quoted text, so
+  two messages that differ outside their quotes keep that difference. The v1 identity shall keep the message
+  text rc.1 hashed, so REQ-5's fallback still finds older groups.
+
+  Found 2027-01-01 by reading and running rc.3's `ErrorHashGenerator` outside Rails, and reproduced the same day
+  in a Rails 8.1 app on PostgreSQL with rc.3 from RubyGems: `normalize_message` blanks `'[^']*'`, so
+  "Validation failed: Email can't be blank, Name can't be blank" and the same message with Phone both become
+  "Validation failed: Email can''t be blank" and, raised in one method, were one group; so were `User.find` and
+  `Product.find` ("Couldn't find User with 'id'=..." becomes "Couldn''id'=N"). v1 and v2 share
+  `normalize_message`, so changing it in place would change v1 too and break the fallback for such groups.
+  Chosen by the maintainer on 2027-01-01: a group made by rc.2 or rc.3 whose v2 changes opens a new group once,
+  and UPGRADING says so; 0.18's groups are still found through v1. Due before 1.0.0, which freezes the recipe
+  (decision 0010).
+- **REQ-188.** In the default recipe (v2), a UUID in a message shall be replaced as a whole, in either case,
+  before its digits are, so one bug whose message carries a UUID is one group. v1 shall not change, as in
+  REQ-187. `docs/PUBLIC_API.md` shall name the random values that still split a group (ULIDs, tokens, e-mail
+  addresses outside quotes).
+
+  Found the same way: 1,000 messages that differ only in an unquoted UUID gave 1,000 fingerprints, and 5 gave 5
+  groups in the app, because only the digits are replaced. `ErrorNormalizer` has the pattern, but only the
+  crash recipe uses it. Same choice and deadline as REQ-187.
+- **REQ-189.** When a job's error is captured, the stored job arguments shall hold a reference (its GlobalID)
+  to each Active Record object, inside hashes and arrays too, not its columns. An argument that has no
+  reference, such as an unsaved record, shall be stored as its class name, and the capture shall not fail.
+
+  Found 2026-12-31 by reading; reproduced 2027-01-01 in the same app: a job given a user failed, and the row's
+  `request_params` held the user's name, phone number and address in clear, through Sidekiq, `:async` and
+  `perform_now`, with `async_logging` on and off, and inside a hash or an array argument. Only the columns the
+  app's `filter_parameters` names (email, password digest, token) were hidden. `ErrorContext#extract_params`
+  calls `to_json` on `job.arguments`; by the time a job fails, Active Job has loaded the records, and a record's
+  JSON is every column. `request_params` also goes out in the generic webhook (`WebhookPayloadBuilder`) and
+  Copy for LLM (`MarkdownErrorFormatter`). An unsaved record is refused by `perform_later`; through
+  `perform_now` it was stored with its columns. In the code since v0.1.0.
+- **REQ-190.** When a Sidekiq job fails, RED shall store the job's own error (its class, message and
+  backtrace) in that error's group, whether or not Sidekiq will retry it, and for a plain Sidekiq job the job's
+  class, id, queue and retry count. On Sidekiq 7.3 and newer it shall store nothing for `Sidekiq::JobRetry::Skip`
+  (an interrupted iterable job); on older versions, where `Skip` carries every failure Sidekiq will retry, it
+  shall store its cause. It shall store nothing for `Sidekiq::Shutdown` (a job killed at shutdown, which Sidekiq
+  puts back on the queue), store no failure twice, and not need Sidekiq to be loaded.
+
+  Found 2027-01-01 by reading Sidekiq 8.1.8, Active Support 8.1 and rc.3; reproduced the same day with a real
+  Sidekiq (8.1.8 and 8.0.10) and Redis: two unrelated jobs with retries on (an `ArgumentError`, a
+  `NoMethodError`), as plain Sidekiq jobs and through Active Job, gave one row, `Sidekiq::JobRetry::Handled`,
+  count 2, the same fingerprint on both versions. The `NoMethodError` was stored nowhere, the `ArgumentError`
+  only as the row's cause. A job with `retry: false` was stored as its own error. `Processor#dispatch` runs
+  `JobRetry#local` inside `Sidekiq::Rails::Reloader` (`reloader.wrap(source: "job.sidekiq")`); `local`
+  schedules the retry and raises `Handled` with the real error as its cause, the executor reports what reaches
+  it, and neither Rails nor RED unwraps it. `Handled`'s frames are all Sidekiq's, so every such failure is one
+  group. A plain Sidekiq job's row also had `request_params` `{}` and user agent "Rails Application". The
+  pre-release test runs Sidekiq inline, which skips this path. The maintainer chose on 2027-01-01 to research
+  the fix's shape before building it (T183).
+
+  Researched 2027-01-01 with real Sidekiq 6.5.12, 7.2.4, 7.3.10, 8.0.10 and 8.1.8 on Rails 7.2, 8.0 and 8.1: up to
+  7.2.4, `JobRetry#local` raises `Skip` for a retried failure (so dropping `Skip` lost every one); from 7.3.0 it
+  raises `Handled`, and `Skip` comes from an interrupted iterable job. A job killed at the shutdown timeout was
+  stored as `Sidekiq::Shutdown` on every version; Sidekiq requeues it and doesn't pass it to its error handlers.
+  Of Sentry, Honeybadger, AppSignal, Bugsnag and Rollbar, none unwraps `Handled`; each registers a Sidekiq error
+  handler, and Rollbar's opt-in subscriber has RED's bug. A handler runs after the reloader has finished, so it
+  loses the capture's context (user id, Active Job params). Chosen by the maintainer on 2027-01-02: unwrap in
+  `ErrorReporter#report` by class name, plus a Sidekiq server middleware that puts the job's class, id, queue and
+  retry count in `ActiveSupport::ExecutionContext`, with a pre-release phase on a real Sidekiq process, 7.2.4
+  included.
+- **REQ-191.** In the default recipe (v2), the values PostgreSQL writes into a constraint error's `DETAIL` line
+  (`Key (columns)=(values)`, `Failing row contains (...)`) shall be replaced, and the column names kept, so one
+  bug is one group whatever row it hit. v1 shall not change, as in REQ-187.
+
+  Found 2027-01-01 while verifying REQ-187, reproduced in the same app: `ActiveRecord::RecordNotUnique` for
+  three different duplicate e-mail addresses, raised in one method, gave three groups (`DETAIL:  Key
+  (email)=(...) already exists.`), and `ActiveRecord::NotNullViolation` a group per row. MySQL and Trilogy quote
+  the value (`Duplicate entry '...'`), so only PostgreSQL splits. Same choice and deadline as REQ-187.
+- **REQ-192.** When RED stores an error's message or cause, it shall redact a PostgreSQL `Key (column)=(value)`
+  value whose column the sensitive-data filter names, and the whole list in `Failing row contains (...)`.
+
+  Found 2027-01-01 in the same reproduction: a unique violation's stored message held the duplicate e-mail
+  address although `email` was filtered in `request_params`, and a not-null violation's held the row's e-mail
+  address and street address. `SensitiveDataFilter.filter_message` recognises `key=value` with a word character
+  before `=`; PostgreSQL writes `)=(`, and the failing row names no columns. Chosen by the maintainer on
+  2027-01-01: redact, not document only.
+- **REQ-193.** A JavaScript error raised on a dashboard page during a system spec shall fail that spec.
+
+  Found 2027-01-01 while building T173: the `red_cuprite` driver leaves Cuprite's `js_errors` off, so the
+  `ReferenceError` every flash raised (REQ-180, since v0.6.0 or earlier) never failed an example. Accepted by the
+  maintainer on 2027-01-01, in its own pull request before rc.4, each error it uncovers fixed at its cause.
 
 ## Spikes (they decide requirements; no product code)
 - **S1, host conditions.** Which mechanism stores a capture through a host rollback, through prevented

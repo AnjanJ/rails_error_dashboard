@@ -1996,12 +1996,18 @@ and chaos on the combined branch before a push.
     full suites SQLite 9,324, PostgreSQL 9,287, MySQL 9,289, Rails 7.2 9,350, 0 failures; the PR's Upgrade Path ran
     0.18.1 -> branch and 1.0.0.pre.rc.3 -> branch, 168 of 168 each.
 
-- [ ] **T172** A capture in a host transaction reads no queue it doesn't use → REQ-179
-  - Files: lib/rails_error_dashboard/services/system_health_snapshot.rb, a spec, the host-conditions chaos phase
-  - Test: on PostgreSQL, a capture inside a host transaction with system health on, Solid Queue loaded and not
-    the adapter, no queue tables: the host's transaction commits (fails before); Job Health names the adapter in use
-  - After: research the alternatives first (the adapter in use; a savepoint; reading after the transaction)
-  - Done when: the spec on SQLite, PostgreSQL and MySQL → 0 failures. Due before 1.0.0.
+- [x] **T172** A capture in a host transaction runs no statement there → REQ-179
+  - Files: lib/rails_error_dashboard/services/system_health_snapshot.rb, lib/rails_error_dashboard/commands/log_error.rb, lib/rails_error_dashboard/services/capture_write_guard.rb, lib/rails_error_dashboard/services/storm_protection/gate.rb, lib/rails_error_dashboard/queries/job_health_summary.rb, docs/guides/CONFIGURATION.md, spec/services/system_health_snapshot_spec.rb, spec/integration/host_conditions_spec.rb, a new spec under spec/integration/, test/pre_release/chaos/phase_q_host_conditions.rb
+  - Test: on SQLite, PostgreSQL and MySQL, a capture inside a host transaction with system health on runs no RED statement before the commit, and the stored row has the queue counts (fails before on each); on PostgreSQL the host's transaction commits with Solid Queue loaded and not the adapter, with its tables missing, and with a permission error on the adapter in use; Job Health names the adapter in use; a storm flush due inside a host transaction runs no statement there and keeps its counts through a rollback; a `joinable: false` transaction counts as open for the counts
+  - After: researched 2027-01-01 (spec.md, REQ-179): the adapter in use (`ActiveJob::Base.queue_adapter_name`, with plain Sidekiq by `defined?(::Sidekiq::Stats)`), no count while a transaction is open (the cache served, a skip never cached), the counts taken when the capture is written, under `CaptureWriteGuard.lease`, stopping at the first failure. Queue-stats specs need `use_transactional_tests = false`
+  - Done when: its specs on SQLite, PostgreSQL and MySQL → 0 failures; `bin/benchmark` keeps the snapshot and capture budgets. Due before 1.0.0.
+  - Done 2027-01-02 (this pull request): spec/integration/capture_in_host_transaction_spec.rb,
+    19 examples, 18 of 18 failing before on PostgreSQL; the report sends no BEGIN (own_work_breadcrumbs_spec); Job Health
+    shows N/A for a missing count; the storm gate's and the swallowed-exception tracker's enqueues wait for the
+    transaction. The Rails 7.2 suite first failed one example: a missing table fails there on the schema lookup before
+    any COUNT, so the spec now matches every statement on a queue table. bin/benchmark: snapshot 13.6 -> 14.1 µs,
+    async capture 103 -> 103 µs, storm check 3.11 -> 3.19 µs. full_host_conditions 39/39 on each database. Full suites
+    on 9ef04c17, before the rebase onto #422: SQLite 9,352, PostgreSQL 9,315, MySQL 9,317, Rails 7.2 9,378 examples, 0 failures; RuboCop 957 files.
 - [x] **T173** Flash messages show → REQ-180
   - Files: app/views/layouts/rails_error_dashboard.html.erb, a system spec
   - Test: a system spec sees the toast after Send Test Error and after a refused batch action (fails before)
@@ -2024,7 +2030,9 @@ and chaos on the combined branch before a push.
 - [ ] **T175** Send Test Error goes through the app's capture path → REQ-182
   - Files: app/controllers/rails_error_dashboard/errors_controller.rb, its request spec
   - Test: under `async_logging`, the button enqueues the capture job and logs no capture failure (fails before)
-  - After: none
+  - After: research first (maintainer, 2027-01-01): with the capture queued, the button's second click within 24
+    hours gets no notification unless the job is told to send one; today that works only through the
+    synchronous fallback. Its own pull request, not T173's
   - Done when: its spec → 0 failures. Due before 1.0.0.
 - [ ] **T176** Rack::Attack events are written when idle and at a graceful stop, or the guide says they aren't → REQ-183
   - Files: lib/rails_error_dashboard/services/rack_attack_tracker.rb and engine.rb, or docs/guides/CONFIGURATION.md
@@ -2047,6 +2055,64 @@ and chaos on the combined branch before a push.
   - Test: spec/docs examples for each changed promise (each fails before)
   - After: none
   - Done when: spec/docs → 0 failures. Due before 1.0.0.
+- [ ] **T180** v2 keeps the text around an apostrophe inside a word, and v1 doesn't change → REQ-187
+  - Files: lib/rails_error_dashboard/services/error_hash_generator.rb, services/storm_protection/gate.rb,
+    commands/flush_storm_counts.rb (its rc.1 fallback keeps v1's text), design.md and an amendment to decision
+    0010, docs/PUBLIC_API.md, docs/UPGRADING.md and its Jekyll copy, spec/services/error_hash_generator_v2_spec.rb,
+    spec/commands/log_error_identity_v2_spec.rb, a storm flush spec
+  - Test: two validation messages that differ only in the second field get two v2 fingerprints, and
+    `User.find` and `Product.find` in one method two groups (fail before); "undefined method 'name' for nil"
+    keeps its v2; for a message with an apostrophe, v1 equals a literal value recorded from rc.1's code (the REQ-5
+    example compares with `.call`, which shares the normaliser, so it can't see a v1 change), and a group stored
+    under it is found and moved to v2 by a capture and by a storm flush; the gate puts no two v2 groups in one
+    entry
+  - After: research the alternatives first, on messages taken from real Rails, PostgreSQL, MySQL and SQLite
+  - Done when: its specs → 0 failures; `bin/benchmark` records the capture and storm-check medians, the storm
+    check under 15 µs. Due before 1.0.0.
+  - Draft: a v2-only quote pattern, `/(?<!\w)'[^']*'(?!\w)/`: on 13 sample message pairs it fixed both cases,
+    for 0.1 µs a message more; a quoted value with an apostrophe inside (`'O'Brien'`) still splits.
+- [ ] **T181** v2 replaces a UUID as a whole → REQ-188
+  - Files: as T180
+  - Test: one message with two different UUIDs gives one v2 fingerprint (fails before), in lower and upper case;
+    v1 equals rc.1's recorded value; spec/docs checks that `docs/PUBLIC_API.md` names UUIDs, and what still splits
+  - After: T180 (the same lines)
+  - Done when: its specs → 0 failures; the benchmark as T180. Due before 1.0.0.
+  - Draft: `ErrorNormalizer::PATTERNS[:uuid]`, replaced first.
+- [ ] **T182** A failed job stores references to records, not their columns → REQ-189
+  - Files: lib/rails_error_dashboard/value_objects/error_context.rb, spec/value_objects/error_context_spec.rb, a
+    job spec with a real model, docs/UPGRADING.md and its Jekyll copy
+  - Test: a job given a user with a phone number fails; the row's `request_params` holds the user's GlobalID and
+    not the phone number, in sync and async capture (fails before), also inside a hash or an array argument; an
+    unsaved record (`perform_now`) stores its class name and the capture is kept; plain arguments stay readable
+  - After: research the alternatives first: `ActiveJob::Arguments.serialize` with its `_aj_*` keys removed, or a
+    walk that replaces each object that has a GlobalID
+  - Done when: its specs → 0 failures; UPGRADING says that rows stored before keep what they have until they are
+    deleted. Due before 1.0.0.
+- [ ] **T183** A failed Sidekiq job is stored as its own error → REQ-190
+  - Files: lib/rails_error_dashboard/error_reporter.rb, lib/rails_error_dashboard/engine.rb, lib/rails_error_dashboard/integrations/sidekiq_job_context.rb (new), lib/rails_error_dashboard/value_objects/error_context.rb, spec/lib/rails_error_dashboard/error_reporter_spec.rb, spec/integrations/sidekiq_job_context_spec.rb (new), spec/value_objects/error_context_spec.rb, test/pre_release/ (a phase and template with a real Sidekiq process), bin/pre-release-test, docs/FEATURES.md and its Jekyll copy
+  - Test: with a real Sidekiq and Redis, two unrelated retried jobs, plain and through Active Job, give two groups of their own classes and first app frames (fails before); `retry: false` is unchanged; on Sidekiq 7.3 and newer an interrupted iterable job's `Skip` stores nothing; on 7.2.4 a retried failure is stored as its own error; a job killed at shutdown (`Sidekiq::Shutdown`) stores nothing; a plain job stores its class, id, queue and retry count; no failure is stored twice; with Sidekiq not loaded nothing changes
+  - After: researched 2027-01-01 (spec.md, REQ-190; /tmp/red-research/t183/NOTES.md): unwrap `Sidekiq::JobRetry::Handled` (and, before 7.3.0, `Skip`) to its cause at the top of `ErrorReporter#report`, compared by class name; return for `Skip` on 7.3.0 and newer and for `Sidekiq::Shutdown`; a Sidekiq server middleware, prepended, registered only when Sidekiq is loaded and only in the Sidekiq process, that puts job_class, jid, queue and retry_count (not the whole job) in `ActiveSupport::ExecutionContext` and skips jobs with a "wrapped" key; `Sidekiq::Context.current` for a class that doesn't load. A second pre-release run on Sidekiq 7.2.4
+  - Done when: its specs and the pre-release phase → 0 failures, on Sidekiq 8.1 and 7.2.4. Due before 1.0.0.
+- [ ] **T184** v2 replaces the values in PostgreSQL's DETAIL line → REQ-191
+  - Files: as T180
+  - Test: three `RecordNotUnique` messages that differ only in the key's value give one v2 fingerprint, two
+    constraints give two, a not-null violation's failing rows give one (fail before); an expression index's
+    `Key (lower(email::text))=(...)`; v1 unchanged
+  - After: T180; the messages taken from a real PostgreSQL (unique, foreign key, not null, check, exclusion)
+  - Done when: its specs → 0 failures; the benchmark as T180. Due before 1.0.0.
+- [ ] **T185** PostgreSQL's DETAIL values are redacted as params are → REQ-192
+  - Files: lib/rails_error_dashboard/services/sensitive_data_filter.rb, spec/services/sensitive_data_filter_spec.rb,
+    the guide that lists the shapes the filter recognises
+  - Test: a stored unique-violation message hides a filtered column's value and keeps an unfiltered one's; a
+    failing row's list is redacted whole; a cause chain's message too (fails before)
+  - After: none
+  - Done when: its specs → 0 failures. Due before 1.0.0.
+- [ ] **T186** A page's JavaScript error fails its system spec → REQ-193
+  - Files: spec/support/capybara.rb, spec/system/browser_options_spec.rb, whatever each uncovered error needs
+  - Test: an example that raises a JavaScript error on a dashboard page fails (passes before); every system spec
+    passes with the option on
+  - After: T173 merged (the flash error would fail every page with a flash)
+  - Done when: spec/system → 0 failures on SQLite, and the system specs' CI row green. Due before rc.4.
 
 ## After the gate
 Release steps, not tasks: each needs the maintainer's yes.

@@ -296,6 +296,38 @@ RSpec.describe RailsErrorDashboard::Services::SwallowedExceptionTracker do
     end
   end
 
+  # The rescue hook can fire inside a host transaction. Its periodic flush
+  # enqueues a job, which with a queue in the host's database is a statement
+  # there: a failed one aborts the transaction on PostgreSQL, and a rollback
+  # takes the job and its counts with it (hardening-1-0-rc2/REQ-179).
+  describe "a flush due inside a host transaction (hardening-1-0-rc2/REQ-179)", :non_transactional do
+    self.use_transactional_tests = false
+
+    before do
+      RailsErrorDashboard.configuration.swallowed_exception_flush_interval = 0
+      described_class.enable!
+    end
+
+    def swallow(message)
+      raise RuntimeError, message
+    rescue RuntimeError
+      nil
+    end
+
+    it "enqueues nothing there and keeps the counts for the next flush (hardening-1-0-rc2/REQ-179)" do
+      expect {
+        ActiveRecord::Base.transaction do
+          ActiveRecord::Base.connection.select_value("SELECT 1")
+          swallow("inside the host's transaction")
+        end
+      }.not_to have_enqueued_job(RailsErrorDashboard::SwallowedExceptionFlushJob)
+      expect(described_class.current_rescues.keys.join).to include("swallowed_exception_tracker_spec.rb")
+
+      expect { swallow("after it") }.to have_enqueued_job(RailsErrorDashboard::SwallowedExceptionFlushJob)
+      expect(described_class.current_rescues).to be_empty
+    end
+  end
+
   describe "dispatch_flush with empty snapshots" do
     before do
       described_class.enable!

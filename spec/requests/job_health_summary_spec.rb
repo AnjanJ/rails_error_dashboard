@@ -134,6 +134,44 @@ RSpec.describe "Job Health Summary page", type: :request do
         get "/error_dashboard/errors/job_health_summary"
         expect(response.body).to include("bg-danger")
       end
+
+      # A capture inside a host transaction stores the adapter's name and no
+      # counts (hardening-1-0-rc2/REQ-179), as does a count that failed. A
+      # missing count is unknown, not zero.
+      def job_row_cells
+        Nokogiri::HTML(response.body).css("table tbody tr").map { |row| row.css("td").map { |cell| cell.text.squish } }
+      end
+
+      it "shows N/A, not 0, for counts it doesn't have (hardening-1-0-rc2/REQ-179)" do
+        %w[async solid_queue].each do |adapter|
+          create(:error_log, application: application, system_health: { "job_queue" => { "adapter" => adapter } }.to_json, occurred_at: 1.day.ago)
+        end
+
+        get "/error_dashboard/errors/job_health_summary"
+
+        not_available = I18n.t("red.common.not_available")
+        rows = job_row_cells
+        expect(rows.size).to eq(2)
+        rows.each do |cells|
+          expect(cells[2]).to eq(not_available)
+          expect(cells[3]).to eq(not_available)
+          expect(cells[4]).to eq(not_available)
+        end
+        expect(response.body).not_to include(%(<span class="text-success">0</span>))
+      end
+
+      it "still shows the counts it has, a zero included (hardening-1-0-rc2/REQ-179)" do
+        create(:error_log, application: application, occurred_at: 1.day.ago, system_health: {
+          "job_queue" => { "adapter" => "solid_queue", "ready" => 3, "failed" => 0, "claimed" => 1, "blocked" => 0, "scheduled" => 2 }
+        }.to_json)
+
+        get "/error_dashboard/errors/job_health_summary"
+
+        cells = job_row_cells.first
+        expect(cells[2]).to eq("0")
+        expect(cells[3]).to include("3")
+        expect(cells[4]).not_to include(I18n.t("red.common.not_available"))
+      end
     end
   end
 end

@@ -6,10 +6,16 @@ RSpec.describe RailsErrorDashboard::Services::SystemHealthSnapshot do
   before { described_class.reset_queue_stats_cache! }
   after { RailsErrorDashboard.reset_configuration! }
 
-  describe "job-queue count caching" do
+  # The queue is counted outside transactions only (hardening-1-0-rc2/REQ-179),
+  # and a test's own is an open one, so the groups below that count it run on
+  # committed rows. They write none.
+  describe "job-queue count caching", :non_transactional do
+    self.use_transactional_tests = false
+
     let(:counter) { Class.new { @calls = 0; class << self; attr_accessor :calls; end } }
 
     before do
+      allow(ActiveJob::Base).to receive(:queue_adapter_name).and_return("solid_queue")
       stub_const("SolidQueue", Module.new)
       klass = counter
       %w[ReadyExecution ScheduledExecution ClaimedExecution FailedExecution BlockedExecution].each do |name|
@@ -251,8 +257,16 @@ RSpec.describe RailsErrorDashboard::Services::SystemHealthSnapshot do
       end
     end
 
-    describe ":job_queue" do
-      it "returns nil when no adapter is defined" do
+    describe ":job_queue", :non_transactional do
+      self.use_transactional_tests = false
+
+      it "names an adapter it has no counts for (hardening-1-0-rc2/REQ-179)" do
+        expect(snapshot[:job_queue]).to eq(adapter: "test")
+      end
+
+      it "returns nil when there is no adapter to name" do
+        allow(ActiveJob::Base).to receive(:queue_adapter_name).and_return(nil)
+
         expect(snapshot[:job_queue]).to be_nil
       end
 
@@ -284,11 +298,12 @@ RSpec.describe RailsErrorDashboard::Services::SystemHealthSnapshot do
 
       context "when SolidQueue is available" do
         before do
+          allow(ActiveJob::Base).to receive(:queue_adapter_name).and_return("solid_queue")
           stub_const("SolidQueue", Module.new)
           stub_const("SolidQueue::ReadyExecution", double(count: 3))
           stub_const("SolidQueue::ScheduledExecution", double(count: 1))
           stub_const("SolidQueue::ClaimedExecution", double(count: 2))
-          stub_const("SolidQueue::FailedExecution", double(count: 0))
+          stub_const("SolidQueue::FailedExecution", spy(count: 0))
           stub_const("SolidQueue::BlockedExecution", double(count: 0))
         end
 
@@ -300,6 +315,41 @@ RSpec.describe RailsErrorDashboard::Services::SystemHealthSnapshot do
           expect(jq[:ready]).to eq(3)
           expect(jq[:claimed]).to eq(2)
           expect(jq[:failed]).to eq(0)
+        end
+
+        it "reads the adapter in use when Sidekiq's are loaded too (hardening-1-0-rc2/REQ-179)" do
+          stub_const("Sidekiq::Stats", Class.new { def initialize = raise("not the adapter in use") })
+
+          expect(described_class.capture[:job_queue]).to include(adapter: "solid_queue", ready: 3)
+        end
+
+        it "keeps the counts read before one that fails, and runs none after it (hardening-1-0-rc2/REQ-179)" do
+          allow(SolidQueue::ClaimedExecution).to receive(:count).and_raise(ActiveRecord::StatementInvalid, "refused")
+
+          expect(described_class.capture[:job_queue]).to eq(adapter: "solid_queue", ready: 3, scheduled: 1)
+          expect(SolidQueue::FailedExecution).not_to have_received(:count)
+        end
+      end
+
+      context "when GoodJob is available" do
+        before do
+          relation = Class.new do
+            define_method(:where) { |*| self }
+            define_method(:not) { |*| self }
+            define_method(:count) { 4 }
+          end.new
+          stub_const("GoodJob", Module.new)
+          stub_const("GoodJob::Job", double(where: relation, connection_pool: ActiveRecord::Base.connection_pool))
+        end
+
+        it "captures GoodJob stats when it is the adapter in use (hardening-1-0-rc2/REQ-179)" do
+          allow(ActiveJob::Base).to receive(:queue_adapter_name).and_return("good_job")
+
+          expect(described_class.capture[:job_queue]).to eq(adapter: "good_job", queued: 4, errored: 4, finished: 4)
+        end
+
+        it "doesn't count it when it is only loaded (hardening-1-0-rc2/REQ-179)" do
+          expect(described_class.capture[:job_queue]).to eq(adapter: "test")
         end
       end
 
@@ -313,9 +363,9 @@ RSpec.describe RailsErrorDashboard::Services::SystemHealthSnapshot do
           stub_const("Sidekiq::Stats", sidekiq_stats_class)
         end
 
-        it "returns nil" do
+        it "gives the adapter's name and no counts" do
           result = described_class.capture
-          expect(result[:job_queue]).to be_nil
+          expect(result[:job_queue]).to eq(adapter: "sidekiq")
         end
       end
     end

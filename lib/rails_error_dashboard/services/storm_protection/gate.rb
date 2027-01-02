@@ -17,7 +17,10 @@ module RailsErrorDashboard
       # - FAILS OPEN: any internal error → :full. Protection must never be
       #   the thing that loses an error.
       # - Zero I/O on the hot path. The only DB-adjacent work is enqueueing
-      #   the flush job at most once per flush interval.
+      #   the flush job at most once per flush interval, and one notification
+      #   per episode. Neither is enqueued inside a host transaction: a queue
+      #   in the host's database could abort it, or be rolled back with it
+      #   (hardening-1-0-rc2/REQ-179).
       # - Budget: digest + atomic increment + comparisons (~µs). Benchmarked.
       # - Per-process state; Puma workers each run their own breaker. No
       #   thread-locals — shared atomics, so no Thread.current cleanup needed.
@@ -404,6 +407,10 @@ module RailsErrorDashboard
 
           # Piggyback flush (SwallowedExceptionTracker pattern): cheap
           # timestamp check per admit; enqueue at most once per interval.
+          #
+          # Inside a host transaction the flush waits for it to end. The counts
+          # stay in the buffer until then, so a flush that never runs (a host
+          # callback raised first) loses none: the next interval flushes them.
           def maybe_flush!
             now = monotonic_now
             interval = RailsErrorDashboard.configuration.storm_flush_interval_seconds.to_i
@@ -411,6 +418,18 @@ module RailsErrorDashboard
             return unless count_buffer.any? || breaker.episode_snapshot
 
             @last_flush = now
+            CaptureWriteGuard.defer { enqueue_flush }
+          rescue => e
+            RailsErrorDashboard::Services::CaptureFailureLog.report("Services::StormProtection::Gate.maybe_flush!", e) do
+              "Storm flush failed: #{e.class} - #{e.message}"
+            end
+          end
+
+          # Takes the buffer's counts and hands them to the flush job.
+          def enqueue_flush
+            # A drain! may have run while this waited for the host's transaction.
+            return unless count_buffer.any? || breaker.episode_snapshot
+
             snapshot = count_buffer.snapshot!
             episode = breaker.episode_snapshot
 
@@ -440,10 +459,6 @@ module RailsErrorDashboard
             end
 
             breaker.clear_closed_episode!
-          rescue => e
-            RailsErrorDashboard::Services::CaptureFailureLog.report("Services::StormProtection::Gate.maybe_flush!", e) do
-              "Storm flush failed: #{e.class} - #{e.message}"
-            end
           end
 
           def serialize_episode(episode)
@@ -458,7 +473,7 @@ module RailsErrorDashboard
           end
 
           # One notification per storm episode, on the first transition out
-          # of :closed.
+          # of :closed. Inside a host transaction it waits for it to end.
           def maybe_storm_notification(state)
             return if state == :closed
             return unless RailsErrorDashboard.configuration.storm_notification
@@ -470,11 +485,12 @@ module RailsErrorDashboard
             return if @storm_notified_episode == episode[:started_at]
 
             @storm_notified_episode = episode[:started_at]
-            StormNotificationJob.perform_later(
+            arguments = {
               started_at: episode[:started_at].iso8601,
               state: state.to_s,
               locale: ApplicationJob.enqueue_locale
-            )
+            }
+            CaptureWriteGuard.defer { StormNotificationJob.perform_later(**arguments) }
           rescue => e
             RailsErrorDashboard::Services::CaptureFailureLog.report("Services::StormProtection::Gate.maybe_storm_notification", e) do
               "Storm notification enqueue failed: #{e.class} - #{e.message}"

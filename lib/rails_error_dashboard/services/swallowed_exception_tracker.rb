@@ -290,9 +290,15 @@ module RailsErrorDashboard
           Process.clock_gettime(Process::CLOCK_MONOTONIC)
         end
 
-        # Cheap periodic flush check on the :rescue path
+        # Cheap periodic flush check on the :rescue path. A rescue can run
+        # inside a host transaction, and the flush enqueues a job: with a queue
+        # in the host's database that is a statement there, which on PostgreSQL
+        # aborts the transaction if it fails, and a rollback takes the job and
+        # its counts with it. So the counts wait in this thread's buffer for a
+        # rescue outside one, or for flush_if_due! at the end of the unit of
+        # work (hardening-1-0-rc2/REQ-179). Asked only once a flush is due.
         def maybe_flush!
-          flush! if flush_due?
+          flush! if flush_due? && !CaptureWriteGuard.any_transaction_open?
         end
 
         # Dispatch flush asynchronously via background job (zero I/O in request path).

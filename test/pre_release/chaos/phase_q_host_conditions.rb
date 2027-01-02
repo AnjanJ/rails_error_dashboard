@@ -4,7 +4,9 @@
 # CHAOS TEST PHASE Q: Host conditions (hardening-1-0-rc2/REQ-50)
 # One error from two release directories gives one group, and a capture
 # survives the host's database conditions: a transaction that rolls back,
-# while_preventing_writes, and a connection pool run dry by other threads.
+# while_preventing_writes, and a connection pool run dry by other threads. And
+# a capture with system health on takes no transaction of the host's down
+# (hardening-1-0-rc2/REQ-179).
 # bin/pre-release-test full_host_conditions runs it on SQLite, PostgreSQL or
 # MySQL (HOST_DATABASE) under Rails 7.2, 8.0 or 8.1 (RAILS_VERSION).
 #
@@ -191,8 +193,53 @@ begin
     assert "Q4 (#{mode}): it gave up, storing nothing (REQ-20)", captured(message) == 0, "got #{captured(message)}"
     puts ""
   end
+
+  # -------------------------------------------------------------------------
+  # Q5: System health on, Solid Queue loaded and its tables missing (REQ-179)
+  # -------------------------------------------------------------------------
+  # The app doesn't bundle Solid Queue, so these stand in for its models. On
+  # PostgreSQL one count of a missing table aborted the host's transaction.
+  unless defined?(::SolidQueue)
+    module SolidQueue
+      class Record < ActiveRecord::Base
+        self.abstract_class = true
+      end
+
+      %w[Ready Scheduled Claimed Failed Blocked].each do |kind|
+        const_set("#{kind}Execution", Class.new(Record) { self.table_name = "red_chaos_no_#{kind.downcase}_executions" })
+      end
+    end
+  end
+  config.enable_system_health = true
+  config.system_health_queue_stats_cache_seconds = 0
+
+  # Loaded and not the adapter in use, then the adapter in use.
+  %w[inline solid_queue].each do |queue_adapter|
+    ActiveJob::Base.define_singleton_method(:queue_adapter_name) { queue_adapter }
+    { sync: false, async: true }.each do |mode, async|
+      config.async_logging = async
+      PreReleaseTestHarness.section("Q5 (#{queue_adapter}, #{mode}): A report with the queue's tables missing leaves the host's transaction alone")
+
+      message = "Q5 #{queue_adapter} #{mode} queue #{SecureRandom.hex(4)}"
+      without_raising("Q5 (#{queue_adapter}, #{mode}): the host's transaction commits") do
+        ActiveRecord::Base.transaction do
+          ChaosHostRow.create!(name: message)
+          report_failure(message)
+          ChaosHostRow.create!(name: message)
+        end
+      end
+      rows = ChaosHostRow.where(name: message).count
+      assert "Q5 (#{queue_adapter}, #{mode}): both of the host's rows are there", rows == 2, "got #{rows}"
+      assert "Q5 (#{queue_adapter}, #{mode}): the capture was kept, once", captured(message) == 1, "got #{captured(message)}"
+      health = RailsErrorDashboard::ErrorLog.where(message: message).pick(:system_health)
+      queue = health && JSON.parse(health)["job_queue"]
+      assert "Q5 (#{queue_adapter}, #{mode}): it names the adapter in use", queue == { "adapter" => queue_adapter }, "got #{queue.inspect}"
+      puts ""
+    end
+  end
 ensure
   config.async_logging = false
+  config.enable_system_health = false
   ActiveRecord::Base.connection.drop_table(ChaosHostRow.table_name, if_exists: true)
 end
 

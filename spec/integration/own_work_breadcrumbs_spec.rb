@@ -497,11 +497,20 @@ RSpec.describe "RED's own work in the host's breadcrumbs", :non_transactional, t
 
   # Rails sends BEGIN at a transaction's first query.
   describe "a host transaction not used yet (hardening-1-0-rc2/REQ-121)" do
-    it "keeps its BEGIN when the queue is counted at the report" do
+    # The report runs no statement there (hardening-1-0-rc2/REQ-179): the
+    # queue is counted once the transaction has ended, so the BEGIN is the
+    # host's to send, with its first query, and stays on its trail.
+    it "keeps its BEGIN, which the report leaves to the host (hardening-1-0-rc2/REQ-179)" do
       config.enable_system_health = true
-      allow(RailsErrorDashboard::Services::SystemHealthSnapshot).to receive(:capture) { { "ready" => OwnWorkSpec::QueueRow.count } }
+      statements = []
+      thread = Thread.current
+      listen = ->(*, payload) { statements << payload[:sql] if Thread.current == thread && !payload[:name].to_s.start_with?("SCHEMA") }
 
-      order.transaction { capture("counted") && nil; order.create!(name: "after") }
+      order.transaction do
+        ActiveSupport::Notifications.subscribed(listen, "sql.active_record") { capture("reported") }
+        expect(statements).to eq([])
+        order.create!(name: "after")
+      end
 
       expect(trail).to eq([ "BEGIN", "INSERT orders", "COMMIT" ])
     end

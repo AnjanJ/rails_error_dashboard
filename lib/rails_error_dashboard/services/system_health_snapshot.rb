@@ -28,7 +28,12 @@ module RailsErrorDashboard
     # - All procfs reads guarded with File.exist? — returns nil on macOS/non-Linux
     # - TCP file size guard (skip if > 1MB) to protect against connection leak scenarios
     # - No new gems, no global state, no Thread.current, no mutex
+    # - No queue count inside an open transaction (see job_queue_stats)
     class SystemHealthSnapshot
+      # Active Job adapters that run a job in the app's own process, Rails'
+      # default (:async) among them.
+      IN_PROCESS_ADAPTERS = %w[async inline test].freeze
+
       # Capture current system health metrics
       # @return [Hash] Health snapshot (always safe, never raises)
       def self.capture
@@ -47,6 +52,22 @@ module RailsErrorDashboard
         { captured_at: Time.current.iso8601 }
       end
 
+      # A snapshot taken inside a transaction, with the queue counts it was
+      # taken without, now that the transaction has ended. Any other snapshot
+      # comes back as it is.
+      # @param snapshot [Hash] what .capture returned
+      # @return [Hash] never raises
+      def self.with_job_queue_counts(snapshot)
+        queue = snapshot[:job_queue]
+        return snapshot unless queue.is_a?(Hash) && queue.keys == [ :adapter ]
+
+        counts = new.send(:job_queue_stats)
+        counts ? snapshot.merge(job_queue: counts) : snapshot
+      rescue => e
+        RailsErrorDashboard::Logger.debug("SystemHealthSnapshot.with_job_queue_counts failed: #{e.class}")
+        snapshot
+      end
+
       # @return [Hash] Health snapshot
       def capture
         mem = process_memory
@@ -58,7 +79,7 @@ module RailsErrorDashboard
           thread_count: thread_count,
           connection_pool: connection_pool_stats,
           puma: puma_stats,
-          job_queue: job_queue_stats,
+          job_queue: job_queue_stats || job_queue_name,
           ruby_vm: ruby_vm_stats,
           yjit: yjit_stats,
           actioncable: actioncable_stats,
@@ -139,8 +160,6 @@ module RailsErrorDashboard
         nil
       end
 
-      # Auto-detect and capture job queue stats
-      # @return [Hash, nil] Job queue stats with :adapter key, or nil
       # Process-wide cache for the queue-depth counts: { at: monotonic, stats: Hash|nil }.
       # A nil stats entry is a FAILED collection, cached for the same interval
       # so a broken queue store is not re-queried on every error.
@@ -160,16 +179,25 @@ module RailsErrorDashboard
         queue_stats_cache.set(nil)
       end
 
+      # The queue's depth counts, or nil when there are none to give: switched
+      # off, no counts for the adapter in use, or a count that failed.
+      #
+      # Also nil inside an open transaction, unless the cache is still fresh: a
+      # count that fails there (missing tables, no permission, a timeout) loses
+      # the host's transaction on PostgreSQL, and a deadlock loses it on MySQL
+      # (hardening-1-0-rc2/REQ-179). A skipped count isn't cached: the next
+      # capture outside a transaction takes it.
+      # @return [Hash, nil] Job queue stats with :adapter key, or nil
       def job_queue_stats
         config = RailsErrorDashboard.configuration
         return nil unless config.system_health_queue_stats
 
         ttl = config.system_health_queue_stats_cache_seconds.to_f
-        return collect_job_queue_stats if ttl <= 0
-
         now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-        cached = self.class.queue_stats_cache.get
+        cached = self.class.queue_stats_cache.get if ttl.positive?
         return present_cached(cached, now) if cached && (now - cached[:at]) < ttl
+        return nil if inside_transaction?
+        return collect_job_queue_stats unless ttl.positive?
 
         lock = self.class.queue_stats_refresh_lock
         return present_cached(cached, now, stale: true) unless lock.try_lock
@@ -185,6 +213,24 @@ module RailsErrorDashboard
         nil
       end
 
+      # Whether the counts would run inside an open transaction. Sidekiq's are
+      # Redis reads, which no transaction can be lost to, so they only keep out
+      # of one the capture waits for: a slow Redis would hold it open.
+      def inside_transaction?
+        return CaptureWriteGuard.transaction_open? if queue_adapter_in_use == "sidekiq"
+
+        CaptureWriteGuard.any_transaction_open?(*[ queue_record ].compact)
+      end
+
+      # What the snapshot says of the queue when it has no counts: the name of
+      # the adapter in use, which Job Health shows.
+      def job_queue_name
+        return nil unless RailsErrorDashboard.configuration.system_health_queue_stats
+
+        name = queue_adapter_in_use
+        name && { adapter: name }
+      end
+
       def present_cached(cached, now, stale: false)
         return nil unless cached && cached[:stats]
 
@@ -193,13 +239,33 @@ module RailsErrorDashboard
         presented
       end
 
+      # The queue the app's jobs go to, by the name Active Job gives its
+      # adapter. A loaded Solid Queue or GoodJob that isn't the adapter may
+      # have no tables. Sidekiq is also used without Active Job, whose adapter
+      # then stays at Rails' in-process default.
+      def queue_adapter_in_use
+        name = ::ActiveJob::Base.queue_adapter_name.to_s if defined?(::ActiveJob::Base)
+        return "sidekiq" if defined?(::Sidekiq::Stats) && (name.blank? || IN_PROCESS_ADAPTERS.include?(name))
+
+        name.presence
+      rescue => e
+        nil
+      end
+
+      # The class whose connection the counts run on, if they are SQL. It may
+      # have a database of its own (connects_to).
+      def queue_record
+        case queue_adapter_in_use
+        when "solid_queue" then ::SolidQueue::Record if defined?(::SolidQueue::Record)
+        when "good_job" then ::GoodJob::Job if defined?(::GoodJob::Job)
+        end
+      end
+
       def collect_job_queue_stats
-        if defined?(::Sidekiq::Stats)
-          sidekiq_stats
-        elsif defined?(::SolidQueue)
-          solid_queue_stats
-        elsif defined?(::GoodJob)
-          good_job_stats
+        case queue_adapter_in_use
+        when "sidekiq" then sidekiq_stats
+        when "solid_queue" then solid_queue_stats
+        when "good_job" then good_job_stats
         end
       rescue => e
         nil
@@ -222,27 +288,33 @@ module RailsErrorDashboard
       end
 
       def solid_queue_stats
-        {
-          adapter: "solid_queue",
-          ready: (::SolidQueue::ReadyExecution.count rescue nil),
-          scheduled: (::SolidQueue::ScheduledExecution.count rescue nil),
-          claimed: (::SolidQueue::ClaimedExecution.count rescue nil),
-          failed: (::SolidQueue::FailedExecution.count rescue nil),
-          blocked: (::SolidQueue::BlockedExecution.count rescue nil)
-        }
-      rescue => e
-        nil
+        sql_counts("solid_queue",
+          ready: -> { ::SolidQueue::ReadyExecution.count },
+          scheduled: -> { ::SolidQueue::ScheduledExecution.count },
+          claimed: -> { ::SolidQueue::ClaimedExecution.count },
+          failed: -> { ::SolidQueue::FailedExecution.count },
+          blocked: -> { ::SolidQueue::BlockedExecution.count })
       end
 
       def good_job_stats
-        {
-          adapter: "good_job",
-          queued: (::GoodJob::Job.where(finished_at: nil, error: nil).count rescue nil),
-          errored: (::GoodJob::Job.where.not(error: nil).where(finished_at: nil).count rescue nil),
-          finished: (::GoodJob::Job.where.not(finished_at: nil).count rescue nil)
-        }
+        sql_counts("good_job",
+          queued: -> { ::GoodJob::Job.where(finished_at: nil, error: nil).count },
+          errored: -> { ::GoodJob::Job.where.not(error: nil).where(finished_at: nil).count },
+          finished: -> { ::GoodJob::Job.where.not(finished_at: nil).count })
+      end
+
+      # Runs the counts in turn and stops at the first that fails, keeping
+      # those before it: what stopped one stops the next, and each could wait
+      # as long again. A wait for a connection lasts at most
+      # capture_connection_timeout.
+      # @return [Hash, nil] nil when the first count failed
+      def sql_counts(adapter, counts)
+        stats = { adapter: adapter }
+        CaptureWriteGuard.lease { counts.each { |name, count| stats[name] = count.call } }
+        stats
       rescue => e
-        nil
+        RailsErrorDashboard::Logger.debug("Queue counts failed (#{e.class})")
+        stats if stats.size > 1
       end
 
       # RubyVM.stat — constant/method cache invalidation rates
