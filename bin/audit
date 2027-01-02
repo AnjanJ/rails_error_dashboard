@@ -1,0 +1,28 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# `bundle audit check --update`, one run at a time on this machine.
+#
+# --update pulls ~/.local/share/ruby-advisory-db, a git checkout that every
+# worktree and every session on the machine shares. Two pulls at once write
+# the same FETCH_HEAD, and both fail with "Cannot fast-forward to multiple
+# branches", so two commits made in two worktrees within a second were both
+# refused. A lock beside the database makes the second run wait for the first.
+#
+# In a worktree, git hands its hooks an absolute GIT_DIR and GIT_INDEX_FILE,
+# and the pull would then run against this repository, so they are dropped.
+#
+# Usage: bin/with-ruby bin/audit    (the lefthook hooks run it)
+
+%w[GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE].each { |name| ENV.delete(name) }
+
+lock_path = ENV.fetch("RED_AUDIT_LOCK") { File.join(Dir.home, ".local", "share", "ruby-advisory-db.lock") }
+Dir.mkdir(File.dirname(lock_path)) unless Dir.exist?(File.dirname(lock_path))
+
+status = File.open(lock_path, File::RDWR | File::CREAT, 0o644) do |lock|
+  lock.flock(File::LOCK_EX)
+  system("bundle", "audit", "check", "--update")
+  $?
+end
+
+exit(status&.exitstatus || 127)
