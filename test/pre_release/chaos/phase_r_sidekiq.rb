@@ -35,8 +35,17 @@ end
 
 # A Sidekiq of this phase's own, stopped by its pid however the block ends.
 # Yields a lambda that stops it, for the checks a stopped Sidekiq is part of.
+#
+# Eight threads, so every job of R1 runs at once, and a database pool larger
+# than that, as Sidekiq asks of an app. With Rails' default of 5 the failing
+# jobs' captures queued for connections, and on CI's slower runner some waited
+# past capture_connection_timeout and were given up (logged once a minute, as
+# REQ-20 designs), which made R1 fail there only.
+SIDEKIQ_THREADS = 8
+
 def with_sidekiq(log, env = {})
-  pid = Process.spawn(env, "bundle", "exec", "sidekiq", "-e", "production", "-c", "8", "-t", "3",
+  env = { "RAILS_MAX_THREADS" => (SIDEKIQ_THREADS + 2).to_s }.merge(env)
+  pid = Process.spawn(env, "bundle", "exec", "sidekiq", "-e", "production", "-c", SIDEKIQ_THREADS.to_s, "-t", "3",
     "-q", "critical", "-q", "default", "-q", "error_notifications", out: log, err: log, chdir: Rails.root.to_s)
   stop = lambda do
     next true unless pid
