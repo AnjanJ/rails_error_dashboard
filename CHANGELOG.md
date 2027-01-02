@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.1-rc.3](https://github.com/AnjanJ/rails_error_dashboard/compare/rails_error_dashboard/v1.0.0-rc.3...rails_error_dashboard/v1.0.1-rc.3) (2027-01-02)
+
+
+### 🐛 Bug Fixes
+
+* a capture in a host transaction runs no statement there ([#424](https://github.com/AnjanJ/rails_error_dashboard/issues/424)) ([7195cb2](https://github.com/AnjanJ/rails_error_dashboard/commit/7195cb2acf0353b98cd261e9f883920592d945f6)), refs [#374](https://github.com/AnjanJ/rails_error_dashboard/issues/374)
+* every line RED logs follows log_level ([#430](https://github.com/AnjanJ/rails_error_dashboard/issues/430)) ([0f74618](https://github.com/AnjanJ/rails_error_dashboard/commit/0f74618103d9da585ab629359b7a3538dc6133a8)), refs [#374](https://github.com/AnjanJ/rails_error_dashboard/issues/374)
+* failed jobs are stored as they happened, without their records' columns ([#426](https://github.com/AnjanJ/rails_error_dashboard/issues/426)) ([4f11f3e](https://github.com/AnjanJ/rails_error_dashboard/commit/4f11f3ec1fdd9d8fc4e1db6f851cf9c269083aa4)), refs [#374](https://github.com/AnjanJ/rails_error_dashboard/issues/374)
+* flash messages show, as text ([#422](https://github.com/AnjanJ/rails_error_dashboard/issues/422)) ([df1805b](https://github.com/AnjanJ/rails_error_dashboard/commit/df1805b62632e791ce6f89192b4b1fcd888c72f9)), refs [#374](https://github.com/AnjanJ/rails_error_dashboard/issues/374)
+* records a host passes in a capture's context are stored as references ([#429](https://github.com/AnjanJ/rails_error_dashboard/issues/429)) ([f0604a9](https://github.com/AnjanJ/rails_error_dashboard/commit/f0604a92aa7ea31936cc2aa4b527c3d120cc4769)), refs [#374](https://github.com/AnjanJ/rails_error_dashboard/issues/374)
+* Send Test Error takes the app's capture path ([#425](https://github.com/AnjanJ/rails_error_dashboard/issues/425)) ([7bb64d7](https://github.com/AnjanJ/rails_error_dashboard/commit/7bb64d72a205ed76bc31e5db219a3f446bd27e70)), refs [#374](https://github.com/AnjanJ/rails_error_dashboard/issues/374)
+
 ## [1.0.0-rc.3](https://github.com/AnjanJ/rails_error_dashboard/compare/rails_error_dashboard/v1.0.0-rc.2...rails_error_dashboard/v1.0.0-rc.3) (2027-01-01)
 
 
