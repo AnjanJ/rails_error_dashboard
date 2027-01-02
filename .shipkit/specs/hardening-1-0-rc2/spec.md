@@ -1163,6 +1163,15 @@ which we know isnt working as expected"). rc.3 now adds one migration (REQ-124).
   key name, and goes out in the webhook and Copy for LLM. Not yet reproduced: the task's test does that first.
   Accepted by the maintainer on 2027-01-02 ("the same walk"), so a Struct or other object a host passes there is
   stored as its class name too; UPGRADING says so.
+- **REQ-204.** When a Sidekiq process starts with more threads than its database pool has connections, RED
+  shall log one warning saying so and what it costs, and PRODUCTION and TROUBLESHOOTING shall say that a job's
+  capture waits at most `capture_connection_timeout` for a connection and is given up after it.
+
+  Found 2027-01-02 on CI, building T183: phase R ran Sidekiq with 8 threads on a pool of 5, and on CI's slower
+  disk some failing jobs' captures waited past 0.1 s for a connection and were given up (one "Capture failure in
+  Services::CaptureWriteGuard.lease: ActiveRecord::ConnectionTimeoutError" line a minute), as REQ-20 designs;
+  with a pool of 10 every capture was stored. Sidekiq asks for a pool at least as large as its concurrency; a new
+  Rails 8.1 app's is 5. Chosen by the maintainer on 2027-01-02: a warning and the docs, not a longer wait.
 
 ## Spikes (they decide requirements; no product code)
 - **S1, host conditions.** Which mechanism stores a capture through a host rollback, through prevented

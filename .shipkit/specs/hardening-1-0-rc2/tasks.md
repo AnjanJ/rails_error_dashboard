@@ -2124,6 +2124,11 @@ and chaos on the combined branch before a push.
   - Test: `Rails.error.report` with a record in `params`, `additional_context` and `metadata` (and inside a hash or an array there) stores its GlobalID and not its columns, sync and async (fails before); an unsaved record and a Struct store their class names; `ActionController::Parameters` and plain hashes keep their values; the HTTP request's own params are unchanged
   - After: T182 (the walk, in #426)
   - Done when: its specs → 0 failures on SQLite, PostgreSQL and MySQL; UPGRADING names the change. Due before rc.4.
+- [ ] **T197** A Sidekiq process with fewer connections than threads is warned about → REQ-204
+  - Files: lib/rails_error_dashboard/integrations/sidekiq_job_context.rb, lib/rails_error_dashboard/engine.rb, spec/integrations/sidekiq_job_context_spec.rb, docs/PRODUCTION.md, docs/TROUBLESHOOTING.md, _reference/troubleshooting.md, _getting_started/production.md
+  - Test: a Sidekiq server starting with a concurrency above the pool's size logs one warning naming both numbers (fails before); equal or larger pool, no warning; outside a Sidekiq server or without Sidekiq, nothing; the check never raises; spec/docs checks that PRODUCTION and TROUBLESHOOTING say it
+  - After: T183 (the middleware's registration, in #426)
+  - Done when: its specs → 0 failures. Due before rc.4.
 
 ## After the gate
 Release steps, not tasks: each needs the maintainer's yes.
