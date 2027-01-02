@@ -2119,6 +2119,11 @@ and chaos on the combined branch before a push.
     passes with the option on
   - After: T173 merged (the flash error would fail every page with a flash)
   - Done when: spec/system → 0 failures on SQLite, and the system specs' CI row green. Due before rc.4.
+- [ ] **T196** Records a host passes in a capture's context are stored as references → REQ-203
+  - Files: lib/rails_error_dashboard/value_objects/error_context.rb, spec/value_objects/error_context_spec.rb, spec/integration/job_argument_references_spec.rb, docs/UPGRADING.md, _getting_started/upgrading.md
+  - Test: `Rails.error.report` with a record in `params`, `additional_context` and `metadata` (and inside a hash or an array there) stores its GlobalID and not its columns, sync and async (fails before); an unsaved record and a Struct store their class names; `ActionController::Parameters` and plain hashes keep their values; the HTTP request's own params are unchanged
+  - After: T182 (the walk, in #426)
+  - Done when: its specs → 0 failures on SQLite, PostgreSQL and MySQL; UPGRADING names the change. Due before rc.4.
 
 ## After the gate
 Release steps, not tasks: each needs the maintainer's yes.
