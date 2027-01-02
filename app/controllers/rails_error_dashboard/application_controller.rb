@@ -65,12 +65,12 @@ module RailsErrorDashboard
     # The generic handler must be declared FIRST so specific handlers below take precedence.
     rescue_from StandardError do |exception|
       # Log the error for debugging
-      Rails.logger.error("[RailsErrorDashboard] Dashboard controller error: #{exception.class} - #{exception.message}")
-      Rails.logger.error("[RailsErrorDashboard] Request: #{request.path} (#{request.method})")
+      RailsErrorDashboard::Logger.error("Dashboard controller error: #{exception.class} - #{exception.message}")
+      RailsErrorDashboard::Logger.error("Request: #{request.path} (#{request.method})")
       # filtered_parameters, not params.inspect: the host app's filter_parameters
       # must apply to the dashboard's log lines too.
-      Rails.logger.error("[RailsErrorDashboard] Params: #{request.filtered_parameters.inspect}")
-      Rails.logger.error("[RailsErrorDashboard] Backtrace: #{exception.backtrace.first(10).join("\n")}") if exception.backtrace
+      RailsErrorDashboard::Logger.error("Params: #{request.filtered_parameters.inspect}")
+      RailsErrorDashboard::Logger.error("Backtrace: #{exception.backtrace.first(10).join("\n")}") if exception.backtrace
 
       render_dashboard_error(
         icon: "bi-exclamation-triangle",
@@ -84,7 +84,7 @@ module RailsErrorDashboard
 
     # Handle record not found — return 404 instead of 500
     rescue_from ActiveRecord::RecordNotFound do |exception|
-      Rails.logger.warn("[RailsErrorDashboard] Record not found: #{exception.message}")
+      RailsErrorDashboard::Logger.notice("Record not found: #{exception.message}")
 
       render_dashboard_error(
         icon: "bi-search",
@@ -100,7 +100,7 @@ module RailsErrorDashboard
     # is both the wrong status and the wrong advice. One warn line each, and no
     # parameters: a rejected form post is exactly where a secret would be.
     rescue_from ActionController::ParameterMissing, ActionController::BadRequest do |exception|
-      Rails.logger.warn("[RailsErrorDashboard] Bad request: #{exception.class} on #{request.method} #{request.path}")
+      RailsErrorDashboard::Logger.notice("Bad request: #{exception.class} on #{request.method} #{request.path}")
 
       render_dashboard_error(
         icon: "bi-x-octagon",
@@ -111,7 +111,7 @@ module RailsErrorDashboard
     end
 
     rescue_from ActionController::UnknownFormat do |exception|
-      Rails.logger.warn("[RailsErrorDashboard] Unknown format: #{exception.class} on #{request.method} #{request.path}")
+      RailsErrorDashboard::Logger.notice("Unknown format: #{exception.class} on #{request.method} #{request.path}")
 
       render_dashboard_error(
         icon: "bi-file-earmark-x",
@@ -122,7 +122,7 @@ module RailsErrorDashboard
     end
 
     rescue_from ActionController::InvalidAuthenticityToken do |exception|
-      Rails.logger.warn("[RailsErrorDashboard] CSRF token rejected: #{exception.class} on #{request.method} #{request.path}")
+      RailsErrorDashboard::Logger.notice("CSRF token rejected: #{exception.class} on #{request.method} #{request.path}")
 
       render_dashboard_error(
         icon: "bi-shield-exclamation",
@@ -140,7 +140,7 @@ module RailsErrorDashboard
     # carrying them into the redirect would loop the user right back into the
     # same error.
     rescue_from Pagy::RangeError, Pagy::OptionError do |exception|
-      Rails.logger.warn("[RailsErrorDashboard] Pagination error: #{exception.message}")
+      RailsErrorDashboard::Logger.notice("Pagination error: #{exception.message}")
       preserved = request.query_parameters.except("page", :page, "per_page", :per_page)
       target = preserved.any? ? "#{request.path}?#{preserved.to_query}" : request.path
       redirect_to target, status: :see_other
@@ -363,8 +363,8 @@ module RailsErrorDashboard
       authorized = begin
         instance_exec(&auth_lambda)
       rescue => e
-        Rails.logger.error(
-          "[RailsErrorDashboard] authenticate_with lambda raised #{e.class}: #{e.message}"
+        RailsErrorDashboard::Logger.error(
+          "authenticate_with lambda raised #{e.class}: #{e.message}"
         )
         false
       end

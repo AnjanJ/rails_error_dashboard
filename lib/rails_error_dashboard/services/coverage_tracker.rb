@@ -46,7 +46,7 @@ module RailsErrorDashboard
             end
             true
           else
-            Rails.logger.error("[RailsErrorDashboard] CoverageTracker.enable! failed: #{e.class}: #{e.message}")
+            RailsErrorDashboard::Logger.error("CoverageTracker.enable! failed: #{e.class}: #{e.message}")
             @active = false
             false
           end
@@ -71,7 +71,7 @@ module RailsErrorDashboard
             @we_started = false
           end
         rescue => e
-          Rails.logger.error("[RailsErrorDashboard] CoverageTracker.disable! failed: #{e.class}: #{e.message}")
+          RailsErrorDashboard::Logger.error("CoverageTracker.disable! failed: #{e.class}: #{e.message}")
           @active = false
           @we_started = false
         end
@@ -113,7 +113,7 @@ module RailsErrorDashboard
 
           executed
         rescue => e
-          Rails.logger.error("[RailsErrorDashboard] CoverageTracker.peek failed: #{e.class}: #{e.message}")
+          RailsErrorDashboard::Logger.error("CoverageTracker.peek failed: #{e.class}: #{e.message}")
           {}
         end
 

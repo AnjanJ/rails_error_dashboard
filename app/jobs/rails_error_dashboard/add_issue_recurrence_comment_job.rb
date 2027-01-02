@@ -20,7 +20,7 @@ module RailsErrorDashboard
     def perform(error_log_id)
       # Throttle: max 1 comment per hour per error
       if throttled?(error_log_id)
-        Rails.logger.debug("[RailsErrorDashboard] Skipping recurrence comment for error #{error_log_id} — throttled")
+        RailsErrorDashboard::Logger.debug("Skipping recurrence comment for error #{error_log_id} — throttled")
         return
       end
 
@@ -41,14 +41,14 @@ module RailsErrorDashboard
 
       if result[:success]
         record_comment(error_log_id)
-        Rails.logger.info("[RailsErrorDashboard] Added recurrence comment on issue ##{error.external_issue_number}")
+        RailsErrorDashboard::Logger.notice("Added recurrence comment on issue ##{error.external_issue_number}", level: :info)
       else
-        Rails.logger.error("[RailsErrorDashboard] Failed to add recurrence comment: #{result[:error]}")
+        RailsErrorDashboard::Logger.error("Failed to add recurrence comment: #{result[:error]}")
       end
     rescue ActiveRecord::RecordNotFound
       # Error was deleted
     rescue => e
-      Rails.logger.error("[RailsErrorDashboard] AddIssueRecurrenceCommentJob failed: #{e.class}: #{e.message}")
+      RailsErrorDashboard::Logger.error("AddIssueRecurrenceCommentJob failed: #{e.class}: #{e.message}")
       raise # retry
     end
 

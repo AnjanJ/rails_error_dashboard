@@ -49,7 +49,7 @@ module RailsErrorDashboard
         # Sort by failed count descending (worst first)
         results.sort_by { |r| -(r[:failed] || 0) }
       rescue => e
-        Rails.logger.error("[RailsErrorDashboard] JobHealthSummary query failed: #{e.class}: #{e.message}")
+        RailsErrorDashboard::Logger.error("JobHealthSummary query failed: #{e.class}: #{e.message}")
         []
       end
 

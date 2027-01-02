@@ -49,7 +49,7 @@ module RailsErrorDashboard
 
       head :ok
     rescue => e
-      Rails.logger.error("[RailsErrorDashboard] Webhook error: #{e.class}: #{e.message}")
+      RailsErrorDashboard::Logger.error("Webhook error: #{e.class}: #{e.message}")
       head :ok # Always return 200 to prevent webhook retries on our errors
     end
 
@@ -335,7 +335,7 @@ module RailsErrorDashboard
       # occurrences.
       open = Queries::UnresolvedTwin.call(error.reload)
       holder = open ? "error ##{open.id} is" : "another error is"
-      Rails.logger.warn("[RailsErrorDashboard] Webhook left error ##{error.id} resolved: #{holder} already open for its group")
+      RailsErrorDashboard::Logger.notice("Webhook left error ##{error.id} resolved: #{holder} already open for its group")
     end
   end
 end

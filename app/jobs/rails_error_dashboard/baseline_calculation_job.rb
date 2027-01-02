@@ -11,10 +11,10 @@ module RailsErrorDashboard
 
     def perform
       result = Services::BaselineCalculator.calculate_all_baselines
-      Rails.logger.info("[RailsErrorDashboard] Baselines recalculated: #{result[:calculated]}")
+      RailsErrorDashboard::Logger.notice("Baselines recalculated: #{result[:calculated]}", level: :info)
       result
     rescue => e
-      Rails.logger.error("[RailsErrorDashboard] BaselineCalculationJob failed: #{e.class}: #{e.message}")
+      RailsErrorDashboard::Logger.error("BaselineCalculationJob failed: #{e.class}: #{e.message}")
       raise
     end
   end

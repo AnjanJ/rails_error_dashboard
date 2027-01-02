@@ -93,8 +93,8 @@ module RailsErrorDashboard
           end
         end
       rescue => e
-        Rails.logger.error("[RailsErrorDashboard] Failed to broadcast new error: #{e.class} - #{e.message}")
-        Rails.logger.debug("[RailsErrorDashboard] Backtrace: #{e.backtrace&.first(3)&.join("\n")}")
+        RailsErrorDashboard::Logger.error("Failed to broadcast new error: #{e.class} - #{e.message}")
+        RailsErrorDashboard::Logger.debug("Backtrace: #{e.backtrace&.first(3)&.join("\n")}")
       end
 
       # Broadcast an error update (replace its row in the error list)
@@ -113,8 +113,8 @@ module RailsErrorDashboard
           end
         end
       rescue => e
-        Rails.logger.error("[RailsErrorDashboard] Failed to broadcast error update: #{e.class} - #{e.message}")
-        Rails.logger.debug("[RailsErrorDashboard] Backtrace: #{e.backtrace&.first(3)&.join("\n")}")
+        RailsErrorDashboard::Logger.error("Failed to broadcast error update: #{e.class} - #{e.message}")
+        RailsErrorDashboard::Logger.debug("Backtrace: #{e.backtrace&.first(3)&.join("\n")}")
       end
 
       # The rows of a batch, as an array, with what broadcasting each one's
@@ -136,7 +136,7 @@ module RailsErrorDashboard
             ActiveRecord::Associations::Preloader.new(records: rows, associations: :application).call
           end
         rescue => e
-          Rails.logger.debug("[RailsErrorDashboard] Failed to load a batch's applications for its broadcasts: #{e.class} - #{e.message}")
+          RailsErrorDashboard::Logger.debug("Failed to load a batch's applications for its broadcasts: #{e.class} - #{e.message}")
         end
         rows
       end
@@ -298,7 +298,7 @@ module RailsErrorDashboard
         return if publishing_paused?
 
         @publishing_paused_until = monotonic_now + PUBLISH_PAUSE
-        Rails.logger.warn("[RailsErrorDashboard] Live updates pause for #{PUBLISH_PAUSE} s: #{reason}")
+        RailsErrorDashboard::Logger.error("Live updates pause for #{PUBLISH_PAUSE} s: #{reason}")
       end
       private_class_method :pause_publishing
 

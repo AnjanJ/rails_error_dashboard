@@ -24,10 +24,10 @@ module RailsErrorDashboard
     rescue StandardError => e
       # The bot token is in the request URL; an exception that quotes it must
       # not reach the log as-is.
-      Rails.logger.error(
-        "[RailsErrorDashboard] Failed to send Telegram notification: #{Services::TelegramDelivery.redact(e.message)}"
+      RailsErrorDashboard::Logger.error(
+        "Failed to send Telegram notification: #{Services::TelegramDelivery.redact(e.message)}"
       )
-      Rails.logger.error("[RailsErrorDashboard] Backtrace: #{e.backtrace.first(5).join("\n")}") if e.backtrace
+      RailsErrorDashboard::Logger.error("Backtrace: #{e.backtrace.first(5).join("\n")}") if e.backtrace
     end
 
     private

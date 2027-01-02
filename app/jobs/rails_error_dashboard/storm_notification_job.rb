@@ -27,7 +27,7 @@ module RailsErrorDashboard
         application: RailsErrorDashboard.resolved_application_name
       })
     rescue => e
-      Rails.logger.error("[RailsErrorDashboard] StormNotificationJob failed: #{e.class} - #{e.message}")
+      RailsErrorDashboard::Logger.error("StormNotificationJob failed: #{e.class} - #{e.message}")
     end
 
     private

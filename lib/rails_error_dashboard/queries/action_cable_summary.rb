@@ -81,7 +81,7 @@ module RailsErrorDashboard
         end
         results.values.sort_by { |r| [ -r[:rejection_count], -r[:total_events] ] }
       rescue => e
-        Rails.logger.error("[RailsErrorDashboard] ActionCableSummary query failed: #{e.class}: #{e.message}")
+        RailsErrorDashboard::Logger.error("ActionCableSummary query failed: #{e.class}: #{e.message}")
         []
       end
 

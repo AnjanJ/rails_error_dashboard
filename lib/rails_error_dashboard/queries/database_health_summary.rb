@@ -46,7 +46,7 @@ module RailsErrorDashboard
         # Sort by stress score descending (worst first)
         results.sort_by { |r| -(r[:busy] + r[:dead] + r[:waiting]) }
       rescue => e
-        Rails.logger.error("[RailsErrorDashboard] DatabaseHealthSummary query failed: #{e.class}: #{e.message}")
+        RailsErrorDashboard::Logger.error("DatabaseHealthSummary query failed: #{e.class}: #{e.message}")
         []
       end
 

@@ -1385,7 +1385,7 @@ end
 Both lines are needed for that much. RED's error lines need only `log_level`, which defaults to `:error`
 from 1.0.0-rc.2: a capture that fails writes one line a minute for each place and kind of failure,
 starting `[RailsErrorDashboard] Capture failure in`. It names the classes involved and nothing from the
-request. `enable_internal_logging` gates only the warn, info and debug lines; at `:debug`, the detail of
+request. `enable_internal_logging` gates only the more verbose lines; at `:debug`, the detail of
 each failure follows. If your initializer sets `config.log_level = :silent`, as the installer wrote it
 before 1.0.0-rc.2, RED writes nothing.
 

@@ -28,7 +28,7 @@ module RailsErrorDashboard
         is_bot: browser.bot?
       }
     rescue StandardError => e
-      Rails.logger.warn "[RailsErrorDashboard] Failed to parse user agent: #{e.message}"
+      RailsErrorDashboard::Logger.error "Failed to parse user agent: #{e.message}"
       default_user_agent_info
     end
 

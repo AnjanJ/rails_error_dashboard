@@ -89,6 +89,49 @@ RSpec.describe RailsErrorDashboard::Logger do
       expect(Rails.logger).to have_received(level).with("[RailsErrorDashboard] #{level} message")
     end
   end
+
+  # For a line that isn't a failure and that people see with the defaults.
+  describe ".notice" do
+    before { config.enable_internal_logging = false }
+
+    it "is at warn level unless told, without enable_internal_logging (hardening-1-0-rc2/REQ-210)" do
+      config.log_level = :error
+      described_class.notice("no channel")
+
+      expect(Rails.logger).to have_received(:warn).once.with("[RailsErrorDashboard] no channel")
+      expect(Rails.logger).not_to have_received(:info)
+    end
+
+    it "is at info level when told, without enable_internal_logging (hardening-1-0-rc2/REQ-210)" do
+      config.log_level = :error
+      described_class.notice("issue closed", level: :info)
+
+      expect(Rails.logger).to have_received(:info).once.with("[RailsErrorDashboard] issue closed")
+      expect(Rails.logger).not_to have_received(:warn)
+    end
+
+    it "is not written at :silent or :fatal, at either level (hardening-1-0-rc2/REQ-210)" do
+      config.enable_internal_logging = true
+      %i[silent fatal].product(%i[warn info]).each do |log_level, level|
+        config.log_level = log_level
+        described_class.notice("lost", level: level)
+      end
+
+      expect(Rails.logger).not_to have_received(:warn)
+      expect(Rails.logger).not_to have_received(:info)
+    end
+
+    it "never raises, with a broken logger or a broken configuration (hardening-1-0-rc2/REQ-210)" do
+      allow(Rails.logger).to receive(:warn).and_raise(IOError, "disk full")
+      expect { described_class.notice("lost") }.not_to raise_error
+
+      allow(Rails).to receive(:logger).and_return(nil)
+      expect { described_class.notice("lost", level: :info) }.not_to raise_error
+
+      allow(RailsErrorDashboard).to receive(:configuration).and_raise("no configuration")
+      expect { described_class.notice("lost") }.not_to raise_error
+    end
+  end
 end
 
 # Each line RED logs starts with "[RailsErrorDashboard]" once (hardening-1-0-rc2,
@@ -96,13 +139,12 @@ end
 # Rails.logger, or any other logger, passes it as the start of a literal
 # message. A capture failure's detail lines go to Logger.debug, so they pass none.
 RSpec.describe "The prefix on each line RED logs" do
-  LOG_PREFIX_LEVELS = %i[debug info warn boot_warning error fatal unknown].freeze
+  LOG_PREFIX_LEVELS = %i[debug info warn notice boot_warning error fatal unknown].freeze
   RED_LOGGERS = %w[Logger RailsErrorDashboard::Logger ::RailsErrorDashboard::Logger].freeze
 
   # Calls whose message the scan can't read, and why each is still prefixed once.
   UNREAD_MESSAGES = {
-    "lib/rails_error_dashboard/logger.rb" => "RED's Logger adds the prefix to every message it writes",
-    "lib/rails_error_dashboard/deprecation.rb" => "its line is Deprecation::PREFIX and the message; deprecation_spec checks it"
+    "lib/rails_error_dashboard/logger.rb" => "RED's Logger adds the prefix to every message it writes"
   }.freeze
 
   def nodes(node)
@@ -178,6 +220,7 @@ RSpec.describe "The prefix on each line RED logs" do
       'Logger.debug("[RailsErrorDashboard] twice")' => 1,
       'RailsErrorDashboard::Logger.error("[Rails Error Dashboard] twice")' => 1,
       'RailsErrorDashboard::Logger.boot_warning("[RailsErrorDashboard] twice")' => 1,
+      'RailsErrorDashboard::Logger.notice("[RailsErrorDashboard] twice", level: :info)' => 1,
       'Rails.logger.error("no prefix")' => 1,
       'Rails.logger.warn("[Rails Error Dashboard] another spelling")' => 1,
       'Rails.logger.error(e.backtrace.first(5).join("\n"))' => 1,

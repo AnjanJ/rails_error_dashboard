@@ -69,7 +69,7 @@ module RailsErrorDashboard
         end
         results.values.sort_by { |r| -r[:count] }
       rescue => e
-        Rails.logger.error("[RailsErrorDashboard] NplusOneSummary query failed: #{e.class}: #{e.message}")
+        RailsErrorDashboard::Logger.error("NplusOneSummary query failed: #{e.class}: #{e.message}")
         []
       end
 

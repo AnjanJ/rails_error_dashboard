@@ -2149,6 +2149,17 @@ and chaos on the combined branch before a push.
     processes, with a separate error database too. spec/docs/sidekiq_pool_docs_spec.rb checks both pages.
     Logger.boot_warning is new: seen by default, and silent at log_level :silent, which the configuration's
     warnings, OTel's and the unloaded frameworks' ignored too (boot_warnings_spec; 9 deliberate breaks).
+- [x] **T203** Every line RED logs follows log_level → REQ-210
+  - Files: each file in lib/ and app/ with a direct Rails.logger call, lib/rails_error_dashboard/logger.rb, a guard spec under spec/lint/, lib/generators/rails_error_dashboard/install/templates/initializer.rb, docs/guides/CONFIGURATION.md and its Jekyll copy, their specs
+  - Test: the guard spec fails on any direct Rails.logger call in lib/ or app/ (fails before); per area, a failure's line is written by default and nothing at :silent (fails before); a line written by default before still is
+  - After: T197 (Logger.boot_warning)
+  - Done when: spec/lint, spec/docs and the changed specs → 0 failures. Due before rc.4.
+  - Done 2027-01-02: 118 direct calls, and Solid Queue's check, which took Rails.logger as an argument, go through RED's
+    logger. Logger.notice is new, with the maintainer's yes: for a line that isn't a failure but is seen by default, at
+    warn or info level, nothing at :silent; 18 lines use it, deprecations included. Five debug lines now need
+    enable_internal_logging (UPGRADING says so). spec/integration/log_level_failure_lines_spec.rb has an example for
+    each line that changed level or became a notice and at least one an area; spec/lint/rails_logger_spec.rb lists 119
+    places on the code before and none now. 48 deliberate breaks. AuditLogPlugin keeps its default logger, the host's.
 
 ## After the gate
 Release steps, not tasks: each needs the maintainer's yes.

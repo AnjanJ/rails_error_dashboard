@@ -62,7 +62,7 @@ module RailsErrorDashboard
           locales: entries.map { |e| e[:locale] }.uniq.sort
         }
       rescue => e
-        Rails.logger.error("[RailsErrorDashboard] MissingTranslationSummary query failed: #{e.class}: #{e.message}")
+        RailsErrorDashboard::Logger.error("MissingTranslationSummary query failed: #{e.class}: #{e.message}")
         empty
       end
 

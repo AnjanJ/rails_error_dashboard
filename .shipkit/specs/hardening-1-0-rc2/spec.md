@@ -1174,6 +1174,15 @@ which we know isnt working as expected"). rc.3 now adds one migration (REQ-124).
   Services::CaptureWriteGuard.lease: ActiveRecord::ConnectionTimeoutError" line a minute), as REQ-20 designs;
   with a pool of 10 every capture was stored. Sidekiq asks for a pool at least as large as its concurrency; a new
   Rails 8.1 app's is 5. Chosen by the maintainer on 2027-01-02: a warning and the docs, not a longer wait.
+- **REQ-210.** Every line RED writes to the host's log shall go through RED's logger, so that `log_level :silent`
+  writes nothing, as the installer's template says: a failure at error level (written by default), a notice (at
+  boot, a client's mistake, a deprecation, an issue opened or closed) through `Logger.notice` at its own level,
+  written by default, and the verbose levels under `enable_internal_logging`. Each line keeps whether it is written
+  by default. A spec shall fail on a direct `Rails.logger` call in lib/ or app/.
+
+  Found 2027-01-02 while building T197: 116 calls in lib/ and app/ wrote to `Rails.logger` directly (notification
+  jobs and deliveries, summaries, queries, controllers) and ignored `log_level`. Accepted by the maintainer on
+  2027-01-02.
 
 ## Spikes (they decide requirements; no product code)
 - **S1, host conditions.** Which mechanism stores a capture through a host rollback, through prevented

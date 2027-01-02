@@ -84,7 +84,7 @@ module RailsErrorDashboard
         # The event, and the error when the body is about one.
         def contract_headers(payload)
           event = payload[:event]
-          Rails.logger.warn("[RailsErrorDashboard] Webhook body has no event: the contract needs one") if event.blank?
+          RailsErrorDashboard::Logger.notice("Webhook body has no event: the contract needs one") if event.blank?
 
           { "X-Error-Dashboard-Event" => event.presence, "X-Error-Dashboard-ID" => payload.dig(:error, :id)&.to_s }.compact
         end

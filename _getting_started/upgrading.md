@@ -130,8 +130,20 @@ Nothing in [docs/PUBLIC_API.md](https://github.com/AnjanJ/rails_error_dashboard/
   out of retries, now follow `log_level` too. If your initializer sets `config.log_level = :silent`, as
   the installer wrote it before 1.0.0-rc.2, RED still writes nothing; change it to
   `config.log_level = :error` to see these lines. They don't need `enable_internal_logging`, which gates
-  only RED's warn, info and debug lines. With it on at `:debug`, the detail of each failure follows, its
+  only RED's more verbose warn, info and debug lines. With it on at `:debug`, the detail of each failure follows, its
   context filtered as RED stores it.
+- **Every line RED logs follows `log_level`** (from 1.0.0-rc.4). Before, a notification that failed to send,
+  a page's query that failed, a refused dashboard request, a deprecation and some others were written
+  whatever it said. Now `:silent` stops them too, deprecations included, so look for those at the default,
+  `:error`, before you upgrade to 2.0. One exception: a deprecated option assigned above
+  `config.log_level = :silent` in your initializer is still logged, because the level isn't set yet. What
+  was written by default still is, apart from five lines at debug level, which now need
+  `enable_internal_logging = true` and `log_level = :debug`: a recurrence comment skipped by its hourly
+  limit, a platform that couldn't be detected, a batch's applications that couldn't be loaded for live
+  updates, and the backtraces of two failed live updates. Some failures moved from warn to error level: a
+  webhook that is refused, a row a batch action can't change, a pause of live updates, an issue dropped
+  after repeated failures, an unreadable locale file, a language that can't be saved and a user agent that
+  can't be parsed. If an alert of yours counts RED's error lines, expect those in it.
 - **Captures inside your transactions wait for them to end** (from 1.0.0-rc.2). A capture reported
   inside a transaction is written, or its job enqueued, once that transaction and every one around it
   have ended, so a rollback no longer takes it along. It keeps the time it was reported. Inside

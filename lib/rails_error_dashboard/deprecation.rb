@@ -7,8 +7,8 @@ module RailsErrorDashboard
   #
   # Not ActiveSupport::Deprecation: the option setters run while the host's
   # initializer loads, so in an app with deprecations set to :raise, that would
-  # raise during boot. Not RailsErrorDashboard::Logger either: it's silent unless
-  # enable_internal_logging is on, which would hide this from most apps.
+  # raise during boot. Logger.notice, not Logger.warn, which is silent unless
+  # enable_internal_logging is on and would hide this from most apps.
   module Deprecation
     PREFIX = "[RailsErrorDashboard] DEPRECATION:"
 
@@ -25,7 +25,7 @@ module RailsErrorDashboard
         return unless first_report?(key)
 
         line = "#{PREFIX} #{message}"
-        write { Rails.logger&.warn(line) }
+        write { Logger.notice(line) }
         write { $stderr.puts(line) } if stderr
         nil
       rescue StandardError

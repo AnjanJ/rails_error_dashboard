@@ -271,20 +271,20 @@ RSpec.describe RailsErrorDashboard::Services::SolidQueueConfigCheck do
     it "logs the problems once, at error level, at boot" do
       with_adapter("solid_queue")
       allow(described_class).to receive(:config_path).and_return(generator_config)
-      logger = instance_double(ActiveSupport::Logger, error: nil)
+      allow(RailsErrorDashboard::Logger).to receive(:error)
 
-      described_class.log_current_problems(logger)
+      described_class.log_current_problems
 
-      expect(logger).to have_received(:error).once.with(/Solid Queue won't run RED's jobs in test: .*no dispatcher/)
+      expect(RailsErrorDashboard::Logger).to have_received(:error).once.with(/Solid Queue won't run RED's jobs in test: .*no dispatcher/)
     end
 
     it "logs nothing when there is no problem" do
       with_adapter("async")
-      logger = instance_double(ActiveSupport::Logger, error: nil)
+      allow(RailsErrorDashboard::Logger).to receive(:error)
 
-      described_class.log_current_problems(logger)
+      described_class.log_current_problems
 
-      expect(logger).not_to have_received(:error)
+      expect(RailsErrorDashboard::Logger).not_to have_received(:error)
     end
   end
 end

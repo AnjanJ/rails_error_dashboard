@@ -25,8 +25,8 @@ module RailsErrorDashboard
     rescue TransientDeliveryError
       raise
     rescue => e
-      Rails.logger.error("[RailsErrorDashboard] Failed to send email notification: #{e.message}")
-      Rails.logger.error("[RailsErrorDashboard] Backtrace: #{e.backtrace.first(5).join("\n")}") if e.backtrace
+      RailsErrorDashboard::Logger.error("Failed to send email notification: #{e.message}")
+      RailsErrorDashboard::Logger.error("Backtrace: #{e.backtrace.first(5).join("\n")}") if e.backtrace
     end
   end
 end

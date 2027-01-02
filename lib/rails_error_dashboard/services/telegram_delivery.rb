@@ -121,12 +121,12 @@ module RailsErrorDashboard
             nil
           end
 
-          Rails.logger.error(
-            "[RailsErrorDashboard] Telegram API rejected the message (HTTP #{code}): " \
+          RailsErrorDashboard::Logger.error(
+            "Telegram API rejected the message (HTTP #{code}): " \
             "#{redact(description || response.body.to_s[0, 200])}"
           )
         rescue => e
-          Rails.logger.error("[RailsErrorDashboard] Telegram API response could not be read: #{e.class}")
+          RailsErrorDashboard::Logger.error("Telegram API response could not be read: #{e.class}")
         end
       end
     end
