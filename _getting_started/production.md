@@ -44,7 +44,12 @@ If your app sets `config.active_job.queue_name_prefix`, the queue names carry th
   plugin line for it). See the [Solid Queue Setup Guide](/rails_error_dashboard/docs/guides/solid-queue-setup/).
 - **Sidekiq**: Sidekiq only processes `default` unless told otherwise. Start it with
   `bundle exec sidekiq -q default -q error_notifications`, or list both queues in
-  `config/sidekiq.yml`.
+  `config/sidekiq.yml`. Give the database pool RED writes to (`pool` in `config/database.yml`; the error
+  database's entry, if it has its own) at least as many connections as Sidekiq has threads. With
+  `async_logging` off, a failed job's capture waits at most `capture_connection_timeout` (0.1 s) for a database
+  connection and is then given up: the error isn't stored. With it on, RED's capture job waits up to the pool's
+  `checkout_timeout`, and is tried 3 times. RED logs one warning when Sidekiq starts with more threads than
+  connections.
 - **Rails' built-in `:async` adapter**, which is what you get when no adapter is set (the Rails 7
   default): jobs run in a thread pool inside each web process, and any job still queued when the
   process restarts, on every deploy for example, is lost.

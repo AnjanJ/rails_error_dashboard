@@ -29,8 +29,9 @@ module RailsErrorDashboard
       KEYS = %i[job_class jid queue retry_count].freeze
 
       class << self
-        # Adds the middleware to this process's Sidekiq server. Does nothing in
-        # a process that isn't one: Sidekiq runs the block only there.
+        # Adds the middleware to this process's Sidekiq server, and a check of
+        # its database pool at its startup. Does nothing in a process that isn't
+        # one: Sidekiq runs the block only there.
         #
         # @return [Boolean] whether Sidekiq took it
         def register!
@@ -38,6 +39,8 @@ module RailsErrorDashboard
 
           ::Sidekiq.configure_server do |config|
             config.server_middleware { |chain| chain.prepend(self) }
+            # By then every capsule is configured, and no job has started.
+            config.on(:startup) { warn_of_small_pool(config) }
           end
           true
         rescue StandardError, ScriptError => e
@@ -79,6 +82,38 @@ module RailsErrorDashboard
         end
 
         private
+
+        # Sidekiq's threads can hold every connection of the pool RED writes
+        # with, and a capture doesn't wait long for one
+        # (hardening-1-0-rc2/REQ-204). Only that pool is read: a capture takes
+        # no connection from the app's own when RED has a separate database.
+        # Written as RED's other boot warnings are, since Logger.warn needs
+        # enable_internal_logging. Sidekiq stops if a startup block raises.
+        def warn_of_small_pool(config)
+          threads = config.total_concurrency
+          connections = ErrorLogsRecord.connection_pool.size
+          # Rails 8.1 has nil for a pool without a limit.
+          return if connections.nil? || threads <= connections
+
+          Rails.logger.warn(
+            "#{RailsErrorDashboard::Logger::PREFIX} Sidekiq runs #{threads} threads in this process, and the database " \
+            "pool RED writes errors with has #{connections} connections. When they are all in use, #{small_pool_cost}. " \
+            "Give the pool in config/database.yml at least #{threads} connections, or run fewer threads."
+          )
+        rescue StandardError, ScriptError => e
+          RailsErrorDashboard::Logger.debug("Sidekiq's threads and the database pool were not compared: #{e.class} - #{e.message}")
+        end
+
+        def small_pool_cost
+          settings = RailsErrorDashboard.configuration
+          if settings.async_logging
+            return "RED's capture job waits for one up to the pool's checkout_timeout, and after 3 tries the error isn't stored"
+          end
+
+          wait = "the pool's checkout_timeout"
+          wait = "#{Services::CaptureWriteGuard.connection_timeout} s (capture_connection_timeout)" if settings.isolate_capture_writes
+          "a failed job's capture waits at most #{wait} for one, and then the error isn't stored"
+        end
 
         def skip_is_no_failure?
           return true unless defined?(::Sidekiq::VERSION)
