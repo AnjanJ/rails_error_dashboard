@@ -71,7 +71,7 @@ RSpec.describe RailsErrorDashboard::ValueObjects::ErrorContext do
     context 'with background job context' do
       let(:job) do
         double('ActiveJob',
-          class: double(name: 'TestJob'),
+          class: double(name: 'TestJob', queue_adapter_name: 'async'),
           job_id: 'abc123',
           queue_name: 'default',
           arguments: [ 1, 2, 3 ],
@@ -93,8 +93,14 @@ RSpec.describe RailsErrorDashboard::ValueObjects::ErrorContext do
         expect(params['queue']).to eq('default')
       end
 
-      it 'sets user_agent as Sidekiq Worker' do
-        expect(subject.user_agent).to eq('Sidekiq Worker')
+      # Any adapter, not only Sidekiq (hardening-1-0-rc2/REQ-186, M8).
+      it 'names Active Job and its adapter as the user agent (hardening-1-0-rc2/REQ-186)' do
+        expect(subject.user_agent).to eq('Active Job (async)')
+      end
+
+      it 'names Active Job alone when its adapter is unknown (hardening-1-0-rc2/REQ-186)' do
+        allow(job.class).to receive(:queue_adapter_name).and_raise(NoMethodError)
+        expect(subject.user_agent).to eq('Active Job')
       end
 
       it 'sets ip_address as background_job' do
@@ -103,6 +109,80 @@ RSpec.describe RailsErrorDashboard::ValueObjects::ErrorContext do
 
       it 'detects platform as API' do
         expect(subject.platform).to eq('API')
+      end
+
+      # What to_json would write of a record: every column.
+      describe 'its arguments (hardening-1-0-rc2/REQ-189)' do
+        let(:record) do
+          Class.new do
+            def initialize(id) = @id = id
+            def to_global_id = @id ? URI("gid://shop/Customer/#{@id}") : raise(URI::GID::MissingModelIdError, 'no id')
+            def as_json(*) = { 'phone' => '+1-555-010-4477' }
+          end
+        end
+
+        before { stub_const('Customer', record) }
+
+        def stored(*arguments)
+          allow(job).to receive(:arguments).and_return(arguments)
+          JSON.parse(described_class.new(context).request_params)['arguments']
+        end
+
+        it 'are references and plain data, which stays readable (hardening-1-0-rc2/REQ-189)' do
+          time = Time.utc(2027, 1, 2, 3, 4, 5)
+          plain = [ nil, true, false, 3, 1.5, BigDecimal('2.5'), 'invoice', :eu, time, time.in_time_zone('Tokyo'),
+                    time.to_date, time.to_datetime, { region: :eu, 'lines' => [ { 7 => 'seven' } ] } ]
+
+          expect(stored(*plain, Customer.new(1))).to eq(JSON.parse(plain.to_json) + [ 'gid://shop/Customer/1' ])
+        end
+
+        # None of these can hold a record's columns, so each stays readable.
+        it 'keep a duration, a range of plain values and a class readable (hardening-1-0-rc2/REQ-189)' do
+          from = Time.utc(2027, 1, 2)
+
+          expect(stored(5.minutes, 1..3, 1...3, (from..), ('a'..'c'), Integer, RailsErrorDashboard::ErrorLog))
+            .to eq([ 'PT5M', '1..3', '1...3', "#{from}..", 'a..c', 'Integer', 'RailsErrorDashboard::ErrorLog' ])
+          versioned = Class.new do
+            include Comparable
+            attr_reader :n
+            def initialize(n) = @n = n
+            def <=>(other) = n <=> other.n
+            def as_json(*) = { 'phone' => '+1-555-010-4477' }
+          end
+          expect(stored(versioned.new(1)..versioned.new(2))).to eq([ 'Range' ])
+        end
+
+        it 'are class names where there is no reference (hardening-1-0-rc2/REQ-189)' do
+          stub_const('Address', Struct.new(:street))
+          stub_const('Basket', Class.new { def initialize = @phone = '+1-555-010-4477' })
+
+          expect(stored(Customer.new(nil), Address.new('12 Elm Street'), [ Basket.new ]))
+            .to eq([ 'Customer', 'Address', [ 'Basket' ] ])
+        end
+
+        it 'hold no columns in a hash key (hardening-1-0-rc2/REQ-189)' do
+          stub_const('Address', Struct.new(:street))
+
+          expect(stored({ Customer.new(1) => 2, Address.new('12 Elm Street') => 3 }))
+            .to eq([ { 'gid://shop/Customer/1' => 2, 'Address' => 3 } ])
+        end
+
+        it 'are cut where they nest too deep, or hold themselves (hardening-1-0-rc2/REQ-189)' do
+          loop_of_records = [ Customer.new(1) ]
+          loop_of_records << loop_of_records
+
+          outer, inner = stored(loop_of_records).first
+
+          expect(outer).to eq('gid://shop/Customer/1')
+          expect(inner.flatten.uniq).to eq([ 'gid://shop/Customer/1', RailsErrorDashboard::Services::EncodingSanitizer::TOO_DEEP ])
+        end
+
+        it 'never fail the capture (hardening-1-0-rc2/REQ-189)' do
+          stub_const('Broken', Class.new { def to_global_id = raise(NotImplementedError) })
+          unreadable = RailsErrorDashboard::Services::EncodingSanitizer::UNREADABLE
+
+          expect(stored(Broken.new, BasicObject.new, 'kept')).to eq([ 'Broken', unreadable, 'kept' ])
+        end
       end
     end
 
@@ -124,6 +204,21 @@ RSpec.describe RailsErrorDashboard::ValueObjects::ErrorContext do
 
       it 'sets ip_address as sidekiq_worker' do
         expect(subject.ip_address).to eq('sidekiq_worker')
+      end
+
+      it 'has the job in the params, and Sidekiq as the user agent (hardening-1-0-rc2/REQ-190)' do
+        expect(JSON.parse(subject.request_params))
+          .to eq('job_class' => 'MyWorker', 'job_id' => 'xyz789', 'queue' => 'urgent', 'retry_count' => 2)
+        expect(subject.user_agent).to eq('Sidekiq Worker')
+      end
+
+      # Active Job leaves its job in the context after perform_now.
+      it 'is one job, not two, after it ran an Active Job job itself (hardening-1-0-rc2/REQ-190)' do
+        job = double('ActiveJob', class: double(name: 'InnerJob'), job_id: 'inner', queue_name: 'low', arguments: [], executions: 1)
+        both = described_class.new(context.merge(job: job))
+
+        expect(both).to have_attributes(request_url: 'Sidekiq: MyWorker', ip_address: 'sidekiq_worker', request_id: 'xyz789')
+        expect(JSON.parse(both.request_params)).to include('job_class' => 'MyWorker', 'job_id' => 'xyz789')
       end
     end
 

@@ -12,7 +12,7 @@ set -uo pipefail
 #   bin/pre-release-test [all|release_audit|full_sync|full_async|full_http|
 #                         full_separate_db|full_api|full_kitchen_sink|
 #                         full_multi_app|full_solid_queue|full_upgrade|
-#                         full_host_conditions]
+#                         full_host_conditions|full_sidekiq]
 #
 # Examples:
 #   bin/pre-release-test full_sync         # Test sync config only (~1 min)
@@ -36,6 +36,9 @@ set -uo pipefail
 #     RAILS_VERSION=7.2 bin/pre-release-test full_host_conditions
 #                                          # on a database server and a Rails
 #                                          # series (see test_full_host_conditions)
+#   SIDEKIQ_VERSION=7.2.4 bin/pre-release-test full_sidekiq
+#                                          # a real Sidekiq process; needs Redis
+#                                          # (see test_full_sidekiq)
 #   bin/pre-release-test                   # Same as 'all'
 #
 # Exits 0 when every app passes, 1 when anything fails, and 3 when nothing
@@ -176,6 +179,14 @@ create_app() {
     echo "gem 'json', '< 3'" >> "$app_dir/Gemfile"
   fi
 
+  if [ -n "${SIDEKIQ_REQUIREMENT:-}" ]; then
+    echo "gem 'sidekiq', '$SIDEKIQ_REQUIREMENT'" >> "$app_dir/Gemfile"
+    # Sidekiq 7 allows connection_pool 3, and doesn't run with it.
+    if [[ "$SIDEKIQ_REQUIREMENT" =~ ^(~>\ )?7\. ]]; then
+      echo "gem 'connection_pool', '< 3'" >> "$app_dir/Gemfile"
+    fi
+  fi
+
   log_step "Running bundle install (this may take a moment)..."
   output=$(cd "$app_dir" && bundle install 2>&1)
   status=$?
@@ -229,7 +240,7 @@ test:
 production:
   adapter: sqlite3
   database: $app_dir/storage/production.sqlite3
-  pool: 5
+  pool: <%= ENV.fetch("RAILS_MAX_THREADS", 5) %>
   timeout: 5000
 YAML
 
@@ -325,6 +336,8 @@ run_chaos_tests() {
       else
         log_error "$phase_name: ${phase_pass} passed, ${phase_fail} failed"
         echo "$output" | grep "FAIL:" | head -10
+        # A phase can explain a failure that only CI sees (phase R prints RED's log lines).
+        echo "$output" | grep "DIAG:" | head -80
       fi
     else
       # Could not parse results — show output
@@ -1397,6 +1410,52 @@ test_full_host_conditions() {
   run_chaos_tests "$app_dir" "$CHAOS_DIR/phase_q_host_conditions.rb"
 }
 
+# A real Sidekiq process (hardening-1-0-rc2/REQ-190): jobs that fail, are
+# retried, interrupted and killed at shutdown (phase R). Not part of `all`: it
+# needs Redis.
+#
+#   SIDEKIQ_VERSION   a series (8.1, the default) or a release (7.2.4)
+#   REDIS_URL         redis://localhost:6379/14 unless set. It must name
+#                     database 14, which the phase empties.
+test_full_sidekiq() {
+  export SIDEKIQ_VERSION="${SIDEKIQ_VERSION:-8.1}"
+  export REDIS_URL="${REDIS_URL:-redis://localhost:6379/14}"
+
+  if ! [[ "$SIDEKIQ_VERSION" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+    log_error "SIDEKIQ_VERSION must be a series like 8.1 or a release like 7.2.4, not '${SIDEKIQ_VERSION}'."
+    echo "0:1:ERR" >> "$RESULTS_FILE"
+    return 1
+  fi
+  if [[ "$REDIS_URL" != */14 ]]; then
+    log_error "REDIS_URL must name database 14, which this test empties: redis://host:6379/14"
+    echo "0:1:ERR" >> "$RESULTS_FILE"
+    return 1
+  fi
+
+  log_header "full_sidekiq — A real Sidekiq ${SIDEKIQ_VERSION} process (production)"
+
+  if [[ "$SIDEKIQ_VERSION" =~ ^[0-9]+\.[0-9]+$ ]]; then
+    SIDEKIQ_REQUIREMENT="~> ${SIDEKIQ_VERSION}.0"
+  else
+    SIDEKIQ_REQUIREMENT="$SIDEKIQ_VERSION"
+  fi
+  create_app "full_sidekiq_app" || return 1
+  SIDEKIQ_REQUIREMENT=""
+
+  local app_dir="$TEST_DIR/full_sidekiq_app"
+
+  install_gem "$app_dir" "$TEMPLATES_DIR/full_sidekiq_initializer.rb"
+
+  cp "$TEMPLATES_DIR/chaos_sidekiq.rb" "$app_dir/app/jobs/chaos_sidekiq.rb"
+  # Sidekiq polls for due retries every second, not every few.
+  cat > "$app_dir/config/initializers/sidekiq.rb" << 'RUBY'
+Rails.application.config.active_job.queue_adapter = :sidekiq
+Sidekiq.configure_server { |config| config[:average_scheduled_poll_interval] = 1 }
+RUBY
+
+  run_chaos_tests "$app_dir" "$CHAOS_DIR/phase_r_sidekiq.rb"
+}
+
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
@@ -1450,6 +1509,9 @@ case "$TARGET" in
   full_host_conditions)
     test_full_host_conditions
     ;;
+  full_sidekiq)
+    test_full_sidekiq
+    ;;
   all)
     # The lefthook pre-commit set: the original 4 apps plus the API-only host
     test_full_sync
@@ -1473,7 +1535,7 @@ case "$TARGET" in
     check_cdn_integrity
     ;;
   *)
-    echo "Usage: bin/pre-release-test [all|release_audit|full_sync|full_async|full_http|full_separate_db|full_api|full_kitchen_sink|full_multi_app|full_solid_queue|full_upgrade|full_upgrade_prerelease|full_host_conditions|cdn_integrity]"
+    echo "Usage: bin/pre-release-test [all|release_audit|full_sync|full_async|full_http|full_separate_db|full_api|full_kitchen_sink|full_multi_app|full_solid_queue|full_upgrade|full_upgrade_prerelease|full_host_conditions|full_sidekiq|cdn_integrity]"
     rm -rf "$TEST_DIR"
     exit 1
     ;;

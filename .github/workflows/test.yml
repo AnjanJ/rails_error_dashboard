@@ -222,6 +222,52 @@ jobs:
     - name: Run the host-condition chaos test
       run: bin/pre-release-test full_host_conditions
 
+  # A real Sidekiq process on Redis (hardening-1-0-rc2/REQ-190): a failed job
+  # is stored as its own error, retried or not. The other chaos apps run
+  # Sidekiq inline, which skips the retry path. 7.2.4 is the last release whose
+  # retried failures arrive as JobRetry::Skip, so it gets a row of its own.
+  sidekiq:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        sidekiq: [ '8.1', '7.2.4' ]
+
+    name: Sidekiq process / Sidekiq ${{ matrix.sidekiq }}
+
+    services:
+      redis:
+        image: redis:7
+        ports: [ "6379:6379" ]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s
+          --health-timeout 5s --health-retries 10
+
+    env:
+      SIDEKIQ_VERSION: ${{ matrix.sidekiq }}
+      # The test empties this database, so it refuses any other number.
+      REDIS_URL: redis://127.0.0.1:6379/14
+      RAILS_VERSION: '8.1'
+
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    # No bundle here: the app the test builds resolves its own gems.
+    - name: Set up Ruby
+      uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+      with:
+        ruby-version: '3.4'
+        bundler-cache: false
+
+    - name: Install Rails CLI
+      run: gem install rails -v "~> ${RAILS_VERSION}.0" --no-document # zizmor: ignore[adhoc-packages]
+
+    - name: Run the Sidekiq process test
+      run: bin/pre-release-test full_sidekiq
+
   # spec/dummy/db/schema.rb is hand-maintained; the gem's migrations are what
   # hosts run. This keeps the two from drifting apart (columns, types, limits,
   # indexes) on the adapter the schema file is written for.

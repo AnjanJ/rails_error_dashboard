@@ -208,6 +208,131 @@ RSpec.describe RailsErrorDashboard::ErrorReporter do
       end
     end
 
+    # Sidekiq isn't loaded here: RED knows its exceptions by name.
+    # test/pre_release/chaos/phase_r_sidekiq.rb runs a real one.
+    context "when Sidekiq's executor reports a failed job" do
+      let(:stored) { [] }
+
+      before do
+        allow(RailsErrorDashboard::Commands::LogError).to receive(:call) { |error, context| stored << [ error, context ] }
+      end
+
+      # Each constant is named as it is assigned.
+      def load_sidekiq(version, running: {})
+        sidekiq = stub_const("Sidekiq", Module.new)
+        sidekiq.const_set(:VERSION, version)
+        sidekiq.const_set(:Shutdown, Class.new(Interrupt))
+        retries = sidekiq.const_set(:JobRetry, Class.new)
+        retries.const_set(:Handled, Class.new(RuntimeError))
+        retries.const_set(:Skip, Class.new(retries::Handled))
+        sidekiq.const_set(:Context, Module.new).define_singleton_method(:current) { running }
+      end
+
+      # What Sidekiq raises in place of the job's error.
+      def in_place_of(job_error, signal)
+        begin
+          raise job_error
+        rescue StandardError
+          raise signal
+        end
+      rescue Exception => e # rubocop:disable Lint/RescueException
+        e
+      end
+
+      def report(error, context: {}, **options)
+        reporter.report(error, handled: false, severity: :error, context: context, source: "job.sidekiq", **options)
+      end
+
+      it "stores the job's own error for one Sidekiq will retry (hardening-1-0-rc2/REQ-190)" do
+        load_sidekiq("7.3.0")
+        report(in_place_of(error, Sidekiq::JobRetry::Handled))
+
+        expect(stored.map(&:first)).to contain_exactly(equal(error))
+      end
+
+      it "stores nothing for Skip from 7.3.0, an interrupted iterable job (hardening-1-0-rc2/REQ-190)" do
+        %w[7.3.0 7.3.10 8.1.8 10.0.0].each do |version|
+          load_sidekiq(version)
+          report(in_place_of(StandardError.new("interrupted"), Sidekiq::JobRetry::Skip))
+        end
+
+        expect(stored).to be_empty
+      end
+
+      it "stores Skip's cause before 7.3.0, a failure Sidekiq will retry (hardening-1-0-rc2/REQ-190)" do
+        errors = %w[6.5.12 7.2.4].map do |version|
+          load_sidekiq(version)
+          StandardError.new("failed on #{version}").tap { |error| report(in_place_of(error, Sidekiq::JobRetry::Skip)) }
+        end
+
+        expect(stored.map(&:first)).to match([ equal(errors.first), equal(errors.last) ])
+      end
+
+      it "stores nothing for a job killed at shutdown, or a signal with no cause (hardening-1-0-rc2/REQ-190)" do
+        load_sidekiq("7.2.4")
+        [ Sidekiq::Shutdown, Sidekiq::JobRetry::Handled, Sidekiq::JobRetry::Skip ].each { |signal| report(signal.new) }
+
+        expect(stored).to be_empty
+      end
+
+      it "stores an error the job already reported once (hardening-1-0-rc2/REQ-190)" do
+        load_sidekiq("8.1.8")
+        report(error, source: "application")
+        report(in_place_of(error, Sidekiq::JobRetry::Handled))
+
+        expect(stored.map(&:first)).to contain_exactly(equal(error))
+      end
+
+      it "stores an error the job only warned about, which RED had skipped (hardening-1-0-rc2/REQ-190)" do
+        load_sidekiq("8.1.8")
+        report(error, handled: true, severity: :warning)
+        report(in_place_of(error, Sidekiq::JobRetry::Handled))
+
+        expect(stored.map(&:first)).to contain_exactly(equal(error))
+      end
+
+      it "stores a frozen error (hardening-1-0-rc2/REQ-190)" do
+        load_sidekiq("8.1.8")
+        report(error.freeze)
+
+        expect(stored.map(&:first)).to contain_exactly(equal(error))
+      end
+
+      it "takes the class and id from Sidekiq for a job whose class doesn't load (hardening-1-0-rc2/REQ-190)" do
+        load_sidekiq("8.1.8", running: { class: "MissingJob", jid: "jid-9" })
+        report(NameError.new("uninitialized constant MissingJob"))
+
+        context = stored.first.last
+        expect(context[:request_url]).to eq("Sidekiq: MissingJob")
+        expect(JSON.parse(context[:request_params])).to include("job_class" => "MissingJob", "job_id" => "jid-9")
+      end
+
+      it "asks Sidekiq for no job where the context has one, or a request (hardening-1-0-rc2/REQ-190)" do
+        load_sidekiq("8.1.8", running: { class: "RunningJob", jid: "jid-9" })
+        report(error, context: { job_class: "OwnJob", jid: "jid-1" })
+        report(error, context: { request: ActionDispatch::Request.new(env) })
+
+        expect(stored.map { |_, context| context[:request_url] }).to eq([ "Sidekiq: OwnJob", "/users?name=XXX" ])
+      end
+
+      it "stores the error when Sidekiq's context can't be read (hardening-1-0-rc2/REQ-190)" do
+        load_sidekiq("8.1.8")
+        Sidekiq::Context.define_singleton_method(:current) { raise "no context" }
+        report(error)
+
+        expect(stored.map(&:first)).to contain_exactly(equal(error))
+      end
+
+      it "changes nothing with Sidekiq not loaded (hardening-1-0-rc2/REQ-190)" do
+        hide_const("Sidekiq")
+        wrapped = in_place_of(error, RuntimeError.new("wrapped"))
+        report(wrapped)
+
+        expect(stored.map(&:first)).to contain_exactly(equal(wrapped))
+        expect(stored.first.last).to include(request_url: "job.sidekiq", request_params: "{}")
+      end
+    end
+
     it "skips handled warnings" do
       expect(RailsErrorDashboard::Commands::LogError).not_to receive(:call)
 

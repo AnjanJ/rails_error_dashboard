@@ -922,4 +922,17 @@ RSpec.describe "GitHub Actions workflows" do
       expect(default_group - %w[rails_error_dashboard rails json]).to eq([])
     end
   end
+
+  # The chaos apps run Sidekiq inline, which skips its retry path: only a real
+  # process shows a retried job stored as its own error (hardening-1-0-rc2/REQ-190).
+  describe "the Sidekiq process test" do
+    let(:job) { workflow("test.yml").fetch("jobs").fetch("sidekiq") }
+
+    it "runs a real Sidekiq on Redis, on 8.1 and on 7.2.4 (hardening-1-0-rc2/REQ-190)" do
+      expect(job.dig("strategy", "matrix", "sidekiq")).to contain_exactly("8.1", "7.2.4")
+      expect(job.dig("services", "redis", "image")).to start_with("redis:")
+      expect(job.dig("env", "REDIS_URL")).to end_with("/14")
+      expect(job.fetch("steps").map { |step| step["run"] }).to include("bin/pre-release-test full_sidekiq")
+    end
+  end
 end

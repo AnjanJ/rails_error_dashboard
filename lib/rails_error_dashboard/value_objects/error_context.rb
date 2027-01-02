@@ -10,6 +10,13 @@ module RailsErrorDashboard
                   :http_method, :hostname, :content_type, :request_duration_ms, :environment,
                   :occurred_at, :app_version
 
+      # Job arguments that are stored as they are. Any other object is stored as
+      # a reference or a class name: see #job_argument.
+      PLAIN_ARGUMENTS = [
+        nil, true, false, Numeric, String, Symbol, Time, Date, DateTime, ActiveSupport::TimeWithZone
+      ].freeze
+      private_constant :PLAIN_ARGUMENTS
+
       def initialize(context, source = nil)
         @context = context
         @source = source
@@ -108,8 +115,10 @@ module RailsErrorDashboard
         end
 
         return @context[:request_url] if @context[:request_url]
-        return "Background Job: #{@context[:job]&.class}" if @context[:job]
+        # A Sidekiq job comes before an Active Job job: one that ran an Active
+        # Job job with perform_now has both, and is the job that failed.
         return "Sidekiq: #{@context[:job_class]}" if @context[:job_class]
+        return "Background Job: #{@context[:job]&.class}" if @context[:job]
         return "Service: #{@context[:service]}" if @context[:service]
         return @source if @source
 
@@ -130,7 +139,7 @@ module RailsErrorDashboard
             job_class: @context[:job].class.name,
             job_id: @context[:job].job_id,
             queue: @context[:job].queue_name,
-            arguments: @context[:job].arguments,
+            arguments: job_argument(@context[:job].arguments),
             executions: @context[:job].executions
           }
         end
@@ -165,18 +174,69 @@ module RailsErrorDashboard
         Services::EncodingSanitizer.scrub_deep(params).to_json
       end
 
+      # A failed job's arguments hold the records it was given, loaded, and
+      # to_json writes a record as all of its columns. So a record becomes its
+      # GlobalID, and any other object that isn't plain data its class name
+      # (hardening-1-0-rc2/REQ-189). Only a Hash or an Array is walked: walking
+      # any Enumerable would load a relation. As deep as the scrub goes, since an
+      # array can hold itself.
+      def job_argument(value, depth = 0)
+        case value
+        when *PLAIN_ARGUMENTS then value
+        # Readable, and none can hold a record's columns.
+        when ActiveSupport::Duration then value.iso8601
+        when Module then value.name || "anonymous class"
+        when Range
+          ends = [ value.begin, value.end ]
+          return value.class.name unless ends.all? { |item| PLAIN_ARGUMENTS.any? { |plain| plain === item } }
+
+          "#{value.begin}#{value.exclude_end? ? "..." : ".."}#{value.end}"
+        when Hash, Array
+          return Services::EncodingSanitizer::TOO_DEEP if depth >= Services::EncodingSanitizer::MAX_DEPTH
+          return value.map { |item| job_argument(item, depth + 1) } if Array === value
+
+          # A key becomes a string, as to_json makes it: a Struct's holds its values.
+          value.each_with_object({}) do |(key, item), result|
+            result[job_argument(key, depth + 1).to_s] = job_argument(item, depth + 1)
+          end
+        else
+          argument_reference(value) || value.class.name || "anonymous class"
+        end
+      rescue StandardError, ScriptError
+        Services::EncodingSanitizer::UNREADABLE
+      end
+
+      # nil for an object without one: an unsaved record raises, as it has no id.
+      def argument_reference(value)
+        value.to_global_id.to_s if value.respond_to?(:to_global_id)
+      rescue StandardError, ScriptError
+        nil
+      end
+
       def extract_user_agent
         return @context[:request]&.user_agent if @context[:request]
-        return "Sidekiq Worker" if @source&.to_s&.include?("active_job") || @context[:job]
+        # A plain Sidekiq job (hardening-1-0-rc2/REQ-190); an Active Job names
+        # its adapter, whichever it is (hardening-1-0-rc2/REQ-186, M8).
+        return "Sidekiq Worker" if @context[:job_class]
+        return active_job_user_agent(@context[:job]) if @context[:job]
+        return "Active Job" if @source&.to_s&.include?("active_job")
         return @context[:user_agent] if @context[:user_agent]
 
         "Rails Application"
       end
 
+      def active_job_user_agent(job)
+        # A host can put any object in context[:job], not only an Active Job.
+        adapter = job.class.queue_adapter_name if job.class.respond_to?(:queue_adapter_name)
+        adapter.present? ? "Active Job (#{adapter})" : "Active Job"
+      rescue StandardError
+        "Active Job"
+      end
+
       def extract_ip_address
         return @context[:request]&.remote_ip if @context[:request]
-        return "background_job" if @context[:job]
         return "sidekiq_worker" if @context[:job_class]
+        return "background_job" if @context[:job]
         return @context[:ip_address] if @context[:ip_address]
 
         "application_layer"
@@ -235,8 +295,8 @@ module RailsErrorDashboard
         return @context[:request_id] if @context[:request_id]
 
         # From job ID (for background jobs)
-        return @context[:job]&.job_id if @context[:job]
         return @context[:jid] if @context[:jid]
+        return @context[:job]&.job_id if @context[:job]
 
         # From CurrentAttributes (if app defines Current.request_id)
         current_attributes_value(:request_id)

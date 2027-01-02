@@ -2078,21 +2078,27 @@ and chaos on the combined branch before a push.
   - After: T180 (the same lines)
   - Done when: its specs → 0 failures; the benchmark as T180. Due before 1.0.0.
   - Draft: `ErrorNormalizer::PATTERNS[:uuid]`, replaced first.
-- [ ] **T182** A failed job stores references to records, not their columns → REQ-189
-  - Files: lib/rails_error_dashboard/value_objects/error_context.rb, spec/value_objects/error_context_spec.rb, a
-    job spec with a real model, docs/UPGRADING.md and its Jekyll copy
-  - Test: a job given a user with a phone number fails; the row's `request_params` holds the user's GlobalID and
-    not the phone number, in sync and async capture (fails before), also inside a hash or an array argument; an
-    unsaved record (`perform_now`) stores its class name and the capture is kept; plain arguments stay readable
-  - After: research the alternatives first: `ActiveJob::Arguments.serialize` with its `_aj_*` keys removed, or a
-    walk that replaces each object that has a GlobalID
-  - Done when: its specs → 0 failures; UPGRADING says that rows stored before keep what they have until they are
-    deleted. Due before 1.0.0.
-- [ ] **T183** A failed Sidekiq job is stored as its own error → REQ-190
+- [x] **T182** A failed job stores references to records, not their columns → REQ-189
+  - Files: lib/rails_error_dashboard/value_objects/error_context.rb, spec/value_objects/error_context_spec.rb, a new spec under spec/integration/ with a real model, docs/UPGRADING.md, _getting_started/upgrading.md
+  - Test: a job given a user with a phone number fails; the row's `request_params` holds the user's GlobalID and not the phone number, in sync and async capture (fails before), also inside a hash or an array argument; an unsaved record (`perform_now`) stores its class name and the capture is kept; an object that isn't plain data (a Struct, a PORO) stores its class name; an Active Record relation is not loaded; plain arguments (strings, numbers, symbols, times, nested hashes and arrays) stay readable
+  - After: researched 2027-01-01: a bounded walk, not `ActiveJob::Arguments.serialize` (its `_aj_*` keys, and custom serializers would run app code in the capture path) and not Sentry's (it walks any Enumerable, which loads a relation, and keeps an unsaved record whole): Hash and Array only, depth-capped as `EncodingSanitizer.scrub_deep` is; an object with `to_global_id` becomes its GlobalID string, or its class name when that raises (no id); nil, true, false, Numeric, String, Symbol and times stay as they are; anything else becomes its class name
+  - Done when: its specs → 0 failures on SQLite, PostgreSQL and MySQL; UPGRADING says that rows stored before keep what they have until they are deleted. Due before 1.0.0.
+  - Done 2027-01-02 (this pull request): a bounded walk over the arguments: a record is its GlobalID, an unsaved
+    one or any other non-plain object its class name, a duration, a range of plain values and a class stay
+    readable; 11 new examples failing before, 9 deliberate breaks; a real model in
+    spec/integration/job_argument_references_spec.rb, sync and async. The walk: 0.012 ms for a record, a hash and
+    an array; 0.37 ms for 100 records. UPGRADING says rows stored before keep what they have.
+- [x] **T183** A failed Sidekiq job is stored as its own error → REQ-190
   - Files: lib/rails_error_dashboard/error_reporter.rb, lib/rails_error_dashboard/engine.rb, lib/rails_error_dashboard/integrations/sidekiq_job_context.rb (new), lib/rails_error_dashboard/value_objects/error_context.rb, spec/lib/rails_error_dashboard/error_reporter_spec.rb, spec/integrations/sidekiq_job_context_spec.rb (new), spec/value_objects/error_context_spec.rb, test/pre_release/ (a phase and template with a real Sidekiq process), bin/pre-release-test, docs/FEATURES.md and its Jekyll copy
   - Test: with a real Sidekiq and Redis, two unrelated retried jobs, plain and through Active Job, give two groups of their own classes and first app frames (fails before); `retry: false` is unchanged; on Sidekiq 7.3 and newer an interrupted iterable job's `Skip` stores nothing; on 7.2.4 a retried failure is stored as its own error; a job killed at shutdown (`Sidekiq::Shutdown`) stores nothing; a plain job stores its class, id, queue and retry count; no failure is stored twice; with Sidekiq not loaded nothing changes
   - After: researched 2027-01-01 (spec.md, REQ-190; /tmp/red-research/t183/NOTES.md): unwrap `Sidekiq::JobRetry::Handled` (and, before 7.3.0, `Skip`) to its cause at the top of `ErrorReporter#report`, compared by class name; return for `Skip` on 7.3.0 and newer and for `Sidekiq::Shutdown`; a Sidekiq server middleware, prepended, registered only when Sidekiq is loaded and only in the Sidekiq process, that puts job_class, jid, queue and retry_count (not the whole job) in `ActiveSupport::ExecutionContext` and skips jobs with a "wrapped" key; `Sidekiq::Context.current` for a class that doesn't load. A second pre-release run on Sidekiq 7.2.4
   - Done when: its specs and the pre-release phase → 0 failures, on Sidekiq 8.1 and 7.2.4. Due before 1.0.0.
+  - Done 2027-01-02 (this pull request): ErrorReporter#report takes the cause of Handled (and of Skip before
+    7.3.0) and stores nothing for Skip from 7.3.0 or Shutdown; a server middleware puts a plain job's class, id,
+    queue and retry count in the execution context; an error the job reported itself isn't stored twice.
+    bin/pre-release-test full_sidekiq (a real Sidekiq on Redis database 14): 10 of 43 before, 43 of 43 after, on
+    Sidekiq 8.1.8 and 7.2.4 with Rails 8.1; CI runs it on both (test.yml, job sidekiq). An Active Job's user agent
+    names its adapter (M8).
 - [ ] **T184** v2 replaces the values in PostgreSQL's DETAIL line → REQ-191
   - Files: as T180
   - Test: three `RecordNotUnique` messages that differ only in the key's value give one v2 fingerprint, two
