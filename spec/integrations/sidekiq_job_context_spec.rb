@@ -175,6 +175,14 @@ RSpec.describe "RailsErrorDashboard::Integrations::SidekiqJobContext" do
       expect(lines.first).to include("at most the pool's checkout_timeout", "isn't stored")
     end
 
+    it "isn't logged at log_level :silent (hardening-1-0-rc2/REQ-204)" do
+      settings.log_level = :silent
+      start_sidekiq(5)
+
+      expect(RailsErrorDashboard::ErrorLogsRecord).to have_received(:connection_pool)
+      expect(lines).to eq([])
+    end
+
     # Rails 8.1 has no size for a pool without a limit.
     [ 8, 20, nil ].each do |size|
       it "isn't logged with a pool of #{size || "no limit"} (hardening-1-0-rc2/REQ-204)" do

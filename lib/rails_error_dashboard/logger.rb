@@ -5,7 +5,8 @@ module RailsErrorDashboard
   #
   # Error lines need only log_level, which defaults to :error; a failed
   # capture writes its line through Services::CaptureFailureLog. debug, info
-  # and warn need enable_internal_logging too. :silent writes nothing
+  # and warn need enable_internal_logging too, boot_warning doesn't. :silent
+  # writes nothing
   # (hardening-1-0-rc2, REQ-54 to REQ-58, REQ-61).
   #
   # @example Enable logging for debugging
@@ -65,6 +66,22 @@ module RailsErrorDashboard
         return unless log_level_enabled?(:warn)
 
         Rails.logger.warn(formatted_message(message))
+      end
+
+      # Log a warning about the app's own setup, found while it boots. It is for
+      # everyone who runs the app, so enable_internal_logging isn't asked: it is
+      # written wherever RED's error lines are, so not at :silent or :fatal.
+      # Never raises.
+      #
+      # @param message [String] The message to log
+      # @example
+      #   RailsErrorDashboard::Logger.boot_warning("The pool is smaller than Sidekiq's threads")
+      def boot_warning(message)
+        return unless log_level_enabled?(:error)
+
+        Rails.logger.warn(formatted_message(message))
+      rescue StandardError
+        nil
       end
 
       # Log error message

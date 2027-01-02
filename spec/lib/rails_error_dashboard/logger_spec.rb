@@ -96,7 +96,7 @@ end
 # Rails.logger, or any other logger, passes it as the start of a literal
 # message. A capture failure's detail lines go to Logger.debug, so they pass none.
 RSpec.describe "The prefix on each line RED logs" do
-  LOG_PREFIX_LEVELS = %i[debug info warn error fatal unknown].freeze
+  LOG_PREFIX_LEVELS = %i[debug info warn boot_warning error fatal unknown].freeze
   RED_LOGGERS = %w[Logger RailsErrorDashboard::Logger ::RailsErrorDashboard::Logger].freeze
 
   # Calls whose message the scan can't read, and why each is still prefixed once.
@@ -177,6 +177,7 @@ RSpec.describe "The prefix on each line RED logs" do
     {
       'Logger.debug("[RailsErrorDashboard] twice")' => 1,
       'RailsErrorDashboard::Logger.error("[Rails Error Dashboard] twice")' => 1,
+      'RailsErrorDashboard::Logger.boot_warning("[RailsErrorDashboard] twice")' => 1,
       'Rails.logger.error("no prefix")' => 1,
       'Rails.logger.warn("[Rails Error Dashboard] another spelling")' => 1,
       'Rails.logger.error(e.backtrace.first(5).join("\n"))' => 1,

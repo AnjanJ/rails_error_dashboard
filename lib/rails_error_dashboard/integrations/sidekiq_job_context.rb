@@ -87,16 +87,15 @@ module RailsErrorDashboard
         # with, and a capture doesn't wait long for one
         # (hardening-1-0-rc2/REQ-204). Only that pool is read: a capture takes
         # no connection from the app's own when RED has a separate database.
-        # Written as RED's other boot warnings are, since Logger.warn needs
-        # enable_internal_logging. Sidekiq stops if a startup block raises.
+        # Sidekiq stops if a startup block raises.
         def warn_of_small_pool(config)
           threads = config.total_concurrency
           connections = ErrorLogsRecord.connection_pool.size
           # Rails 8.1 has nil for a pool without a limit.
           return if connections.nil? || threads <= connections
 
-          Rails.logger.warn(
-            "#{RailsErrorDashboard::Logger::PREFIX} Sidekiq runs #{threads} threads in this process, and the database " \
+          RailsErrorDashboard::Logger.boot_warning(
+            "Sidekiq runs #{threads} threads in this process, and the database " \
             "pool RED writes errors with has #{connections} connections. When they are all in use, #{small_pool_cost}. " \
             "Give the pool in config/database.yml at least #{threads} connections, or run fewer threads."
           )
