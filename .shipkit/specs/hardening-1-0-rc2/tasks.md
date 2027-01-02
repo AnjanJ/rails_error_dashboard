@@ -2134,6 +2134,8 @@ and chaos on the combined branch before a push.
     9 deliberate breaks; SQLite, PostgreSQL and MySQL. Then, with async_logging on, LogError.call_async walks them
     before it redacts and queues: a record deleted before RED's job ran lost the error, and permitted Parameters
     reached the queue unfiltered (3 examples failing before, 4 deliberate breaks).
+    A record given to LogError.call as current_user or user is queued as its id, resolved as a sync capture does:
+    a deleted one lost the error too (2 examples failing before, 4 deliberate breaks).
 - [x] **T197** A Sidekiq process with fewer connections than threads is warned about → REQ-204
   - Files: lib/rails_error_dashboard/integrations/sidekiq_job_context.rb, lib/rails_error_dashboard/engine.rb, spec/integrations/sidekiq_job_context_spec.rb, docs/PRODUCTION.md, docs/TROUBLESHOOTING.md, _reference/troubleshooting.md, _getting_started/production.md
   - Test: a Sidekiq server starting with a concurrency above the pool's size logs one warning naming both numbers (fails before); equal or larger pool, no warning; outside a Sidekiq server or without Sidekiq, nothing; the check never raises; spec/docs checks that PRODUCTION and TROUBLESHOOTING say it
