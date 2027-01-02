@@ -2123,16 +2123,24 @@ and chaos on the combined branch before a push.
     passes with the option on
   - After: T173 merged (the flash error would fail every page with a flash)
   - Done when: spec/system → 0 failures on SQLite, and the system specs' CI row green. Due before rc.4.
-- [ ] **T196** Records a host passes in a capture's context are stored as references → REQ-203
+- [x] **T196** Records a host passes in a capture's context are stored as references → REQ-203
   - Files: lib/rails_error_dashboard/value_objects/error_context.rb, spec/value_objects/error_context_spec.rb, spec/integration/job_argument_references_spec.rb, docs/UPGRADING.md, _getting_started/upgrading.md
   - Test: `Rails.error.report` with a record in `params`, `additional_context` and `metadata` (and inside a hash or an array there) stores its GlobalID and not its columns, sync and async (fails before); an unsaved record and a Struct store their class names; `ActionController::Parameters` and plain hashes keep their values; the HTTP request's own params are unchanged
   - After: T182 (the walk, in #426)
   - Done when: its specs → 0 failures on SQLite, PostgreSQL and MySQL; UPGRADING names the change. Due before rc.4.
-- [ ] **T197** A Sidekiq process with fewer connections than threads is warned about → REQ-204
+  - Done 2027-01-02: reproduced first (19 of 73 examples failed: a record in each key stored its phone number, and
+    unpermitted Parameters or a bare record lost the error). ErrorContext walks the three keys with T182's walk,
+    now reference_deep; a value that isn't a hash goes under its key, metadata's is dropped as API_REFERENCE says.
+    9 deliberate breaks; SQLite, PostgreSQL and MySQL.
+- [x] **T197** A Sidekiq process with fewer connections than threads is warned about → REQ-204
   - Files: lib/rails_error_dashboard/integrations/sidekiq_job_context.rb, lib/rails_error_dashboard/engine.rb, spec/integrations/sidekiq_job_context_spec.rb, docs/PRODUCTION.md, docs/TROUBLESHOOTING.md, _reference/troubleshooting.md, _getting_started/production.md
   - Test: a Sidekiq server starting with a concurrency above the pool's size logs one warning naming both numbers (fails before); equal or larger pool, no warning; outside a Sidekiq server or without Sidekiq, nothing; the check never raises; spec/docs checks that PRODUCTION and TROUBLESHOOTING say it
   - After: T183 (the middleware's registration, in #426)
   - Done when: its specs → 0 failures. Due before rc.4.
+  - Done 2027-01-02: a Sidekiq :startup block compares config.total_concurrency (every capsule) with the size of
+    the pool RED writes to, and logs one Rails.logger.warn line (Logger.warn is off by default); the cost it names
+    follows async_logging and isolate_capture_writes. 10 deliberate breaks; seen in real Sidekiq 7.2.4 and 8.1.8
+    processes, with a separate error database too. spec/docs/sidekiq_pool_docs_spec.rb checks both pages.
 
 ## After the gate
 Release steps, not tasks: each needs the maintainer's yes.
