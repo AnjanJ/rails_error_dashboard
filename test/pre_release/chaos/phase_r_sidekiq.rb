@@ -159,4 +159,18 @@ ensure
   reset_queue
 end
 
+# A failure here is usually seen on CI only, where the app is gone afterwards:
+# print what RED logged in the Sidekiq processes, and what was stored.
+if PreReleaseTestHarness.failed.positive?
+  puts "DIAG: RED's own log lines in the Sidekiq processes:"
+  %w[sidekiq-sync.log sidekiq-async.log].each do |name|
+    path = Rails.root.join("log", name)
+    next unless path.exist?
+
+    lines = path.readlines.grep(/RailsErrorDashboard|ErrorReporter|LogError|capture|Capture/).last(40)
+    puts "DIAG: -- #{name} (#{lines.size} lines)", *lines.map { |line| "DIAG:    #{line.chomp[0, 400]}" }
+  end
+  puts "DIAG: -- stored: #{rows.map { |error| [ error.error_type, error.occurrence_count ] }.inspect}"
+end
+
 exit PreReleaseTestHarness.summary("PHASE R")

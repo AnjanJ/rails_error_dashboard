@@ -336,6 +336,8 @@ run_chaos_tests() {
       else
         log_error "$phase_name: ${phase_pass} passed, ${phase_fail} failed"
         echo "$output" | grep "FAIL:" | head -10
+        # A phase can explain a failure that only CI sees (phase R prints RED's log lines).
+        echo "$output" | grep "DIAG:" | head -80
       fi
     else
       # Could not parse results — show output
