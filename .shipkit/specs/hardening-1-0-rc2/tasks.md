@@ -2027,13 +2027,17 @@ and chaos on the combined branch before a push.
   - Test: with only `git_sha` set, what the README says is what the page shows (fails before)
   - After: the maintainer's choice
   - Done when: its spec → 0 failures. Due before 1.0.0.
-- [ ] **T175** Send Test Error goes through the app's capture path → REQ-182
+- [x] **T175** Send Test Error goes through the app's capture path → REQ-182
   - Files: app/controllers/rails_error_dashboard/errors_controller.rb, its request spec
   - Test: under `async_logging`, the button enqueues the capture job and logs no capture failure (fails before)
   - After: research first (maintainer, 2027-01-01): with the capture queued, the button's second click within 24
     hours gets no notification unless the job is told to send one; today that works only through the
     synchronous fallback. Its own pull request, not T173's
   - Done when: its spec → 0 failures. Due before 1.0.0.
+  - Done 2027-01-02 (#425): the button's context is built with ErrorContext, so under async_logging the capture
+    job is enqueued and no capture failure is logged; a private key, LogError::TEST_ERROR_NOTIFY, makes the write
+    notify a second click, now or in the job; the flash says the test error is queued (11 locales), and
+    QUICKSTART says so. spec/requests/test_error_spec.rb: 13 examples, 6 new; 10 deliberate breaks.
 - [ ] **T176** Rack::Attack events are written when idle and at a graceful stop, or the guide says they aren't → REQ-183
   - Files: lib/rails_error_dashboard/services/rack_attack_tracker.rb and engine.rb, or docs/guides/CONFIGURATION.md
   - Test: per the maintainer's choice; the guide's promise and a Puma stop with events pending agree (fails before)
