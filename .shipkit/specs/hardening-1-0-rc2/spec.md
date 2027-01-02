@@ -1162,7 +1162,9 @@ which we know isnt working as expected"). rc.3 now adds one migration (REQ-124).
   { user: current_user } })`, `ManualErrorReporter`'s metadata) is stored with every column, filtered only by
   key name, and goes out in the webhook and Copy for LLM. Not yet reproduced: the task's test does that first.
   Accepted by the maintainer on 2027-01-02 ("the same walk"), so a Struct or other object a host passes there is
-  stored as its class name too; UPGRADING says so.
+  stored as its class name too; UPGRADING says so. A value in `params` or `additional_context` that isn't a hash,
+  such as a record given as `params` itself, is stored under that key, where before it lost the error (kept by the
+  maintainer's session, 2027-01-02); in `metadata` it is dropped, as API_REFERENCE says.
 - **REQ-204.** When a Sidekiq process starts with more threads than its database pool has connections, RED
   shall log one warning saying so and what it costs, and PRODUCTION and TROUBLESHOOTING shall say that a job's
   capture waits at most `capture_connection_timeout` for a connection and is given up after it.

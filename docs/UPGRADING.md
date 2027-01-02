@@ -229,7 +229,8 @@ Nothing in [docs/PUBLIC_API.md](PUBLIC_API.md) is removed.
   `ManualErrorReporter`. They follow the rules for a job's arguments above, so an object that isn't plain data,
   such as a Struct, a Set or a URI, is now stored as its class name: pass `to_h`, `to_a` or `to_s` of it to keep
   what it holds. `ActionController::Parameters` are stored as their values, permitted or not; before, unpermitted
-  ones in `params` lost the error. The request's own params are stored as before, and so are errors stored
+  ones in `params` lost the error. So did a value in `params` or `additional_context` that isn't a hash, such as
+  a record or an array: it is now stored under that key. The request's own params are stored as before, and so are errors stored
   before the upgrade, until they are deleted.
 
 ### The steps
