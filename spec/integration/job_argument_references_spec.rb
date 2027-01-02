@@ -174,4 +174,29 @@ RSpec.describe "The context a host gives a capture" do
       end
     end
   end
+
+  # A record on the queue is looked up again when RED's job runs.
+  describe "with async capture, when the record is deleted before RED's job runs" do
+    before { RailsErrorDashboard.configuration.async_logging = true }
+
+    it "is stored with a manual report (hardening-1-0-rc2/REQ-203)" do
+      reference
+      RailsErrorDashboard::ManualErrorReporter.report(
+        error_type: "ArgumentError", message: "the checkout failed", metadata: { buyer: customer }
+      )
+      customer.destroy!
+
+      expect(JSON.parse(stored_params)).to eq("buyer" => reference)
+    end
+
+    it "is stored with a direct LogError.call, a later key winning as in a sync one (hardening-1-0-rc2/REQ-203)" do
+      reference
+      RailsErrorDashboard::Commands::LogError.call(
+        error, params: { buyer: customer, step: 1 }, additional_context: { step: 2 }, metadata: { seen: [ customer ], step: 3 }
+      )
+      customer.destroy!
+
+      expect(JSON.parse(stored_params)).to eq("buyer" => reference, "step" => 3, "seen" => [ reference ])
+    end
+  end
 end

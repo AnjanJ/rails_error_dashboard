@@ -215,6 +215,14 @@ module RailsErrorDashboard
         if context[:request_params].is_a?(String)
           context = context.merge(request_params: Services::CaptureLimits.request_params(context[:request_params]))
         end
+        # What the host added goes as the one hash the row will hold: a record as
+        # its reference, since a queued record is looked up by the job and the
+        # capture lost if it is gone, and ActionController::Parameters as a Hash,
+        # since the redaction below filters nothing else (hardening-1-0-rc2/REQ-203).
+        if CONTEXT_PARAM_KEYS.any? { |key| context[key] }
+          given = ValueObjects::ErrorContext.given_params(context)
+          context = context.except(*CONTEXT_PARAM_KEYS).merge(params: given)
+        end
         # The message is limited below; redaction can then make it longer, so
         # the worker must not limit it again and misreport how much was cut.
         context = context.merge(_message_limited: true)

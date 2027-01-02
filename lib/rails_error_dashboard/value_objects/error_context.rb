@@ -11,11 +11,73 @@ module RailsErrorDashboard
                   :occurred_at, :app_version
 
       # Values that are stored as they are. Any other object is stored as a
-      # reference or a class name: see #reference_deep.
+      # reference or a class name: see .reference_deep.
       PLAIN_VALUES = [
         nil, true, false, Numeric, String, Symbol, Time, Date, DateTime, ActiveSupport::TimeWithZone
       ].freeze
       private_constant :PLAIN_VALUES
+
+      # The host's params, additional_context and metadata, in the order that
+      # lets a later one win (hardening-1-0-rc2/REQ-203). One that isn't a hash
+      # goes under its own key, except metadata, which is documented as dropped.
+      #
+      # LogError calls it too, before a context is queued. Given its own result as
+      # params, it returns the same.
+      def self.given_params(context)
+        %i[params additional_context metadata].each_with_object({}) do |key, result|
+          next unless context[key]
+
+          value = reference_deep(context[key])
+          if Hash === value
+            result.merge!(value)
+          elsif key != :metadata
+            result[key.to_s] = value
+          end
+        end
+      end
+
+      # A failed job's arguments, and the params a host gives, can hold loaded
+      # records, and to_json writes a record as all of its columns. So a record
+      # becomes its GlobalID, and any other object that isn't plain data its class
+      # name (hardening-1-0-rc2/REQ-189, REQ-203). Only a Hash or an Array is
+      # walked, and ActionController::Parameters as the hash it holds: walking
+      # any Enumerable would load a relation. As deep as the scrub goes, since an
+      # array can hold itself.
+      def self.reference_deep(value, depth = 0)
+        value = value.to_unsafe_h if ActionController::Parameters === value
+
+        case value
+        when *PLAIN_VALUES then value
+        # Readable, and none can hold a record's columns.
+        when ActiveSupport::Duration then value.iso8601
+        when Module then value.name || "anonymous class"
+        when Range
+          ends = [ value.begin, value.end ]
+          return value.class.name unless ends.all? { |item| PLAIN_VALUES.any? { |plain| plain === item } }
+
+          "#{value.begin}#{value.exclude_end? ? "..." : ".."}#{value.end}"
+        when Hash, Array
+          return Services::EncodingSanitizer::TOO_DEEP if depth >= Services::EncodingSanitizer::MAX_DEPTH
+          return value.map { |item| reference_deep(item, depth + 1) } if Array === value
+
+          # A key becomes a string, as to_json makes it: a Struct's holds its values.
+          value.each_with_object({}) do |(key, item), result|
+            result[reference_deep(key, depth + 1).to_s] = reference_deep(item, depth + 1)
+          end
+        else
+          object_reference(value) || value.class.name || "anonymous class"
+        end
+      rescue StandardError, ScriptError
+        Services::EncodingSanitizer::UNREADABLE
+      end
+
+      # nil for an object without one: an unsaved record raises, as it has no id.
+      def self.object_reference(value)
+        value.to_global_id.to_s if value.respond_to?(:to_global_id)
+      rescue StandardError, ScriptError
+        nil
+      end
+      private_class_method :object_reference
 
       def initialize(context, source = nil)
         @context = context
@@ -139,7 +201,7 @@ module RailsErrorDashboard
             job_class: @context[:job].class.name,
             job_id: @context[:job].job_id,
             queue: @context[:job].queue_name,
-            arguments: reference_deep(@context[:job].arguments),
+            arguments: self.class.reference_deep(@context[:job].arguments),
             executions: @context[:job].executions
           }
         end
@@ -157,7 +219,7 @@ module RailsErrorDashboard
         # What the host added: custom params, additional context (from mobile
         # apps, etc.) and ManualErrorReporter's metadata. String keys, as the
         # walk makes them: to_json writes :queue and "queue" both.
-        given = given_params
+        given = self.class.given_params(@context)
         params = params.stringify_keys.merge!(given) if given.any?
 
         # Pre-serialized params (from async logging or double-ErrorContext path).
@@ -168,64 +230,6 @@ module RailsErrorDashboard
         # Params read off a live request or job object never passed through the
         # context scrub LogError does, and to_json raises on an invalid byte.
         Services::EncodingSanitizer.scrub_deep(params).to_json
-      end
-
-      # The host's params, additional_context and metadata, in the order that
-      # lets a later one win (hardening-1-0-rc2/REQ-203). One that isn't a hash
-      # goes under its own key, except metadata, which is documented as dropped.
-      def given_params
-        %i[params additional_context metadata].each_with_object({}) do |key, result|
-          next unless @context[key]
-
-          value = reference_deep(@context[key])
-          if Hash === value
-            result.merge!(value)
-          elsif key != :metadata
-            result[key.to_s] = value
-          end
-        end
-      end
-
-      # A failed job's arguments, and the params a host gives, can hold loaded
-      # records, and to_json writes a record as all of its columns. So a record
-      # becomes its GlobalID, and any other object that isn't plain data its class
-      # name (hardening-1-0-rc2/REQ-189, REQ-203). Only a Hash or an Array is
-      # walked, and ActionController::Parameters as the hash it holds: walking
-      # any Enumerable would load a relation. As deep as the scrub goes, since an
-      # array can hold itself.
-      def reference_deep(value, depth = 0)
-        value = value.to_unsafe_h if ActionController::Parameters === value
-
-        case value
-        when *PLAIN_VALUES then value
-        # Readable, and none can hold a record's columns.
-        when ActiveSupport::Duration then value.iso8601
-        when Module then value.name || "anonymous class"
-        when Range
-          ends = [ value.begin, value.end ]
-          return value.class.name unless ends.all? { |item| PLAIN_VALUES.any? { |plain| plain === item } }
-
-          "#{value.begin}#{value.exclude_end? ? "..." : ".."}#{value.end}"
-        when Hash, Array
-          return Services::EncodingSanitizer::TOO_DEEP if depth >= Services::EncodingSanitizer::MAX_DEPTH
-          return value.map { |item| reference_deep(item, depth + 1) } if Array === value
-
-          # A key becomes a string, as to_json makes it: a Struct's holds its values.
-          value.each_with_object({}) do |(key, item), result|
-            result[reference_deep(key, depth + 1).to_s] = reference_deep(item, depth + 1)
-          end
-        else
-          object_reference(value) || value.class.name || "anonymous class"
-        end
-      rescue StandardError, ScriptError
-        Services::EncodingSanitizer::UNREADABLE
-      end
-
-      # nil for an object without one: an unsaved record raises, as it has no id.
-      def object_reference(value)
-        value.to_global_id.to_s if value.respond_to?(:to_global_id)
-      rescue StandardError, ScriptError
-        nil
       end
 
       def extract_user_agent
