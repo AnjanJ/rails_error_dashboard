@@ -79,11 +79,34 @@ module RailsErrorDashboard
       end
       private_class_method :object_reference
 
+      # The user a context names. LogError calls it too, before a context that
+      # holds the user's record is queued.
+      def self.user_id_of(context)
+        context[:current_user]&.id ||
+          context[:user_id] ||
+          context[:user]&.id ||
+          current_attributes_user_id
+      end
+
+      # Auto-detect user_id from ActiveSupport::CurrentAttributes
+      # Checks for common patterns: Current.user, Current.account (with .id)
+      # Returns nil if CurrentAttributes is not used or user is not set
+      def self.current_attributes_user_id
+        return nil unless defined?(::Current)
+        return ::Current.user.id if ::Current.respond_to?(:user) && ::Current.user.respond_to?(:id)
+
+        nil
+      rescue => e
+        RailsErrorDashboard::Logger.debug("CurrentAttributes user_id detection failed: #{e.message}")
+        nil
+      end
+      private_class_method :current_attributes_user_id
+
       def initialize(context, source = nil)
         @context = context
         @source = source
 
-        @user_id = extract_user_id
+        @user_id = self.class.user_id_of(context)
         @request_url = build_request_url
         @request_params = extract_params
         @user_agent = extract_user_agent
@@ -156,13 +179,6 @@ module RailsErrorDashboard
       # report is the whole point -- it differs from the server's version.
       def extract_app_version
         @context[:app_version].presence
-      end
-
-      def extract_user_id
-        @context[:current_user]&.id ||
-          @context[:user_id] ||
-          @context[:user]&.id ||
-          current_attributes_user_id
       end
 
       def build_request_url
@@ -377,19 +393,6 @@ module RailsErrorDashboard
       def extract_environment
         value = @context[:environment].to_s.strip
         value.empty? ? nil : value
-      end
-
-      # Auto-detect user_id from ActiveSupport::CurrentAttributes
-      # Checks for common patterns: Current.user, Current.account (with .id)
-      # Returns nil if CurrentAttributes is not used or user is not set
-      def current_attributes_user_id
-        return nil unless defined?(::Current)
-        return ::Current.user.id if ::Current.respond_to?(:user) && ::Current.user.respond_to?(:id)
-
-        nil
-      rescue => e
-        RailsErrorDashboard::Logger.debug("CurrentAttributes user_id detection failed: #{e.message}")
-        nil
       end
 
       # Read a single attribute from CurrentAttributes

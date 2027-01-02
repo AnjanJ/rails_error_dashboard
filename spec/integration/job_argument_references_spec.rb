@@ -175,6 +175,26 @@ RSpec.describe "The context a host gives a capture" do
     end
   end
 
+  # sync and async store the same user, whichever key the host gives.
+  %i[sync async].each do |mode|
+    it "has its user's id, taken in one order, with #{mode} capture (hardening-1-0-rc2/REQ-203)" do
+      RailsErrorDashboard.configuration.async_logging = mode == :async
+      other = customers.create!(name: "Ines Duarte")
+      unsaved = customers.new
+      given = {
+        "first" => { current_user: customer, user_id: 987_001, user: other },
+        "second" => { current_user: unsaved, user_id: 987_001, user: other },
+        "third" => { current_user: unsaved, user: other }
+      }
+
+      given.each { |message, context| RailsErrorDashboard::Commands::LogError.call(ArgumentError.new(message), context) }
+      perform_enqueued_jobs(only: RailsErrorDashboard::AsyncErrorLoggingJob)
+
+      expect(RailsErrorDashboard::ErrorLog.pluck(:message, :user_id).to_h)
+        .to eq("first" => customer.id, "second" => 987_001, "third" => other.id)
+    end
+  end
+
   # A record on the queue is looked up again when RED's job runs.
   describe "with async capture, when the record is deleted before RED's job runs" do
     before { RailsErrorDashboard.configuration.async_logging = true }
@@ -187,6 +207,17 @@ RSpec.describe "The context a host gives a capture" do
       customer.destroy!
 
       expect(JSON.parse(stored_params)).to eq("buyer" => reference)
+    end
+
+    %i[current_user user].each do |key|
+      it "is stored with the id of the record given as #{key} (hardening-1-0-rc2/REQ-203)" do
+        id = customer.id
+        RailsErrorDashboard::Commands::LogError.call(error, key => customer)
+        customer.destroy!
+        perform_enqueued_jobs(only: RailsErrorDashboard::AsyncErrorLoggingJob)
+
+        expect(RailsErrorDashboard::ErrorLog.pluck(:error_type, :user_id)).to eq([ [ "ArgumentError", id ] ])
+      end
     end
 
     it "is stored with a direct LogError.call, a later key winning as in a sync one (hardening-1-0-rc2/REQ-203)" do
