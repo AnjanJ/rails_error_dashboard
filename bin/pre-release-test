@@ -240,7 +240,7 @@ test:
 production:
   adapter: sqlite3
   database: $app_dir/storage/production.sqlite3
-  pool: 5
+  pool: <%= ENV.fetch("RAILS_MAX_THREADS", 5) %>
   timeout: 5000
 YAML
 

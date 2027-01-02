@@ -134,3 +134,22 @@ module ChaosSidekiq
     def perform(_number) = raise(FiberError, "async active failed")
   end
 end
+
+# Diagnostics for phase R only: when a capture gives up waiting for a database
+# connection, log how the pool stood, so a failure seen on CI alone says why.
+module ChaosSidekiqPoolReport
+  def report(site, *rest, **options, &detail)
+    pool_report(site) if site.to_s.include?("CaptureWriteGuard.lease")
+    super
+  end
+
+  def pool_report(site)
+    pool = RailsErrorDashboard::ErrorLogsRecord.connection_pool
+    owners = pool.connections.map { |connection| connection.owner&.name.to_s }
+    Rails.logger.error("[RailsErrorDashboard] DIAGPOOL #{site}: pool #{pool.stat.inspect} " \
+      "shared=#{pool.equal?(ActiveRecord::Base.connection_pool)} owners=#{owners.inspect} threads=#{Thread.list.size}")
+  rescue StandardError => e
+    Rails.logger.error("[RailsErrorDashboard] DIAGPOOL failed: #{e.class}: #{e.message}")
+  end
+end
+RailsErrorDashboard::Services::CaptureFailureLog.singleton_class.prepend(ChaosSidekiqPoolReport)
