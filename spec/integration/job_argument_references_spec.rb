@@ -108,3 +108,70 @@ RSpec.describe "The arguments of a failed job" do
     ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
   end
 end
+
+# hardening-1-0-rc2/REQ-203. What a host adds to a capture's context was stored
+# the same way: a record passed there was all of its columns in the row.
+RSpec.describe "The context a host gives a capture" do
+  let(:customers) { JobArgumentReferencesSpec::Customer }
+  let(:phone) { "+1-555-010-4477" }
+  let(:customer) { customers.create!(name: "Nadia Petrov", phone: phone) }
+  let(:reference) { customer.to_global_id.to_s }
+  let(:error) { ArgumentError.new("the checkout failed") }
+
+  before(:all) do
+    ActiveRecord::Base.lease_connection.create_table(JobArgumentReferencesSpec::Customer.table_name, if_not_exists: true) do |t|
+      t.string :name
+      t.string :phone
+    end
+    JobArgumentReferencesSpec::Customer.reset_column_information
+  end
+
+  after(:all) do
+    ActiveRecord::Base.lease_connection.drop_table(JobArgumentReferencesSpec::Customer.table_name, if_exists: true)
+  end
+
+  before { RailsErrorDashboard.configuration.sampling_rate = 1.0 }
+
+  def stored_params
+    perform_enqueued_jobs(only: RailsErrorDashboard::AsyncErrorLoggingJob)
+    logs = RailsErrorDashboard::ErrorLog.where(error_type: "ArgumentError")
+    expect(logs.count).to eq(1)
+    logs.first.request_params
+  end
+
+  %i[sync async].each do |mode|
+    describe "with #{mode} capture" do
+      before { RailsErrorDashboard.configuration.async_logging = mode == :async }
+
+      %i[params additional_context metadata].each do |key|
+        it "has references to the records in #{key}, not their columns (hardening-1-0-rc2/REQ-203)" do
+          given = { buyer: customer, cart: { owner: customer, note: "rush" }, seen: [ 7, [ customer ] ] }
+
+          Rails.error.report(error, handled: false, context: { key => given })
+
+          params = stored_params
+          expect(JSON.parse(params)).to eq(
+            "buyer" => reference, "cart" => { "owner" => reference, "note" => "rush" }, "seen" => [ 7, [ reference ] ]
+          )
+          expect(params).not_to include(phone)
+        end
+      end
+
+      it "has references in a manual report's metadata (hardening-1-0-rc2/REQ-203)" do
+        RailsErrorDashboard::ManualErrorReporter.report(
+          error_type: "ArgumentError", message: "the checkout failed", metadata: { buyer: customer, step: "pay" }
+        )
+
+        params = stored_params
+        expect(JSON.parse(params)).to eq("buyer" => reference, "step" => "pay")
+        expect(params).not_to include(phone)
+      end
+
+      it "has the class name of an unsaved record (hardening-1-0-rc2/REQ-203)" do
+        Rails.error.report(error, handled: false, context: { params: { buyer: customers.new(phone: phone) } })
+
+        expect(JSON.parse(stored_params)).to eq("buyer" => "JobArgumentReferencesSpec::Customer")
+      end
+    end
+  end
+end

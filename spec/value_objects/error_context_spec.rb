@@ -222,6 +222,65 @@ RSpec.describe RailsErrorDashboard::ValueObjects::ErrorContext do
       end
     end
 
+    # What a host adds to a capture's context.
+    describe 'the params a host gives (hardening-1-0-rc2/REQ-203)' do
+      def stored(context) = JSON.parse(described_class.new(context).request_params)
+
+      before do
+        stub_const('Customer', Class.new do
+          def to_global_id = URI('gid://shop/Customer/1')
+          def as_json(*) = { 'phone' => '+1-555-010-4477' }
+        end)
+      end
+
+      %i[params additional_context metadata].each do |key|
+        it "keep plain values in #{key} as they are (hardening-1-0-rc2/REQ-203)" do
+          plain = { 'n' => 3, total: BigDecimal('2.5'), on: Time.utc(2027, 1, 2), ok: true, none: nil, tags: [ :a, { 'b' => 'c' } ] }
+
+          expect(stored(key => plain)).to eq(JSON.parse(plain.to_json))
+        end
+
+        it "have a class name for a Struct in #{key} (hardening-1-0-rc2/REQ-203)" do
+          stub_const('Address', Struct.new(:street))
+
+          expect(stored(key => { to: Address.new('12 Elm Street') })).to eq('to' => 'Address')
+        end
+
+        it "have the values of ActionController::Parameters in #{key}, permitted or not (hardening-1-0-rc2/REQ-203)" do
+          given = ActionController::Parameters.new(cart: { id: 7 }, buyer: Customer.new)
+          values = { 'cart' => { 'id' => 7 }, 'buyer' => 'gid://shop/Customer/1' }
+
+          expect(stored(key => given)).to eq(values)
+          expect(stored(key => given.permit!)).to eq(values)
+          expect(stored(key => { form: ActionController::Parameters.new(id: 7) })).to eq('form' => { 'id' => 7 })
+        end
+      end
+
+      it 'are stored under their key when they are not a hash, and metadata is then dropped (hardening-1-0-rc2/REQ-203)' do
+        expect(stored(params: Customer.new, additional_context: [ Customer.new, 2 ], metadata: Customer.new))
+          .to eq('params' => 'gid://shop/Customer/1', 'additional_context' => [ 'gid://shop/Customer/1', 2 ])
+      end
+
+      it 'win over the job\'s and each other\'s, with each key once (hardening-1-0-rc2/REQ-203)' do
+        json = described_class.new(job_class: 'MyWorker', jid: 'j1', queue: 'low', retry_count: 0,
+          params: { queue: 'mine', step: 1 }, metadata: { 'step' => 2 }).request_params
+
+        expect(JSON.parse(json)).to eq('job_class' => 'MyWorker', 'job_id' => 'j1', 'queue' => 'mine', 'retry_count' => 0, 'step' => 2)
+        expect([ json.scan('"queue"').size, json.scan('"step"').size ]).to eq([ 1, 1 ])
+      end
+
+      it 'leave the request\'s own params as they are (hardening-1-0-rc2/REQ-203)' do
+        file = Struct.new(:original_filename).new('invoice.pdf')
+        env = Rack::MockRequest.env_for('/carts?id=7&controller=c&action=a')
+        request = ActionDispatch::Request.new(env)
+        request.params[:file] = file
+
+        expect(stored(request: request)).to eq('id' => '7', 'file' => JSON.parse(file.to_json))
+        expect(stored(request: request, params: { buyer: Customer.new }))
+          .to eq('id' => '7', 'file' => JSON.parse(file.to_json), 'buyer' => 'gid://shop/Customer/1')
+      end
+    end
+
     context 'with minimal context' do
       let(:context) { {} }
 
