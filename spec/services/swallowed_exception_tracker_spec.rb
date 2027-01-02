@@ -314,16 +314,34 @@ RSpec.describe RailsErrorDashboard::Services::SwallowedExceptionTracker do
       nil
     end
 
+    # Every thread's rescues reach the tracker, so another thread (a pool reaper, a
+    # server) may flush its own counts at any moment, outside any transaction of its
+    # own. What matters is that this thread enqueues nothing while its transaction is
+    # open: have_enqueued_job counts every thread's jobs, and failed on CI for that.
+    def flushes_here
+      thread = Thread.current
+      seen = []
+      listen = lambda do |*, payload|
+        next unless Thread.current == thread && payload[:job].is_a?(RailsErrorDashboard::SwallowedExceptionFlushJob)
+
+        seen << (ActiveRecord::Base.connection_pool.active_connection&.transaction_open? ? :inside : :outside)
+      end
+      ActiveSupport::Notifications.subscribed(listen, "enqueue.active_job") { yield }
+      seen
+    end
+
     it "enqueues nothing there and keeps the counts for the next flush (hardening-1-0-rc2/REQ-179)" do
-      expect {
+      flushed = flushes_here do
         ActiveRecord::Base.transaction do
           ActiveRecord::Base.connection.select_value("SELECT 1")
           swallow("inside the host's transaction")
+          Thread.new { swallow("on another thread, with no transaction") }.join
         end
-      }.not_to have_enqueued_job(RailsErrorDashboard::SwallowedExceptionFlushJob)
+      end
+      expect(flushed).not_to include(:inside)
       expect(described_class.current_rescues.keys.join).to include("swallowed_exception_tracker_spec.rb")
 
-      expect { swallow("after it") }.to have_enqueued_job(RailsErrorDashboard::SwallowedExceptionFlushJob)
+      expect(flushes_here { swallow("after it") }).to eq([ :outside ])
       expect(described_class.current_rescues).to be_empty
     end
   end
