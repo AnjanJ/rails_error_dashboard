@@ -223,11 +223,10 @@ module RailsErrorDashboard
           given = ValueObjects::ErrorContext.given_params(context)
           context = context.except(*CONTEXT_PARAM_KEYS).merge(params: given)
         end
-        # The user's record goes as the id the row will hold, for the same reason.
-        if context[:current_user] || context[:user]
-          user_id = ValueObjects::ErrorContext.user_id_of(context)
-          context = context.except(:current_user, :user).merge(user_id: user_id)
-        end
+        # The user goes as the id the row will hold: a record for the same reason,
+        # and Current.user because Current is empty where the job runs.
+        user_id = ValueObjects::ErrorContext.user_id_of(context)
+        context = context.except(:current_user, :user).merge(user_id: user_id)
         # The message is limited below; redaction can then make it longer, so
         # the worker must not limit it again and misreport how much was cut.
         context = context.merge(_message_limited: true)

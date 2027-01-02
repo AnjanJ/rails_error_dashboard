@@ -79,8 +79,8 @@ module RailsErrorDashboard
       end
       private_class_method :object_reference
 
-      # The user a context names. LogError calls it too, before a context that
-      # holds the user's record is queued.
+      # The user a context names, or Current.user. LogError calls it too, before a
+      # context is queued.
       def self.user_id_of(context)
         context[:current_user]&.id ||
           context[:user_id] ||

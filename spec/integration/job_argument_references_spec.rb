@@ -195,6 +195,58 @@ RSpec.describe "The context a host gives a capture" do
     end
   end
 
+  # RED's job runs where the request's Current is empty.
+  %i[sync async].each do |mode|
+    describe "with Current.user set, and #{mode} capture" do
+      before do
+        RailsErrorDashboard.configuration.async_logging = mode == :async
+        stub_const("Current", Class.new(ActiveSupport::CurrentAttributes) { attribute :user })
+        Current.user = customer
+      end
+
+      after { Current.reset }
+
+      def stored_user_ids
+        Current.reset
+        perform_enqueued_jobs(only: RailsErrorDashboard::AsyncErrorLoggingJob)
+        RailsErrorDashboard::ErrorLog.pluck(:message, :user_id).to_h
+      end
+
+      def report_manually(message, **given)
+        RailsErrorDashboard::ManualErrorReporter.report(error_type: "ArgumentError", message: message, **given)
+      end
+
+      def log_error(message, **given)
+        RailsErrorDashboard::Commands::LogError.call(ArgumentError.new(message), given)
+      end
+
+      it "has that user's id, through each way to report (hardening-1-0-rc2/REQ-203)" do
+        report_manually("manual")
+        log_error("direct")
+        Rails.error.report(ArgumentError.new("reporter"), handled: false)
+
+        expect(stored_user_ids).to eq("manual" => customer.id, "direct" => customer.id, "reporter" => customer.id)
+      end
+
+      it "has the user the host gave instead, when it gave one (hardening-1-0-rc2/REQ-203)" do
+        other = customers.create!(name: "Ines Duarte")
+        report_manually("manual", user_id: 987_001)
+        log_error("direct", user_id: 987_001)
+        log_error("record", user: other)
+
+        expect(stored_user_ids).to eq("manual" => 987_001, "direct" => 987_001, "record" => other.id)
+      end
+
+      it "has no user when there is none anywhere (hardening-1-0-rc2/REQ-203)" do
+        Current.user = nil
+        report_manually("manual")
+        log_error("direct")
+
+        expect(stored_user_ids).to eq("manual" => nil, "direct" => nil)
+      end
+    end
+  end
+
   # A record on the queue is looked up again when RED's job runs.
   describe "with async capture, when the record is deleted before RED's job runs" do
     before { RailsErrorDashboard.configuration.async_logging = true }
