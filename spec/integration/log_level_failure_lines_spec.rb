@@ -4,9 +4,9 @@ require "rails_helper"
 require "open3"
 require "rbconfig"
 
-# Every failure RED logs is written with the default settings, and not at
-# log_level :silent, which promises nothing is (hardening-1-0-rc2/REQ-210).
-RSpec.describe "The line a failure logs, by log_level" do
+# Every failure and notice RED logs is written with the default settings, and not
+# at log_level :silent, which promises nothing is (hardening-1-0-rc2/REQ-210).
+RSpec.describe "The line a failure or a notice logs, by log_level" do
   let(:config) { RailsErrorDashboard.configuration }
   let(:log) { StringIO.new }
 
@@ -26,11 +26,15 @@ RSpec.describe "The line a failure logs, by log_level" do
     log.string.lines(chomp: true).grep(/\[RailsErrorDashboard\]/)
   end
 
-  def expect_error_line_unless_silent(line)
+  def expect_error_line_unless_silent(line, &block)
+    expect_line_unless_silent("ERROR", line, &block)
+  end
+
+  def expect_line_unless_silent(severity, line)
     expect(config).to have_attributes(log_level: :error, enable_internal_logging: false)
     yield
     expect(red_lines.grep(line).size).to eq(1), "no line like #{line.inspect} in:\n#{log.string}"
-    expect(red_lines).to all(start_with("ERROR [RailsErrorDashboard] "))
+    expect(red_lines).to all(start_with("#{severity} [RailsErrorDashboard] "))
 
     log.truncate(0)
     log.rewind
@@ -58,16 +62,19 @@ RSpec.describe "The line a failure logs, by log_level" do
       job.class_variable_set(:@@recent_failures, [])
     end
 
-    it "leaves a success to enable_internal_logging (hardening-1-0-rc2/REQ-210)" do
-      allow(RailsErrorDashboard::Services::BaselineCalculator).to receive(:calculate_all_baselines).and_return({ calculated: 3 })
+    it "leaves a debug line to enable_internal_logging (hardening-1-0-rc2/REQ-210)" do
+      job = RailsErrorDashboard::AddIssueRecurrenceCommentJob
+      job.class_variable_set(:@@last_comment_at, { 1 => Time.current })
 
-      RailsErrorDashboard::BaselineCalculationJob.new.perform
+      job.new.perform(1)
       expect(red_lines).to eq([])
 
       config.enable_internal_logging = true
-      config.log_level = :info
-      RailsErrorDashboard::BaselineCalculationJob.new.perform
-      expect(red_lines).to eq([ "INFO [RailsErrorDashboard] Baselines recalculated: 3" ])
+      config.log_level = :debug
+      job.new.perform(1)
+      expect(red_lines).to contain_exactly(start_with("DEBUG [RailsErrorDashboard] Skipping recurrence comment"))
+    ensure
+      job.class_variable_get(:@@last_comment_at).clear
     end
   end
 
@@ -229,6 +236,165 @@ RSpec.describe "The line a failure logs, by log_level" do
       allow(Browser).to receive(:new).and_raise("bad user agent")
 
       expect_error_line_unless_silent(/Failed to parse user agent: bad user agent/) { helpers.parse_user_agent("Mozilla") }
+    end
+  end
+
+  # Not failures, and seen by default before they followed log_level.
+  describe "a notice" do
+    let(:error_log) do
+      create(:error_log, external_issue_url: "https://github.com/user/repo/issues/42", external_issue_number: 42,
+                         external_issue_provider: "github")
+    end
+
+    {
+      "created" => [ RailsErrorDashboard::CreateIssueJob, /Issue created for error \d+: http/ ],
+      "closed" => [ RailsErrorDashboard::CloseLinkedIssueJob, /Closed issue #42/ ],
+      "reopened" => [ RailsErrorDashboard::ReopenLinkedIssueJob, /Reopened issue #42/ ],
+      "commented on" => [ RailsErrorDashboard::AddIssueRecurrenceCommentJob, /Added recurrence comment on issue #42/ ]
+    }.each do |done, (job, line)|
+      it "says an issue was #{done}, and nothing at :silent (hardening-1-0-rc2/REQ-210)" do
+        answer = { success: true, issue_url: "https://github.com/user/repo/issues/42" }
+        allow(RailsErrorDashboard::Commands::CreateIssue).to receive(:call).and_return(answer)
+        client = instance_double(RailsErrorDashboard::Services::GitHubIssueClient, add_comment: answer, close_issue: answer, reopen_issue: answer)
+        allow(RailsErrorDashboard::Services::IssueTrackerClient).to receive(:for_error).and_return(client)
+
+        expect_line_unless_silent("INFO", line) do
+          RailsErrorDashboard::AddIssueRecurrenceCommentJob.class_variable_get(:@@last_comment_at).clear
+          job.new.perform(error_log.id)
+        end
+      ensure
+        RailsErrorDashboard::AddIssueRecurrenceCommentJob.class_variable_get(:@@last_comment_at).clear
+      end
+    end
+
+    it "says the baselines were recalculated, and nothing at :silent (hardening-1-0-rc2/REQ-210)" do
+      allow(RailsErrorDashboard::Services::BaselineCalculator).to receive(:calculate_all_baselines).and_return({ calculated: 3 })
+
+      expect_line_unless_silent("INFO", /Baselines recalculated: 3/) { RailsErrorDashboard::BaselineCalculationJob.new.perform }
+    end
+
+    it "says what cascade detection found, and nothing at :silent (hardening-1-0-rc2/REQ-210)" do
+      config.enable_error_cascades = true
+      allow(RailsErrorDashboard::Services::CascadeDetector).to receive(:call).and_return({ detected: 2, updated: 1 })
+
+      expect_line_unless_silent("INFO", /Cascade detection: 2 detected, 1 updated/) { RailsErrorDashboard::CascadeDetectionJob.new.perform }
+    end
+
+    {
+      "throttled" => [ false, /Baseline alert throttled for/ ],
+      "for email" => [ true, /Baseline alert email would be sent/ ],
+      "for PagerDuty" => [ true, /Baseline alert PagerDuty notification/ ]
+    }.each do |which, (alerting, line)|
+      it "says what a baseline alert #{which} did, and nothing at :silent (hardening-1-0-rc2/REQ-210)" do
+        allow(RailsErrorDashboard::Services::BaselineAlertThrottler).to receive_messages(should_alert?: alerting, record_alert: nil)
+        config.enable_email_notifications = which == "for email"
+        config.notification_email_recipients = [ "ops@example.com" ]
+        config.enable_pagerduty_notifications = which == "for PagerDuty"
+        config.pagerduty_integration_key = "key"
+
+        expect_line_unless_silent("INFO", line) do
+          RailsErrorDashboard::BaselineAlertJob.new.perform(error_log.id, { anomaly: true, level: :critical })
+        end
+      end
+    end
+
+    it "says no channel can carry a message, and nothing at :silent (hardening-1-0-rc2/REQ-210)" do
+      expect_line_unless_silent("WARN", /NotificationBurstSummaryJob: no Slack, Discord, Telegram or webhook channel/) do
+        RailsErrorDashboard::NotificationBurstSummaryJob.new.perform(limit: 3, window_seconds: 60)
+      end
+    end
+
+    it "says a webhook's body has no event, and nothing at :silent (hardening-1-0-rc2/REQ-210)" do
+      stub_request(:post, "https://example.com/hook").to_return(status: 200)
+
+      expect_line_unless_silent("WARN", /Webhook body has no event/) do
+        RailsErrorDashboard::Services::WebhookDelivery.post("https://example.com/hook", { error: { id: 1 } })
+      end
+    end
+
+    it "says what is deprecated, and nothing at :silent (hardening-1-0-rc2/REQ-210)" do
+      expect_line_unless_silent("WARN", /DEPRECATION: config.async_adapter does nothing/) do
+        RailsErrorDashboard::Deprecation.reset!
+        config.async_adapter = :sidekiq
+      end
+    end
+
+    # As UPGRADING says.
+    it "says what is deprecated above log_level :silent in an initializer, not below it (hardening-1-0-rc2/REQ-210)" do
+      RailsErrorDashboard.configure do |settings|
+        settings.async_adapter = :sidekiq
+        settings.log_level = :silent
+        settings.llm_observability_content_capture = true
+      end
+
+      expect(red_lines).to contain_exactly(/DEPRECATION: config.async_adapter/)
+    end
+  end
+
+  describe "a notice about a refused request", type: :request do
+    before { config.authenticate_with = -> { true } }
+
+    around do |example|
+      forgery = ActionController::Base.allow_forgery_protection
+      example.run
+    ensure
+      ActionController::Base.allow_forgery_protection = forgery
+    end
+
+    def raise_in_index(exception)
+      allow_any_instance_of(RailsErrorDashboard::ErrorsController).to receive(:index).and_raise(exception)
+    end
+
+    it "says a record wasn't found, and nothing at :silent (hardening-1-0-rc2/REQ-210)" do
+      expect_line_unless_silent("WARN", /Record not found: /) do
+        get "/error_dashboard/errors/999999"
+        expect(response).to have_http_status(:not_found)
+      end
+    end
+
+    it "says a request was bad, and nothing at :silent (hardening-1-0-rc2/REQ-210)" do
+      raise_in_index(ActionController::BadRequest)
+
+      expect_line_unless_silent("WARN", /Bad request: ActionController::BadRequest on GET/) { get "/error_dashboard/errors" }
+    end
+
+    it "says a format is unknown, and nothing at :silent (hardening-1-0-rc2/REQ-210)" do
+      raise_in_index(ActionController::UnknownFormat)
+
+      expect_line_unless_silent("WARN", /Unknown format: ActionController::UnknownFormat on GET/) { get "/error_dashboard/errors" }
+    end
+
+    it "says a CSRF token was rejected, and nothing at :silent (hardening-1-0-rc2/REQ-210)" do
+      ActionController::Base.allow_forgery_protection = true
+      error_log = create(:error_log)
+
+      expect_line_unless_silent("WARN", /CSRF token rejected: .* on POST/) { post "/error_dashboard/errors/#{error_log.id}/resolve" }
+    end
+
+    it "says a page is out of range, and nothing at :silent (hardening-1-0-rc2/REQ-210)" do
+      create(:error_log)
+
+      expect_line_unless_silent("WARN", /Pagination error: /) do
+        get "/error_dashboard/errors", params: { page: 999_999 }
+        expect(response).to have_http_status(:see_other)
+      end
+    end
+
+    it "says a webhook left an error resolved, and nothing at :silent (hardening-1-0-rc2/REQ-210)" do
+      config.enable_issue_tracking = true
+      config.issue_webhook_secret = "secret"
+      resolved = create(:error_log, external_issue_url: "https://github.com/user/repo/issues/42", external_issue_number: 42,
+                                    external_issue_provider: "github", resolved: true, resolved_at: Time.current, status: "resolved")
+      create(:error_log, application: resolved.application, error_hash: resolved.error_hash, environment: resolved.environment,
+                         occurred_at: resolved.occurred_at, resolved: false, status: "new")
+      body = { action: "reopened", issue: { number: 42 }, sender: { login: "dev1" } }.to_json
+      signature = "sha256=#{OpenSSL::HMAC.hexdigest("SHA256", "secret", body)}"
+
+      expect_line_unless_silent("WARN", /Webhook left error ##{resolved.id} resolved/) do
+        post "/error_dashboard/webhooks/github", params: body,
+          headers: { "Content-Type" => "application/json", "X-Hub-Signature-256" => signature }
+        expect(response).to have_http_status(:ok)
+      end
     end
   end
 end

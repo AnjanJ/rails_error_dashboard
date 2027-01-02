@@ -41,7 +41,7 @@ module RailsErrorDashboard
 
       if result[:success]
         record_comment(error_log_id)
-        RailsErrorDashboard::Logger.info("Added recurrence comment on issue ##{error.external_issue_number}")
+        RailsErrorDashboard::Logger.notice("Added recurrence comment on issue ##{error.external_issue_number}", level: :info)
       else
         RailsErrorDashboard::Logger.error("Failed to add recurrence comment: #{result[:error]}")
       end

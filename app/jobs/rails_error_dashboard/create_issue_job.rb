@@ -39,7 +39,7 @@ module RailsErrorDashboard
 
       if result[:success]
         record_success
-        RailsErrorDashboard::Logger.info("Issue created for error #{error_log_id}: #{result[:issue_url]}")
+        RailsErrorDashboard::Logger.notice("Issue created for error #{error_log_id}: #{result[:issue_url]}", level: :info)
       else
         record_failure
         RailsErrorDashboard::Logger.error("Failed to create issue for error #{error_log_id}: #{result[:error]}")

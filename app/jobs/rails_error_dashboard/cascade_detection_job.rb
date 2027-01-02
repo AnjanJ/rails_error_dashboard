@@ -25,7 +25,7 @@ module RailsErrorDashboard
       # A skipped run has logged why.
       return result if result[:skipped]
 
-      RailsErrorDashboard::Logger.info("Cascade detection: #{result[:detected]} detected, #{result[:updated]} updated")
+      RailsErrorDashboard::Logger.notice("Cascade detection: #{result[:detected]} detected, #{result[:updated]} updated", level: :info)
       result
     rescue => e
       RailsErrorDashboard::Logger.error("CascadeDetectionJob failed: #{e.class}: #{e.message}")

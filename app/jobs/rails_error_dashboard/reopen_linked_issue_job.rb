@@ -32,7 +32,7 @@ module RailsErrorDashboard
       client.add_comment(number: error.external_issue_number, body: comment)
 
       if result[:success]
-        RailsErrorDashboard::Logger.info("Reopened issue ##{error.external_issue_number} for error #{error_log_id}")
+        RailsErrorDashboard::Logger.notice("Reopened issue ##{error.external_issue_number} for error #{error_log_id}", level: :info)
       else
         RailsErrorDashboard::Logger.error("Failed to reopen issue ##{error.external_issue_number}: #{result[:error]}")
       end

@@ -31,7 +31,7 @@ module RailsErrorDashboard
       # Close the issue
       result = client.close_issue(number: error.external_issue_number)
       if result[:success]
-        RailsErrorDashboard::Logger.info("Closed issue ##{error.external_issue_number} for error #{error_log_id}")
+        RailsErrorDashboard::Logger.notice("Closed issue ##{error.external_issue_number} for error #{error_log_id}", level: :info)
       else
         RailsErrorDashboard::Logger.error("Failed to close issue ##{error.external_issue_number}: #{result[:error]}")
       end

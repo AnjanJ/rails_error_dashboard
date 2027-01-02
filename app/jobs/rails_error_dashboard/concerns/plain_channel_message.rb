@@ -42,7 +42,7 @@ module RailsErrorDashboard
         # An email-only or PagerDuty-only deployment has no channel for this.
         # Say so where an operator can find it rather than dropping it silently.
         unless delivered
-          Rails.logger.warn("[RailsErrorDashboard] #{self.class.name.demodulize}: no Slack, Discord, Telegram or webhook channel is enabled; message not sent: #{message}")
+          RailsErrorDashboard::Logger.notice("#{self.class.name.demodulize}: no Slack, Discord, Telegram or webhook channel is enabled; message not sent: #{message}")
         end
       end
 

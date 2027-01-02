@@ -25,8 +25,8 @@ module RailsErrorDashboard
         error_log.platform,
         cooldown_minutes: config.baseline_alert_cooldown_minutes
       )
-        RailsErrorDashboard::Logger.info(
-          "Baseline alert throttled for #{error_log.error_type} on #{error_log.platform}"
+        RailsErrorDashboard::Logger.notice(
+          "Baseline alert throttled for #{error_log.error_type} on #{error_log.platform}", level: :info
         )
         return
       end
@@ -86,8 +86,8 @@ module RailsErrorDashboard
     end
 
     def send_email_notification(error_log, _anomaly_data, _config, _locale)
-      RailsErrorDashboard::Logger.info(
-        "Baseline alert email would be sent for #{error_log.error_type}"
+      RailsErrorDashboard::Logger.notice(
+        "Baseline alert email would be sent for #{error_log.error_type}", level: :info
       )
     rescue => e
       RailsErrorDashboard::Logger.error("Failed to send baseline alert email: #{e.message}")
@@ -141,8 +141,8 @@ module RailsErrorDashboard
     end
 
     def send_pagerduty_notification(error_log, _anomaly_data, _config, _locale)
-      RailsErrorDashboard::Logger.info(
-        "Baseline alert PagerDuty notification for #{error_log.error_type}"
+      RailsErrorDashboard::Logger.notice(
+        "Baseline alert PagerDuty notification for #{error_log.error_type}", level: :info
       )
     rescue => e
       RailsErrorDashboard::Logger.error("Failed to send baseline alert to PagerDuty: #{e.message}")

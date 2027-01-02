@@ -335,7 +335,7 @@ module RailsErrorDashboard
       # occurrences.
       open = Queries::UnresolvedTwin.call(error.reload)
       holder = open ? "error ##{open.id} is" : "another error is"
-      Rails.logger.warn("[RailsErrorDashboard] Webhook left error ##{error.id} resolved: #{holder} already open for its group")
+      RailsErrorDashboard::Logger.notice("Webhook left error ##{error.id} resolved: #{holder} already open for its group")
     end
   end
 end
