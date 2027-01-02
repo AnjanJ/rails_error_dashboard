@@ -31,14 +31,14 @@ module RailsErrorDashboard
       # Close the issue
       result = client.close_issue(number: error.external_issue_number)
       if result[:success]
-        Rails.logger.info("[RailsErrorDashboard] Closed issue ##{error.external_issue_number} for error #{error_log_id}")
+        RailsErrorDashboard::Logger.info("Closed issue ##{error.external_issue_number} for error #{error_log_id}")
       else
-        Rails.logger.error("[RailsErrorDashboard] Failed to close issue ##{error.external_issue_number}: #{result[:error]}")
+        RailsErrorDashboard::Logger.error("Failed to close issue ##{error.external_issue_number}: #{result[:error]}")
       end
     rescue ActiveRecord::RecordNotFound
       # Error was deleted
     rescue => e
-      Rails.logger.error("[RailsErrorDashboard] CloseLinkedIssueJob failed: #{e.class}: #{e.message}")
+      RailsErrorDashboard::Logger.error("CloseLinkedIssueJob failed: #{e.class}: #{e.message}")
       raise # retry
     end
   end

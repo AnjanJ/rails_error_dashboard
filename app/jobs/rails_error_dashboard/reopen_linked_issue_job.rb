@@ -32,14 +32,14 @@ module RailsErrorDashboard
       client.add_comment(number: error.external_issue_number, body: comment)
 
       if result[:success]
-        Rails.logger.info("[RailsErrorDashboard] Reopened issue ##{error.external_issue_number} for error #{error_log_id}")
+        RailsErrorDashboard::Logger.info("Reopened issue ##{error.external_issue_number} for error #{error_log_id}")
       else
-        Rails.logger.error("[RailsErrorDashboard] Failed to reopen issue ##{error.external_issue_number}: #{result[:error]}")
+        RailsErrorDashboard::Logger.error("Failed to reopen issue ##{error.external_issue_number}: #{result[:error]}")
       end
     rescue ActiveRecord::RecordNotFound
       # Error was deleted
     rescue => e
-      Rails.logger.error("[RailsErrorDashboard] ReopenLinkedIssueJob failed: #{e.class}: #{e.message}")
+      RailsErrorDashboard::Logger.error("ReopenLinkedIssueJob failed: #{e.class}: #{e.message}")
       raise # retry
     end
   end

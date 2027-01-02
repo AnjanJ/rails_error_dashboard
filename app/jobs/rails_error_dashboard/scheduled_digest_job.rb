@@ -35,7 +35,7 @@ module RailsErrorDashboard
 
       DigestMailer.digest_summary(digest, recipients, locale: resolved_locale).deliver_now
     rescue => e
-      Rails.logger.error("[RailsErrorDashboard] ScheduledDigestJob failed: #{e.class}: #{e.message}")
+      RailsErrorDashboard::Logger.error("ScheduledDigestJob failed: #{e.class}: #{e.message}")
     end
 
     private

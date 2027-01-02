@@ -31,7 +31,7 @@ module RailsErrorDashboard
 
     def perform(error_log_id, dashboard_url: nil)
       if circuit_open?
-        Rails.logger.warn("[RailsErrorDashboard] CreateIssueJob circuit breaker open — skipping")
+        RailsErrorDashboard::Logger.error("CreateIssueJob circuit breaker open — skipping")
         return
       end
 
@@ -39,10 +39,10 @@ module RailsErrorDashboard
 
       if result[:success]
         record_success
-        Rails.logger.info("[RailsErrorDashboard] Issue created for error #{error_log_id}: #{result[:issue_url]}")
+        RailsErrorDashboard::Logger.info("Issue created for error #{error_log_id}: #{result[:issue_url]}")
       else
         record_failure
-        Rails.logger.error("[RailsErrorDashboard] Failed to create issue for error #{error_log_id}: #{result[:error]}")
+        RailsErrorDashboard::Logger.error("Failed to create issue for error #{error_log_id}: #{result[:error]}")
         # By the code: the message is translated, so matching its English
         # text retried "already linked" in German (hardening-1-0-rc2, REQ-35).
         return if NO_RETRY_CODES.include?(result[:code])

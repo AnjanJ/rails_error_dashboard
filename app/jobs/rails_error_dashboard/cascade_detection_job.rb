@@ -25,10 +25,10 @@ module RailsErrorDashboard
       # A skipped run has logged why.
       return result if result[:skipped]
 
-      Rails.logger.info("[RailsErrorDashboard] Cascade detection: #{result[:detected]} detected, #{result[:updated]} updated")
+      RailsErrorDashboard::Logger.info("Cascade detection: #{result[:detected]} detected, #{result[:updated]} updated")
       result
     rescue => e
-      Rails.logger.error("[RailsErrorDashboard] CascadeDetectionJob failed: #{e.class}: #{e.message}")
+      RailsErrorDashboard::Logger.error("CascadeDetectionJob failed: #{e.class}: #{e.message}")
       raise
     end
   end
