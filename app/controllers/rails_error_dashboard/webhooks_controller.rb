@@ -49,7 +49,7 @@ module RailsErrorDashboard
 
       head :ok
     rescue => e
-      Rails.logger.error("[RailsErrorDashboard] Webhook error: #{e.class}: #{e.message}")
+      RailsErrorDashboard::Logger.error("Webhook error: #{e.class}: #{e.message}")
       head :ok # Always return 200 to prevent webhook retries on our errors
     end
 

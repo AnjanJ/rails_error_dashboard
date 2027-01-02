@@ -40,7 +40,7 @@ module RailsErrorDashboard
       # engine's session middleware did not take effect). Changing the language
       # is never worth breaking the dashboard over — the user keeps the
       # configured locale and the page still renders.
-      Rails.logger.warn("[RailsErrorDashboard] Locale selection failed: #{e.class} - #{e.message}")
+      RailsErrorDashboard::Logger.error("Locale selection failed: #{e.class} - #{e.message}")
       redirect_to safe_return_path
     end
 

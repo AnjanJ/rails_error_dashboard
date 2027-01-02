@@ -200,4 +200,35 @@ RSpec.describe "The line a failure logs, by log_level" do
       end
     end
   end
+
+  describe "in the dashboard", type: :request do
+    before { config.authenticate_with = -> { true } }
+
+    it "is at error level when a page fails, and absent at :silent (hardening-1-0-rc2/REQ-210)" do
+      allow_any_instance_of(RailsErrorDashboard::ErrorsController).to receive(:index).and_raise("broken page")
+
+      expect_error_line_unless_silent(/Dashboard controller error: RuntimeError - broken page/) do
+        get "/error_dashboard/errors"
+        expect(response).to have_http_status(:internal_server_error)
+      end
+    end
+
+    it "is at error level when the language can't be saved, and absent at :silent (hardening-1-0-rc2/REQ-210)" do
+      allow_any_instance_of(RailsErrorDashboard::LocalesController).to receive(:verify_authenticity_token)
+      allow(RailsErrorDashboard::I18nStore).to receive(:available?).and_call_original
+      allow(RailsErrorDashboard::I18nStore).to receive(:available?).with("de").and_raise("no session")
+
+      expect_error_line_unless_silent(/Locale selection failed: RuntimeError - no session/) do
+        post "/error_dashboard/locale", params: { locale: "de" }
+        expect(response).to have_http_status(:redirect)
+      end
+    end
+
+    it "is at error level when a helper can't read a user agent, and absent at :silent (hardening-1-0-rc2/REQ-210)" do
+      helpers = Class.new { include RailsErrorDashboard::UserAgentHelper }.new
+      allow(Browser).to receive(:new).and_raise("bad user agent")
+
+      expect_error_line_unless_silent(/Failed to parse user agent: bad user agent/) { helpers.parse_user_agent("Mozilla") }
+    end
+  end
 end

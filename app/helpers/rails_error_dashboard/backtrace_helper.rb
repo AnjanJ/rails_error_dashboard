@@ -233,7 +233,7 @@ module RailsErrorDashboard
       # Source context is a nicety: a reader that fails must not take the error
       # page with it -- the same rule read_coverage_for_file follows. (A cache
       # store that is down is only a miss: DashboardCache.)
-      Rails.logger.error("[RailsErrorDashboard] read_source_code failed: #{e.class}: #{e.message}")
+      RailsErrorDashboard::Logger.error("read_source_code failed: #{e.class}: #{e.message}")
       nil
     end
 
@@ -245,7 +245,7 @@ module RailsErrorDashboard
 
       Services::CoverageTracker.peek(file_path)
     rescue => e
-      Rails.logger.error("[RailsErrorDashboard] read_coverage_for_file failed: #{e.class}: #{e.message}")
+      RailsErrorDashboard::Logger.error("read_coverage_for_file failed: #{e.class}: #{e.message}")
       nil
     end
 
@@ -265,7 +265,7 @@ module RailsErrorDashboard
         reader.read_blame
       end
     rescue => e
-      Rails.logger.error("[RailsErrorDashboard] read_git_blame failed: #{e.class}: #{e.message}")
+      RailsErrorDashboard::Logger.error("read_git_blame failed: #{e.class}: #{e.message}")
       nil
     end
 

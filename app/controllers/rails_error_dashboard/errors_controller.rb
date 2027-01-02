@@ -1171,7 +1171,7 @@ module RailsErrorDashboard
       name = Services::BreadcrumbCollector.with_trail { instance_exec(&actor) } # host code
       name.to_s.strip.presence&.truncate(ACTOR_NAME_LIMIT, omission: "")
     rescue => e
-      Rails.logger.error("[RailsErrorDashboard] dashboard_actor raised #{e.class}: #{e.message}")
+      RailsErrorDashboard::Logger.error("dashboard_actor raised #{e.class}: #{e.message}")
       nil
     end
 

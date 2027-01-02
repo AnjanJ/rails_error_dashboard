@@ -22,7 +22,7 @@ module RailsErrorDashboard
     # endpoint must answer in JSON whatever happens, so this one, declared
     # later, takes precedence.
     rescue_from StandardError do |exception|
-      Rails.logger.error("[RailsErrorDashboard] Health check failed: #{exception.class} - #{exception.message}")
+      RailsErrorDashboard::Logger.error("Health check failed: #{exception.class} - #{exception.message}")
       render json: { status: Queries::HealthStatus::DOWN, version: RailsErrorDashboard::VERSION,
                      error: exception.class.name },
              status: :service_unavailable
