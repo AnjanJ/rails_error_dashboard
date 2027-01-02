@@ -521,13 +521,16 @@ RailsErrorDashboard.configure do |config|
   # ============================================================================
   # A capture that fails writes one line a minute for each place and kind of
   # failure, at error level. It names the classes involved: no message,
-  # params, URL or backtrace. log_level alone controls that line;
-  # enable_internal_logging turns on RED's warn, info and debug lines.
+  # params, URL or backtrace. log_level alone controls that line, RED's other
+  # failures and its notices, such as a deprecation or an issue it closed;
+  # enable_internal_logging turns on RED's more verbose lines.
 
   # Enable internal logging (default: false)
   config.enable_internal_logging = false
 
-  # Log level (default: :error; :silent writes nothing)
+  # Log level (default: :error, which writes failures and notices; :silent
+  # writes nothing). Set it first if you choose :silent: a deprecated option
+  # assigned above it is still logged.
   # Options: :debug, :info, :warn, :error, :fatal, :silent
   # (RED has no fatal-level messages, so :fatal logs nothing, like :silent)
   config.log_level = :error
