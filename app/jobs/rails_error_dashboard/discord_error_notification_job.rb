@@ -21,13 +21,13 @@ module RailsErrorDashboard
       response = deliver_or_retry { post_json(webhook_url, payload) }
 
       unless check_delivery_response!(response, "Discord")
-        Rails.logger.error("[RailsErrorDashboard] Discord notification failed: #{response.code}")
+        RailsErrorDashboard::Logger.error("Discord notification failed: #{response.code}")
       end
     rescue TransientDeliveryError
       raise
     rescue StandardError => e
-      Rails.logger.error("[RailsErrorDashboard] Failed to send Discord notification: #{e.message}")
-      Rails.logger.error("[RailsErrorDashboard] Backtrace: #{e.backtrace.first(5).join("\n")}") if e.backtrace
+      RailsErrorDashboard::Logger.error("Failed to send Discord notification: #{e.message}")
+      RailsErrorDashboard::Logger.error("Backtrace: #{e.backtrace.first(5).join("\n")}") if e.backtrace
     end
 
     private

@@ -63,7 +63,7 @@ RSpec.describe RailsErrorDashboard::BaselineAlertJob, type: :job do
       end
 
       it "logs throttling message" do
-        expect(Rails.logger).to receive(:info).with(/Baseline alert throttled/)
+        expect(RailsErrorDashboard::Logger).to receive(:info).with(/Baseline alert throttled/)
         described_class.new.perform(error_log.id, anomaly_data)
       end
     end
@@ -256,14 +256,14 @@ RSpec.describe RailsErrorDashboard::BaselineAlertJob, type: :job do
           let(:critical_anomaly) { anomaly_data.merge(level: :critical) }
 
           it "sends PagerDuty notification" do
-            expect(Rails.logger).to receive(:info).with(/Baseline alert PagerDuty notification/)
+            expect(RailsErrorDashboard::Logger).to receive(:info).with(/Baseline alert PagerDuty notification/)
             described_class.new.perform(error_log.id, critical_anomaly)
           end
         end
 
         context "with non-critical anomaly" do
           it "does not send PagerDuty notification" do
-            expect(Rails.logger).not_to receive(:info).with(/PagerDuty/)
+            expect(RailsErrorDashboard::Logger).not_to receive(:info).with(/PagerDuty/)
             described_class.new.perform(error_log.id, anomaly_data)
           end
         end
@@ -276,7 +276,7 @@ RSpec.describe RailsErrorDashboard::BaselineAlertJob, type: :job do
         end
 
         it "logs that email would be sent" do
-          expect(Rails.logger).to receive(:info).with(/Baseline alert email would be sent/)
+          expect(RailsErrorDashboard::Logger).to receive(:info).with(/Baseline alert email would be sent/)
           described_class.new.perform(error_log.id, anomaly_data)
         end
       end

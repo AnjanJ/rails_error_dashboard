@@ -81,8 +81,8 @@ module RailsErrorDashboard
       # (hardening-1-0-rc2, REQ-31, REQ-63).
       # @param error [Exception] the error retry_on was retrying (activejob 7.2 to 8.1)
       def retry_unschedulable(error)
-        Rails.logger.error(
-          "[RailsErrorDashboard] #{self.class.name.demodulize} could not schedule a retry: " \
+        RailsErrorDashboard::Logger.error(
+          "#{self.class.name.demodulize} could not schedule a retry: " \
           "the queue adapter has no scheduled jobs"
         )
         delivery_retries_exhausted(error)
@@ -127,8 +127,8 @@ module RailsErrorDashboard
 
       # release! never raises: a failed release only leaves the cooldown in place.
       def delivery_retries_exhausted(error)
-        Rails.logger.error(
-          "[RailsErrorDashboard] #{self.class.name.demodulize} gave up after #{executions} attempts: " \
+        RailsErrorDashboard::Logger.error(
+          "#{self.class.name.demodulize} gave up after #{executions} attempts: " \
           "#{redact_delivery(error.message)}"
         )
         Services::NotificationThrottler.release!(arguments.first, delivery_claimed_at)

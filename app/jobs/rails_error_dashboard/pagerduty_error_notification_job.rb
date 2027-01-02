@@ -29,13 +29,13 @@ module RailsErrorDashboard
       response = deliver_or_retry { post_json(PAGERDUTY_EVENTS_API, payload) }
 
       unless check_delivery_response!(response, "PagerDuty")
-        Rails.logger.error("[RailsErrorDashboard] PagerDuty API error: #{response_code(response)} - #{response_body(response)}")
+        RailsErrorDashboard::Logger.error("PagerDuty API error: #{response_code(response)} - #{response_body(response)}")
       end
     rescue TransientDeliveryError
       raise
     rescue StandardError => e
-      Rails.logger.error("[RailsErrorDashboard] Failed to send PagerDuty notification: #{e.message}")
-      Rails.logger.error("[RailsErrorDashboard] Backtrace: #{e.backtrace.first(5).join("\n")}") if e.backtrace
+      RailsErrorDashboard::Logger.error("Failed to send PagerDuty notification: #{e.message}")
+      RailsErrorDashboard::Logger.error("Backtrace: #{e.backtrace.first(5).join("\n")}") if e.backtrace
     end
 
     private

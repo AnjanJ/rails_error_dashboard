@@ -42,8 +42,8 @@ module RailsErrorDashboard
     rescue TransientDeliveryError
       raise
     rescue StandardError => e
-      Rails.logger.error("[RailsErrorDashboard] Failed to send webhook notification: #{e.message}")
-      Rails.logger.error("[RailsErrorDashboard] Backtrace: #{e.backtrace.first(5).join("\n")}") if e.backtrace
+      RailsErrorDashboard::Logger.error("Failed to send webhook notification: #{e.message}")
+      RailsErrorDashboard::Logger.error("Backtrace: #{e.backtrace.first(5).join("\n")}") if e.backtrace
     end
 
     private
@@ -55,12 +55,12 @@ module RailsErrorDashboard
       response = deliver_or_retry { Services::WebhookDelivery.post(url, payload, delivery_id: delivery_id) }
 
       unless check_delivery_response!(response, "Webhook #{url}")
-        Rails.logger.warn("[RailsErrorDashboard] Webhook failed for #{url}: #{response_code(response)}")
+        RailsErrorDashboard::Logger.error("Webhook failed for #{url}: #{response_code(response)}")
       end
     rescue TransientDeliveryError
       raise
     rescue StandardError => e
-      Rails.logger.error("[RailsErrorDashboard] Webhook error for #{url}: #{e.message}")
+      RailsErrorDashboard::Logger.error("Webhook error for #{url}: #{e.message}")
     end
 
     def response_code(response)

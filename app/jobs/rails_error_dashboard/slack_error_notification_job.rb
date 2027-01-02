@@ -21,7 +21,7 @@ module RailsErrorDashboard
     rescue TransientDeliveryError
       raise
     rescue => e
-      Rails.logger.error("[RailsErrorDashboard] Failed to send Slack notification: #{e.message}")
+      RailsErrorDashboard::Logger.error("Failed to send Slack notification: #{e.message}")
     end
 
     private
@@ -44,7 +44,7 @@ module RailsErrorDashboard
       response = deliver_or_retry { http.request(request) }
 
       unless check_delivery_response!(response, "Slack")
-        Rails.logger.error("[RailsErrorDashboard] Slack notification failed: #{response.code} - #{response.body}")
+        RailsErrorDashboard::Logger.error("Slack notification failed: #{response.code} - #{response.body}")
       end
     end
   end

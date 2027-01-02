@@ -57,7 +57,7 @@ module RailsErrorDashboard
       def post_webhook(url, payload)
         Services::WebhookDelivery.post(url, payload)
       rescue => e
-        Rails.logger.error("[RailsErrorDashboard] #{self.class.name.demodulize} post failed: #{e.message}")
+        RailsErrorDashboard::Logger.error("#{self.class.name.demodulize} post failed: #{e.message}")
       end
 
       # No parse_mode: the sentence is sent verbatim, so an app name with a
@@ -66,8 +66,8 @@ module RailsErrorDashboard
       def post_telegram(message)
         Services::TelegramDelivery.send_message(message)
       rescue => e
-        Rails.logger.error(
-          "[RailsErrorDashboard] #{self.class.name.demodulize} Telegram post failed: #{Services::TelegramDelivery.redact(e.message)}"
+        RailsErrorDashboard::Logger.error(
+          "#{self.class.name.demodulize} Telegram post failed: #{Services::TelegramDelivery.redact(e.message)}"
         )
       end
 
@@ -86,7 +86,7 @@ module RailsErrorDashboard
           http.request(request)
         end
       rescue => e
-        Rails.logger.error("[RailsErrorDashboard] #{self.class.name.demodulize} post failed: #{e.message}")
+        RailsErrorDashboard::Logger.error("#{self.class.name.demodulize} post failed: #{e.message}")
       end
     end
   end

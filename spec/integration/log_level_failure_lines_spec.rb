@@ -68,4 +68,26 @@ RSpec.describe "The line a failure logs, by log_level" do
       expect(red_lines).to eq([ "INFO [RailsErrorDashboard] Baselines recalculated: 3" ])
     end
   end
+
+  describe "in a delivery" do
+    let(:error_log) { create(:error_log) }
+
+    it "is at error level when Slack refuses a message, and absent at :silent (hardening-1-0-rc2/REQ-210)" do
+      config.slack_webhook_url = "https://hooks.slack.com/services/refused"
+      stub_request(:post, config.slack_webhook_url).to_return(status: 404, body: "no_service")
+
+      expect_error_line_unless_silent(/Slack notification failed: 404 - no_service/) do
+        RailsErrorDashboard::SlackErrorNotificationJob.new.perform(error_log.id)
+      end
+    end
+
+    it "is at error level when a webhook's receiver refuses a body, and absent at :silent (hardening-1-0-rc2/REQ-210)" do
+      config.webhook_urls = [ "https://example.com/gone" ]
+      stub_request(:post, "https://example.com/gone").to_return(status: 410)
+
+      expect_error_line_unless_silent(%r{Webhook failed for https://example.com/gone: 410}) do
+        RailsErrorDashboard::WebhookErrorNotificationJob.new.perform(error_log.id)
+      end
+    end
+  end
 end
