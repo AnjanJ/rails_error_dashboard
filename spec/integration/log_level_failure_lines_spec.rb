@@ -90,4 +90,21 @@ RSpec.describe "The line a failure logs, by log_level" do
       end
     end
   end
+
+  describe "in a command" do
+    {
+      "mute" => RailsErrorDashboard::Commands::BatchMuteErrors,
+      "unmute" => RailsErrorDashboard::Commands::BatchUnmuteErrors,
+      "resolve" => RailsErrorDashboard::Commands::BatchResolveErrors
+    }.each do |verb, command|
+      it "is at error level when a batch can't #{verb} a row, and absent at :silent (hardening-1-0-rc2/REQ-210)" do
+        error_log = create(:error_log)
+        allow_any_instance_of(RailsErrorDashboard::ErrorLog).to receive(:update!).and_raise("disk full")
+
+        expect_error_line_unless_silent(/Failed to #{verb} error #{error_log.id}: RuntimeError: disk full/) do
+          command.call([ error_log.id ])
+        end
+      end
+    end
+  end
 end

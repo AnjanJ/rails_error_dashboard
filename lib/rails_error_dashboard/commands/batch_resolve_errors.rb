@@ -50,9 +50,8 @@ module RailsErrorDashboard
           rescue => e
             failed_ids << error.id
             failures[error.id] = "#{e.class}: #{e.message}"
-            # Rails.logger, not RED's logger: log_level defaults to :silent, and
-            # this is the only record of why the row failed
-            Rails.logger.warn("[RailsErrorDashboard] Failed to resolve error #{error.id}: #{e.class}: #{e.message}")
+            # The only record of why the row failed
+            RailsErrorDashboard::Logger.error("Failed to resolve error #{error.id}: #{e.class}: #{e.message}")
           end
         end
 
